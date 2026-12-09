@@ -86,6 +86,91 @@ const halves = (row, columns: number) => {
 const LEFT = (rows, columns: number) => rows.map(r => halves(r, columns)[0])
 const RIGHT = (rows, columns: number) => rows.map(r => halves(r, columns)[1])
 
+// WHY: 실제 띠는 register.js 가 feedback 을 넘겨 부른다. 그 갈래의 원래 띠(피드백 보기 끔)에서 📝 칩은 «상세» 처럼 늘 자리(9칸)를 잡아 칩 무리 맨 앞에 남는다
+//   (사용자 원문 2026-12-08 «확정: 늘 자리를 잡음» · «뉴스 왼쪽으로 위치 옮겨»). 접힘은 📝 를 뺀 첫 줄이 9열 좁은 폭의 feedback 없는 첫 줄과 같고,
+//   펼침은 오른쪽 칸이 9칸 좁은(= 18열 좁은 폭, 오른쪽 칸 = (열 - 7) / 2 내림) feedback 없는 띠의 칩 목록과 같다. 둘째 줄 이후는 같은 폭의 feedback 없는 줄과 같다.
+const dropFeed = rows => rows.map(r => { const i = r.findIndex(s => s.key === 'band-feed'); return i < 0 ? r : [...r.slice(0, i), ...r.slice(i + 2)] })
+const OLD_LABEL = /피드백 현황|피드백 닫기/
+const chipKeys = row => row.filter(s => s.button && !s.spacer).map(s => s.key)
+const FEED_DROP = { '접힘': '', '펼침': '24~42' } // 📝 + «상세» 도 안 들어가는 폭(펼침 오른쪽 칸 18칸 미만)
+test('📝 칩 늘 자리: feedback 을 넘긴 원래 띠는 모든 폭에서 📝 가 칩 무리 맨 앞(뉴스 왼쪽)이고 기존 칩은 9칸 좁은 폭의 출발 커밋 사다리대로(24 ~ 220열, 접힘 · 펼침)', () => {
+  const inputs = [{ work: idle, server }, { work: idle, server: noSess }, { work: null, server: null },
+    { work: idle, server, news: '📰 뉴스 크게', newsState: 'min', mobileOn: true, maskOn: false, review: { text: '피드백 검토 3일 2시간 후', tone: 'dim' }, login: { text: '로그인 만료 2일 전', tone: 'loginY' } }]
+  // WHY: 단언을 호출마다 부르면 3천 번 넘는 그림에서 시험 한도 5000ms 를 넘겨(2026-12-08 실측 4.4초 · 간헐 시간 초과) 어긋남만 모아 끝에 한 번 단언한다.
+  const bad: unknown[] = []
+  const dropped: Record<string, Set<number>> = { '접힘': new Set(), '펼침': new Set() }
+  const s = (v: unknown) => JSON.stringify(v)
+  for (const inp of inputs) for (const expanded of [false, true]) for (const feedback of [null, { families: [], total: 0, unassigned: 0, askDue: 0 }]) {
+    const mode = expanded ? '펼침' : '접힘'
+    let prev: string[] | null = null
+    for (let columns = 24; columns <= 220; columns++) {
+      const base = { ...inp, selfSid: 'self', columns, expanded }
+      const plain = buildBand(base)
+      const rows = buildBand({ ...base, feedback })
+      const at = [mode, columns, feedback === null]
+      if (rows.some(r => r.some(x => OLD_LABEL.test(x.text)))) bad.push(['옛 글', ...at])
+      if (lineWidth(rows[0]) > columns - 4 && lineWidth(plain[0]) <= columns - 4) bad.push(['폭 넘침', ...at])
+      const chips = rows[0].filter(x => x.button && !x.spacer)
+      if (!chips.some(x => x.key === 'band-feed')) {
+        dropped[mode].add(columns)
+        if (s(rows) !== s(plain)) bad.push(['📝 없는 폭이 원래 띠와 다름', ...at])
+        prev = null
+        continue
+      }
+      const news = chips.findIndex(x => x.key === 'band-news' || x.key === 'band-news-toggle')
+      if (chips[0].key !== 'band-feed' || chips[0].text !== ' 📝 off ' || (news >= 0 && news !== 1)) bad.push(['자리 · 글', ...at])
+      if (s(rows.slice(1)) !== s(plain.slice(1))) bad.push(['둘째 줄 이후가 다름', ...at])
+      const rest = dropFeed(rows)[0]
+      if (!expanded && s(rest) !== s(buildBand({ ...base, columns: columns - 9 })[0])) bad.push(['접힘 첫 줄이 9열 좁은 폭과 다름', ...at])
+      if (expanded) {
+        if (s(chipKeys(rest)) !== s(chipKeys(buildBand({ ...base, columns: columns - 18 })[0]))) bad.push(['펼침 칩이 오른쪽 9칸 좁은 폭과 다름', ...at])
+        const cells = r => r.filter(x => !x.button)
+        const noBadge = r => cells(r).filter(x => x.tone !== 'srvBadge')
+        if (s(cells(rest)) !== s(cells(plain[0])) && s(noBadge(rest)) !== s(noBadge(plain[0]))) bad.push(['펼침 첫 줄의 칩 밖 배분이 다름', ...at])
+      }
+      const cur = chipKeys(rows[0])
+      if (prev && prev.some(k => !cur.includes(k))) bad.push(['넓은 폭에서 칩이 사라짐', ...at, s(prev), s(cur)])
+      prev = cur
+    }
+  }
+  expect(bad).toEqual([])
+  const span = (set: Set<number>) => (set.size ? `${Math.min(...set)}~${Math.max(...set)}` : '')
+  expect({ '접힘': span(dropped['접힘']), '펼침': span(dropped['펼침']) }).toEqual(FEED_DROP)
+  expect(dropped['펼침'].size).toBe(42 - 24 + 1)
+})
+
+// WHY: 왼쪽은 feedback 없는 갈래(출발 커밋 2a8f173daa 의 사다리, 기존 band · mask-jira 시험이 고정한 것), 오른쪽은 실제 띠 갈래(feedback: null).
+//   오른쪽의 기존 칩은 📝 9칸만큼 좁은 폭의 왼쪽 사다리를 따른다(접힘은 9열, 펼침은 오른쪽 칸 9칸 = 18열 좁은 폭).
+const CHIP_TABLE: Record<string, string> = {
+  '접힘 60': 'news,mobile,toggle | FEED,news,toggle', '접힘 70': 'news,mobile,mask,toggle | FEED,news,mobile,toggle',
+  '접힘 76': 'news,mobile,mask,toggle | FEED,news,mobile,toggle', '접힘 80': 'news,mobile,mask,toggle | FEED,news,mobile,mask,toggle',
+  '접힘 84': 'news,mobile,mask,toggle | FEED,news,mobile,mask,toggle', '접힘 90': 'news,mobile,mask,toggle | FEED,news,mobile,mask,toggle',
+  '접힘 96': 'news,mobile,mask,toggle | FEED,news,mobile,mask,toggle', '접힘 100': 'news,mobile,mask,toggle | FEED,news,mobile,mask,toggle',
+  '접힘 120': 'news,mobile,mask,toggle | FEED,news,mobile,mask,toggle', '접힘 160': 'news,mobile,mask,toggle | FEED,news,mobile,mask,toggle',
+  '펼침 60': 'mask,toggle | FEED,toggle', '펼침 70': 'mask,toggle | FEED,toggle', '펼침 76': 'mask,big,toggle | FEED,mask,toggle',
+  '펼침 80': 'mask,big,toggle | FEED,mask,toggle', '펼침 84': 'mask,big,toggle | FEED,mask,toggle', '펼침 90': 'mask,big,toggle | FEED,mask,toggle',
+  '펼침 96': 'mask,big,toggle | FEED,mask,big,toggle', '펼침 100': 'mask,big,toggle | FEED,mask,big,toggle',
+  '펼침 120': 'mobile,mask,big,toggle | FEED,mask,big,toggle', '펼침 160': 'news,mobile,mask,big,toggle | FEED,news,mobile,mask,big,toggle',
+  '접힘 📝 가 빠지는 가장 넓은 폭': '21', '펼침 📝 가 빠지는 가장 넓은 폭': '42',
+}
+test('차단 G · 📝 칩 늘 자리: 원래 띠의 폭별 칩 목록(출발 커밋 기대값)과 📝 가 빠지는 가장 넓은 폭', () => {
+  const short = (k: string) => ({ 'band-news-toggle': 'news', 'band-news': 'news', 'band-mobile': 'mobile', 'band-mask': 'mask', 'band-big': 'big', 'band-toggle': 'toggle', 'band-feed': 'FEED' }[k] ?? k)
+  const ks = row => row.filter(s => s.button && !s.spacer).map(s => short(s.key)).join(',')
+  const got: Record<string, string> = {}
+  for (const expanded of [false, true]) for (const columns of [60, 70, 76, 80, 84, 90, 96, 100, 120, 160]) {
+    const base = { work: idle, server, selfSid: 'self', columns, expanded, news: '📰 뉴스 크게' }
+    got[`${expanded ? '펼침' : '접힘'} ${columns}`] = `${ks(buildBand(base)[0])} | ${ks(buildBand({ ...base, feedback: null })[0])}`
+  }
+  for (const expanded of [false, true]) {
+    let widest = 0
+    for (let columns = 18; columns <= 300; columns++) {
+      if (!buildBand({ work: idle, server, selfSid: 'self', columns, expanded, news: '📰 뉴스 크게', feedback: null })[0].some(s => s.key === 'band-feed')) widest = columns
+    }
+    got[`${expanded ? '펼침' : '접힘'} 📝 가 빠지는 가장 넓은 폭`] = String(widest)
+  }
+  expect(got).toEqual(CHIP_TABLE)
+})
+
 test('평소 80열: 시안 카드 1과 같은 글자', async () => {
   const rows = buildBand({ work: idle, server, selfSid: 'self', columns: 80, expanded: false })
   expect(rows.length).toBe(2)

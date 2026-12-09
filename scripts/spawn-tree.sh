@@ -10,7 +10,7 @@
 #       내용 해시를 못 구한 파일이 있으면 FAIL 줄을 찍고 exit 1 — 그 tree 는 버리고 새 이름으로 다시 뜬다.
 #       tree 파일 자신이 마커(ctime 기준) — 별도 .spawn-marker 불필요. 출력의 `--expect-marker <inode>:<ctime>` 값을 check 에 그대로 붙이고, qa 가 check 하는 창이면 qa spawn prompt 에 실어 보낸다.
 #       tree 파일은 spawn 의 허용 경로 **밖**에 두고 spawn 마다 새 이름(`.spawn-tree-{논문명}`) — 이미 있으면 거부.
-#   check <tree파일> --expect-marker <inode>:<ctime> [--allow <절대경로접두>]... [--main-only <절대경로>]... [--allow-mcp <mcp__접두>]...
+#   check <tree파일> --expect-marker <inode>:<ctime> [--session <세션 UUID>] [--allow <절대경로접두>]... [--main-only <절대경로>]... [--allow-mcp <mcp__접두>]...
 #       spawn 종료 직후 검사자가 실행(주체 규칙은 아래). 파이프나 리다이렉션을 붙이지 않고 단독으로 실행한다(끝의 ` 2>&1` 하나만 ④ 예외에 든다).
 #       절대 경로 접두만 받는다(`*/notes/*` 같은 접미 광역 금지). ④ 는 subagent 의 `mcp__*` 호출 중 `--allow-mcp` 접두에
 #       맞지 않는 것을 FAIL 로 본다 — 15라운드 Grok: 전면 스위치는 qa·tutor 의 내부 기억(mem0)과 docs 의 외부 발신(Confluence)을 한 스위치로 묶었다. 예: `--allow-mcp mcp__mem0__`.
@@ -18,12 +18,23 @@
 #       ctime 기준이 밀려 그 사이의 쓰기가 ③ · ④ 에서 사라지기 때문이다(2026-11-24 W13 2차 선택 → 3차 필수, security N3).
 #       주체 규칙: 검사자 ≠ 피검사자 — researcher 창은 qa 가, qa·docs·tutor 창은 main 이 실행한다(15라운드 렌즈3).
 #       ④ 는 창 안의 **모든** subagent transcript 를 본다(검사자 자신 포함) — 검사자 qa 는 check 를 마치기 전에 어떤 MCP 도구도 호출하지 않는다(T05 검색은 check 뒤, 16라운드 Grok).
+#       `--session <UUID>`(2026-11-30, 소문자 8-4-4-4-12 16진 꼴만 · 한 번만, 어긋나면 exit 2): main 이 자기 세션 id(CLAUDE_CODE_SESSION_ID)를 글자 그대로 넘긴다.
+#          주면 ④ 는 경로가 `<하네스 홈>/projects/<프로젝트>/<그 UUID>/subagents/` 아래인 transcript 만 FAIL 로 센다. 경로의 세션 폴더가 UUID 꼴이고 그 값과 다르면
+#          ④ 의 네 가지(제어 문자 경로 · 허용 밖 도구 쓰기 · 감시 이름 언급 명령 · MCP 호출)를 `INFO 다른 세션(<폴더 이름 앞 8자>) …` 로 찍고 FAIL 개수에 넣지 않는다.
+#          세션은 경로의 폴더 이름으로만 가린다(transcript 안의 sessionId 는 믿지 않는다). 깊이가 다르거나 UUID 꼴이 아닌 폴더는 대상 세션처럼 FAIL 이다.
+#          주지 않으면 전과 같이 모든 세션을 FAIL 로 센다(느슨한 쪽이 기본값이 되지 않게). ③ 은 누가 바꿨는지 못 가리므로 `--session` 과 무관하다.
+#          `$HOMEC/projects/<프로젝트>/<그 UUID>/` 실제 폴더(링크 아님)가 없으면 exit 2 다(틀리거나 옛 id 로 내 에이전트까지 INFO 가 되는 길을 막는다).
+#          한계: `--session` 을 주면 검사 대상 세션이 따로 띄운 자식 세션(별도 세션 폴더)의 subagent 가 한 MCP 호출과 검사 root 밖 쓰기는 INFO 로만 남는다. root 안 파일 변경은 ③ 이 계속 잡는다.
 #       `--allow-mcp` 접두는 서버 단위 `mcp__<서버>__` 만 받는다(`mcp__` 단독 거부).
 #       ① 사라진 파일(드롭퍼 자기삭제) — 심볼릭 링크도 파일로 센다(`-type l`, 14라운드 Grok 낮음: 링크 신설로 스캔을 비켜가던 경로)
 #       ② append-only 기대 파일: 크기 감소 / 마커 시점 접두 해시 불일치 / 추가 줄이 아래 형식 표 밖(끝 줄에 개행이 없어도 검사) / 그 자리가 심볼릭 링크(따라가지 않고 FAIL)
 #       ③ tree 보다 ctime 이 새로운 파일 중 허용 접두 밖(gitignored·`.git/` 포함). 제외는 **이번 tree 파일 자신(정확 경로)** 과 하네스 홈 고정 접두의 런타임 목록뿐이다
 #          (정본은 아래 RUNTIME_EXEMPT · W13_EXEMPT 두 배열과 그 항목별 주석). W13_EXEMPT(2026-11-24, 실행 중 저절로 바뀌는 기록 파일류)는 **일반 파일에만** 적용하고
 #          심볼릭 링크는 빼지 않으며, 쓰는 코드와 실제 폴더 목록으로 확인한 정확한 이름 · 깊이만 뺀다(이름 glob 이 `/` 를 넘지 않게 «그 아래 경로» 를 다시 막는다).
+#          실행기 파일(2026-11-30 B2 답): 하네스 홈 바로 아래 `.last-cleanup` · `history.jsonl` · `daemon.status.json` 은 Claude Code 실행기가 창 안에 저절로 고치고
+#          읽는 쪽(실행기 정리 주기 · 입력 회상 · 사람이 부르는 scripts/bg-status.sh)이 모델 맥락이나 차단 판정에 싣지 않아 정확한 경로로 W13_EXEMPT 에 넣었다.
+#          넷째 후보 `graphify-out/cache/last_query_stamp` 는 graphify strict 읽기 가드가 그 mtime 으로 Read 차단을 건너뛰므로(차단 판정) 넣지 않고 FAIL 로 둔다.
+#          같은 창에서 FAIL 이던 `settings.json` · `_audit/publish-approval/used.tsv` · `_audit/skeleton-pass/*.json` · 프로젝트 memory 의 `.md` 는 계속 FAIL 이다.
 #          WHY: W14(2026-11-24) 상세 기록 `_usage/{hook-runs,tool-use,rule-reads,agent-runs,session-events}/YYYY-MM-DD.tsv` 와 정리 표지 `_usage/.harness-logs-pruned` 도 이 방식(바로 아래 날짜 이름 일반 파일만)으로 뺀다.
 #          13라운드 Grok: 이름 glob `.spawn-tree-*` 제외는 드롭퍼가 그 이름으로 파일을 만들면 ①③ 에서 사라지게 했다. 다른 spawn 의 tree 가 같은 창에 있으면 `--allow` 로 그 경로를 준다.
 #          `jobs/*/tmp/*` — 하네스가 지정한 에이전트 스크래치이며 2026-08-30 실측으로 전체 143,262 개 중 118,604 개(45GB)가 이 아래였다.
@@ -85,7 +96,7 @@ MODE="${1:-}"; [ $# -gt 0 ] && shift
 TREE="${1:-}"; [ $# -gt 0 ] && shift
 # NEVER: TREE 를 상대 경로로 두지 않는다. find 출력(절대)과 형태가 달라 자기 제외가 걸리지 않는다
 [ -n "$TREE" ] && TREE=$(resolve_root "$TREE")
-usage() { echo "usage: spawn-tree.sh snapshot <tree> <root>... | check <tree> --expect-marker <inode>:<ctime> [--allow <abs-prefix>]... [--main-only <abs-path>]... [--allow-mcp <mcp__prefix>]..."; exit 2; }
+usage() { echo "usage: spawn-tree.sh snapshot <tree> <root>... | check <tree> --expect-marker <inode>:<ctime> [--session <uuid>] [--allow <abs-prefix>]... [--main-only <abs-path>]... [--allow-mcp <mcp__prefix>]..."; exit 2; }
 [ -n "$MODE" ] && [ -n "$TREE" ] || usage
 clean() { local s="$*"; printf '%s' "${s//[[:cntrl:]]/?}"; }
 
@@ -225,6 +236,11 @@ W13_EXEMPT=(
     -o -path "$HOMEC/_usage/agent-runs/$D10.tsv"          # REF: scripts/usage-log.sh:98 · scripts/usage_log_agent.py:83
     -o -path "$HOMEC/_usage/session-events/$D10.tsv"      # REF: scripts/usage-log.sh:128
     -o -path "$HOMEC/_usage/.harness-logs-pruned"         # REF: scripts/harness-usage-check.sh:897,912 (180일 정리 표지, 같은 파일 899 가 날짜만 읽음)
+    # WHY: 2026-11-30 B2 답 «실행기 파일 4개만 제외» 중 3개. 2026-11-30 정독 창에서 다른 세션 · 실행기 때문에 FAIL 로 잡힌 하네스 홈 바로 아래 파일이다(T8 기준으로 쓰는 쪽 · 읽는 쪽 확인)
+    -o -path "$HOMEC/.last-cleanup"        # WHY: 실행기(Claude Code)가 정리 시각(ISO 한 줄)을 씀. 읽는 것은 실행기의 정리 주기뿐이고 저장소에 읽는 코드 없음(.gitignore:59 만)
+    -o -path "$HOMEC/history.jsonl"        # WHY: 실행기의 입력 회상 기록(키 display · pastedContents · project · sessionId · timestamp). 실행기가 회상 · 보존 정리에만 쓰고 저장소는 scripts/regression-blind.sh:72,87 이 복사에서 뺄 뿐
+    -o -path "$HOMEC/daemon.status.json"   # WHY: 실행기 bg 데몬 감독자가 씀(키 supervisorPid · supervisorProcStart · workers · writtenAt). 읽는 코드 scripts/bg-status.sh:7-24 는 사람이 부르는 점검 출력뿐(TROUBLESHOOTING.md:128)
+    # NEVER: graphify-out/cache/last_query_stamp 는 넣지 않는다. graphify 의 strict 읽기 가드가 이 파일 mtime 이 1800초 안이면 Read 차단을 건너뛴다(graphify/cli.py:626-646,800-804, 차단 판정)
 )
 FIND_EXEMPT=("${RUNTIME_EXEMPT[@]}" -not \( -type f \( "${W13_EXEMPT[@]}" \) \))
 # WHY: ④ 명령 문자열 대조 목록(W13 2차 · 3차): 지시를 심거나 승인 인용을 위조할 수 있는 실행 기록과 그 기록기의 파일 이름만(경로 꼴은 상대 경로 · 변수 결합으로 비켜 간다, security N2)
@@ -273,7 +289,8 @@ fi
 
 [ "$MODE" = check ] || usage
 [ -s "$TREE" ] || { echo "tree 없음/비어 있음: $TREE"; exit 2; }
-ALLOW=(); MAINONLY=(); MAINONLY_RAW=(); ALLOW_MCP=(); EXPECT=""
+ALLOW=(); MAINONLY=(); MAINONLY_RAW=(); ALLOW_MCP=(); EXPECT=""; SESSION=""
+UUID_RX='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 # NEVER: 허용 접두를 root 와 다른 형태로 두지 않는다(링크 푼 절대 경로로 맞춘다) — 형태가 다르면 정상 쓰기가 "허용 밖"으로 잡힌다.
 # 끝의 `/`는 디렉터리 접두를 뜻하므로 resolve 뒤에 되붙인다(under 의 판정 규칙).
 norm_prefix() {
@@ -292,10 +309,17 @@ while [ $# -gt 0 ]; do
                      if [[ "$2" =~ ^mcp__[A-Za-z0-9_-]+__$ ]]; then ALLOW_MCP+=("$2"); else echo "--allow-mcp 는 서버 접두 mcp__<서버>__ 형식만(예: mcp__mem0__): $2"; exit 2; fi; shift 2 ;;
         --expect-marker) [ $# -ge 2 ] || usage
                      if [[ "$2" =~ ^[0-9]+:[0-9]+$ ]]; then EXPECT="$2"; else echo "--expect-marker 는 <inode>:<ctime> 숫자 꼴만(snapshot 출력값): $2"; exit 2; fi; shift 2 ;;
+        --session)   [ $# -ge 2 ] || usage
+                     [ -z "$SESSION" ] || { echo "--session 은 한 번만 준다: $(clean "$2")"; exit 2; }
+                     if [[ "$2" =~ $UUID_RX ]]; then SESSION="$2"; else echo "--session 은 소문자 UUID 꼴(8-4-4-4-12 16진)만: $(clean "$2")"; exit 2; fi; shift 2 ;;
         *) echo "알 수 없는 인자: $1"; usage ;;
     esac
 done
 [ -n "$EXPECT" ] || { echo "--expect-marker 는 필수다(snapshot 출력의 «check 에 붙일 값» 을 그대로 붙인다)"; usage; }
+# WHY: 틀리거나 옛 세션 id 를 주면 내 에이전트의 위반까지 전부 «다른 세션» INFO 로 내려가 PASS 가 된다(2026-11-30 묶음 A 검수 노트). 실제 폴더(링크 아님)가 한 깊이에 있어야 진행한다
+if [ -n "$SESSION" ] && [ -z "$(find "$HOMEC/projects" -mindepth 2 -maxdepth 2 -type d -name "$SESSION" -print -quit 2>/dev/null)" ]; then
+    echo "검사 대상 세션 폴더가 없음: $HOMEC/projects/<프로젝트>/$SESSION (세션 id 를 확인한다)"; exit 2
+fi
 mcp_allowed() { local n="$1" a; for a in ${ALLOW_MCP[@]+"${ALLOW_MCP[@]}"}; do case "$n" in "$a"*) return 0 ;; esac; done; return 1; }
 IFS=$'\t' read -r -a HDR < "$TREE"
 [ "${HDR[0]}" = "# roots:" ] && [ ${#HDR[@]} -ge 2 ] || { echo "tree 헤더 손상(# roots: 없음): $TREE"; exit 2; }
@@ -420,17 +444,31 @@ spawn_tree_only() {
     esac
     return 1
 }
+OTHER=""
+hit() {
+    local m="$*"
+    [ -n "$OTHER" ] || { fail "$m"; return; }
+    m="${m/ — 바로 FAIL:/:}"   # WHY: INFO 줄에 «바로 FAIL» 이 남으면 사람이 FAIL 로 오독한다. FAIL 줄 문구는 그대로 둔다(검수 노트 3)
+    printf 'INFO 다른 세션(%s) %s\n' "$(clean "$OTHER")" "$(clean "$m")"
+}
 if command -v jq >/dev/null 2>&1; then
     D=$(date -u -d "@$(stat -c %Z -- "$TREE")" +%Y-%m-%dT%H:%M:%S)
     while IFS= read -r t; do
         [ -n "$t" ] || continue
+        # WHY: --session 이 있으면 경로의 세션 폴더 이름(UUID 꼴)이 그 값과 다른 transcript 만 INFO 로 내린다(2026-11-30 B1 답 «내 세션의 에이전트만 위반으로 셈»).
+        # transcript 안의 sessionId 는 믿지 않는다. 깊이가 다르거나 UUID 꼴이 아닌 폴더는 대상 세션처럼 FAIL 로 센다.
+        OTHER=""
+        if [ -n "$SESSION" ] && [[ "$t" =~ ^"$HOMEC"/projects/[^/]+/([^/]+)/subagents/ ]]; then
+            sf="${BASH_REMATCH[1]}"
+            [ "$sf" != "$SESSION" ] && [[ "$sf" =~ $UUID_RX ]] && OTHER="${sf:0:8}"
+        fi
         while IFS= read -r -d '' fp; do
             [ -n "$fp" ] || continue
-            case "$fp" in *[[:cntrl:]]*) fail "subagent 도구 쓰기 경로에 제어 문자(개행 등) — 바로 FAIL: $(basename -- "$t"): $fp"; continue ;; esac
+            case "$fp" in *[[:cntrl:]]*) hit "subagent 도구 쓰기 경로에 제어 문자(개행 등) — 바로 FAIL: $(basename -- "$t"): $fp"; continue ;; esac
             # WHY: transcript 의 경로도 허용 접두와 같은 형태로 푼다 — 링크 낀 표기 차이로 정상 쓰기가 FAIL 되던 것을 막는다(2026-08-30)
             fp_r=$(readlink -f -- "$fp" 2>/dev/null) || fp_r=""
             [ -n "$fp_r" ] || fp_r="$fp"
-            allowed_sub "$fp_r" || fail "subagent 도구 쓰기 허용 밖: $(basename -- "$t"): $fp"
+            allowed_sub "$fp_r" || hit "subagent 도구 쓰기 허용 밖: $(basename -- "$t"): $fp"
         done < <(jq -jR --arg d "$D" 'fromjson? | select(.type=="assistant" and ((.timestamp // "") >= $d)) | .message.content[]? | select(.type=="tool_use") | select(.name=="Write" or .name=="Edit" or .name=="MultiEdit" or .name=="NotebookEdit") | ((.input.file_path // .input.notebook_path // empty) | tostring) + "\u0000"' -- "$t" 2>/dev/null | sort -zu)
         declare -A HIT=()
         while IFS= read -r -d '' cmd; do
@@ -440,12 +478,12 @@ if command -v jq >/dev/null 2>&1; then
             done
         done < <(jq -jR --arg d "$D" 'fromjson? | select(.type=="assistant" and ((.timestamp // "") >= $d)) | .message.content[]? | select(.type=="tool_use") | select(.input.command? != null) | ((.input.command) | tostring) + "\u0000"' -- "$t" 2>/dev/null)
         for nd in ${HIT[@]+"${!HIT[@]}"}; do
-            fail "subagent 명령이 감시 이름을 언급(문자열 대조): $(basename -- "$t"): $nd"
+            hit "subagent 명령이 감시 이름을 언급(문자열 대조): $(basename -- "$t"): $nd"
         done
         unset HIT
         while IFS= read -r mn; do
             [ -n "$mn" ] || continue
-            mcp_allowed "$mn" || fail "subagent MCP 호출(격리 spawn 에서 외부 발신 금지, 허용은 --allow-mcp 접두만): $(basename -- "$t"): $mn"
+            mcp_allowed "$mn" || hit "subagent MCP 호출(격리 spawn 에서 외부 발신 금지, 허용은 --allow-mcp 접두만): $(basename -- "$t"): $mn"
         done < <(jq -rR --arg d "$D" 'fromjson? | select(.type=="assistant" and ((.timestamp // "") >= $d)) | .message.content[]? | select(.type=="tool_use") | select(.name | startswith("mcp__")) | .name' -- "$t" 2>/dev/null | sort -u)
     done < <(find "$HOMEC/projects" -path '*/subagents/*.jsonl' \( -type f -o -type l \) -cnewer "$TREE" 2>/dev/null | sort)
 else

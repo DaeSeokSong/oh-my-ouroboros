@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent
@@ -225,8 +226,8 @@ def test_signal_carries_desc_and_from():
         want = f"coder/구현 정확성 — {DESC40} | from=qa | RESULT: FAIL 1"
         check("동기 경로: history 에 설명 40자 · from=qa · RESULT 줄", len(t41) == 1 and strip_id(t41[0]).endswith(want), str(t41))
         cs = cand_summaries(home)
-        check("동기 경로: 후보 요약에 설명 · from= · RESULT 가 문자 단위로 온전히 남음",
-              cs == [f"coder/구현 정확성: {DESC40} | from=qa | RESULT: FAIL 1"], str(cs))
+        check("동기 경로: 후보는 건별 요약이 아니라 축 · 달 집계 한 줄(설명 · RESULT 는 history 에만)",
+              cs == [f"coder/구현 정확성: 자동 집계 {date.today():%Y-%m} ×1"], str(cs))
         tp = Path(tmp) / "session.jsonl"
         write_transcript(tp, ["RESULT: FAIL 1"])
         run_hook(["bash", str(SCRIPTS / "t41-subagent-stop.sh")], home,
@@ -286,7 +287,80 @@ def test_subagent_stop_reads_meta_description():
         check("비동기 경로: meta 가 없으면 from= 과 RESULT 줄만", len(t41) == 1 and strip_id(t41[0]).endswith("qa/범위 준수 — from=qa | RESULT: BLOCKED 권한"), str(t41))
 
 
-for fn in (test_signal_carries_desc_and_from, test_desc_words_do_not_change_axis, test_sync_desc_masked_and_fake_from_in_desc,
+def test_auto_monthly_vs_manual_rows():
+    month = f"{date.today():%Y-%m}"
+    with tempfile.TemporaryDirectory() as tmp:
+        home = make_home(tmp, roles=("coder", "qa"))
+        for i in (1, 2, 3):
+            run(["bash", str(SCRIPTS / "t41-append.sh"), "--from", "qa", "--signal", f"from=qa | RESULT: FAIL {i}"], home)
+        check("자동 기록 세 번 → 대장 1줄 ×3, history 는 3줄",
+              cand_summaries(home) == [f"coder/구현 정확성: 자동 집계 {month} ×3"] and len(history_t41(home)) == 3,
+              f"{cand_summaries(home)} {history_t41(home)}")
+        for i in (1, 2, 3):
+            run(["bash", str(SCRIPTS / "t41-append.sh"), "coder", "지시-위반", f"수기 기록 {i}: 범위 밖 파일을 고침"], home)
+        cs = cand_summaries(home)
+        check("수기 기록 세 번 → 건마다 1줄(집계 줄 불변)",
+              cs[0].endswith(" ×3") and cs[1:] == [f"coder/지시-위반: 수기 기록 {i}: 범위 밖 파일을 고침" for i in (1, 2, 3)], str(cs))
+
+
+FALSE_POSITIVES = (
+    "FAIL 이 있으면 그 로그의 실패 이름과 단언 줄을 읽어 적는다",
+    "FAIL 이 있으면 로그의 실패 이름을 적는다.",
+    "  FAIL 이면 다시 돌린다",
+    "FAIL이 있으면 실패 이름을 적는다",
+    "BLOCKED 로 돌려주면 main 이 판단한다",
+    "NEEDS_CONTEXT 를 반환하면 main 이 보강한다",
+    "FAIL 시 로그 경로를 함께 적는다",
+)
+VERDICTS = ("RESULT: FAIL", "RESULT: FAIL(1)", "RESULT: FAIL target=coder", "RESULT: BLOCKED 훅이 막음", "FAIL",
+            "FAIL: 단언 실패", "BLOCKED — 권한 없음", "NEEDS_CONTEXT", "BLOCKED 권한 부족", "FAIL 이유: 단언 실패", "FAIL 인용 오류")
+
+
+def test_false_positive_lines_not_recorded():
+    for hook in ("stop", "post"):
+        bad = []
+        for line in FALSE_POSITIVES:
+            with tempfile.TemporaryDirectory() as tmp:
+                home = make_home(tmp, roles=("coder", "qa"))
+                text = f"검증 절차 요약\n{line}\n끝"
+                if hook == "stop":
+                    tp = Path(tmp) / "agent.jsonl"
+                    write_transcript(tp, [text])
+                    run_hook(["bash", str(SCRIPTS / "t41-subagent-stop.sh")], home,
+                             {"hook_event_name": "SubagentStop", "agent_type": "qa", "agent_transcript_path": str(tp)})
+                else:
+                    run_hook(["bash", str(SCRIPTS / "agent-spawn-log.sh"), "post"], home,
+                             {"tool_name": "Agent", "tool_input": {"subagent_type": "qa", "description": "d"}, "tool_response": text})
+                if history_t41(home) or cand_summaries(home):
+                    bad.append((line, history_t41(home), cand_summaries(home)))
+        check(f"오탐 {len(FALSE_POSITIVES)}꼴({hook}): history · 대장 모두 무기록", not bad, str(bad))
+        miss = []
+        for line in VERDICTS:
+            with tempfile.TemporaryDirectory() as tmp:
+                home = make_home(tmp, roles=("coder", "qa"))
+                text = f"검증 절차 요약\n{line}"
+                if hook == "stop":
+                    tp = Path(tmp) / "agent.jsonl"
+                    write_transcript(tp, [text])
+                    run_hook(["bash", str(SCRIPTS / "t41-subagent-stop.sh")], home,
+                             {"hook_event_name": "SubagentStop", "agent_type": "qa", "agent_transcript_path": str(tp)})
+                else:
+                    run_hook(["bash", str(SCRIPTS / "agent-spawn-log.sh"), "post"], home,
+                             {"tool_name": "Agent", "tool_input": {"subagent_type": "qa", "description": "d"}, "tool_response": text})
+                if len(history_t41(home)) != 1 or len(cand_summaries(home)) != 1:
+                    miss.append((line, history_t41(home), cand_summaries(home)))
+        check(f"판정 줄 {len(VERDICTS)}꼴({hook}): history 1줄 · 대장 1줄", not miss, str(miss))
+
+
+def test_two_hooks_share_regex():
+    for var in ("T41_RX", "T41_NARR_RX"):
+        rx = [re.search(var + r"='([^']*)'", (SCRIPTS / f).read_text(encoding="utf-8")).group(1)
+              for f in ("agent-spawn-log.sh", "t41-subagent-stop.sh")]
+        check(f"두 훅의 {var} 글자가 같음", rx[0] == rx[1], str(rx))
+
+
+for fn in (test_auto_monthly_vs_manual_rows, test_false_positive_lines_not_recorded, test_two_hooks_share_regex,
+           test_signal_carries_desc_and_from, test_desc_words_do_not_change_axis, test_sync_desc_masked_and_fake_from_in_desc,
            test_subagent_stop_reads_meta_description,
            test_normalize_role_boundaries, test_append_role_alias, test_stop_role_alias, test_fixture1_subagent_stop_qap1, test_fixture2_sync_agentid_blocked,
            test_fixture3_async_ack_no_record, test_fixture4_result_pass_no_record,

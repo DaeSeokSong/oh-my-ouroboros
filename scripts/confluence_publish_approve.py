@@ -10,7 +10,10 @@
 검사 규칙의 정본은 이 파일 하나다(두 경로가 같은 함수를 쓴다).
 
 ■ 승인 질문 규약 (main 이 지키고 이 도구가 검사한다)
-  · 질문 문자열에 아래 승인 줄이 정확히 한 줄 있다(앞뒤 설명은 자유). 형식은 `question` 하위명령이 출력한다.
+  · 질문 문자열에 아래 승인 줄이 한 줄 이상 있다(앞뒤 설명은 자유). 형식은 `question` 하위명령이 출력한다(줄 하나씩 출력하고
+    여러 줄은 호출자가 질문 문자열에 이어 붙인다). 2026-11-28 개정(intent/2026-11-28-confluence-batch-publish-approval.md):
+    줄 하나가 대상 하나(또는 `page=` 목록)이고 알림 · 버전 설명 · 새 제목 · 새 부모는 줄마다 따로다. 같은 대상(페이지 ID · 새 페이지 키)이
+    두 줄에 있거나 한 줄 안에서 반복되면, 줄 하나라도 해석되지 않으면, 줄이 MAX_LINES(50)개를 넘으면 그 질문 전체가 승인이 아니다(fail-closed).
       기존 페이지: `게시 승인 요청 · page=<ID>[,<ID>...] · 알림=<notify|quiet> · 버전 설명=«<버전 설명>»`
       새 페이지  : `게시 승인 요청 · new · space=<spaceId> · parent=<parentId 또는 없음> · 제목=«<제목>»`
   · 제목 변경 · 이동(2026-11-22 개정 2, confluence_patch_page.py --title · --parent): 기존 페이지 줄 뒤에 값이 있을 때만
@@ -27,6 +30,7 @@
     (보이는 것보다 적게 실행되는 쪽이라 권한이 늘지는 않는다).
   · 보기에 라벨이 정확히 `게시 승인` 인 것이 있고, 사용자가 고른 답이 정확히 `게시 승인` 이다. 다른 보기·자유 입력은 승인이 아니다.
   · 한 AskUserQuestion 에 질문이 여럿이면 질문마다 따로 판정한다(answers 는 질문 문자열 → 답 dict 라 질문별로 결박된다).
+    한 질문 안의 승인 줄 여러 개는 그 질문의 답 하나로 함께 승인된다.
 
 ■ 승인 찾기와 답 결박 (`scripts/external-model-gate.py` last_user_message 와 같은 규칙)
   · assistant 항목(isSidechain 아님)의 tool_use(name=AskUserQuestion) id 와 user 항목(isSidechain 아님)의
@@ -42,8 +46,8 @@
     도구 결과·system-reminder·`<` 로 시작하는 주입·isMeta·isCompactSummary·origin 이 human 아님·피어/subagent 전달문은 제외한다.
     그래서 답을 받은 같은 턴에 게시해야 한다.
   · 대상(공간·부모·제목)·버전 설명에 탭·개행 등 제어문자가 있으면 거부한다.
-  · 승인 줄의 대상(숫자 ID 목록 또는 new 의 space·parent·제목)이 호출 대상과 같고, 기존 페이지면 알림·버전 설명(앞뒤 공백 제거 후
-    완전 일치)이 호출 값과 같아야 한다. 조건에 맞는 승인이 여럿이면 가장 최근 것부터 사용 장부에 없는 것을 쓴다.
+  · 승인 줄 중 하나의 대상(숫자 ID 목록 또는 new 의 space·parent·제목)이 호출 대상을 담고, 기존 페이지면 그 줄의 알림·버전 설명(앞뒤 공백 제거 후
+    완전 일치)이 호출 값과 같아야 한다(다른 줄의 알림·버전 설명으로는 승인되지 않는다). 조건에 맞는 승인이 여럿이면 가장 최근 것부터 사용 장부에 없는 것을 쓴다.
   · 사용 장부 `~/.claude/_audit/publish-approval/used.tsv` 의 키 = `<tool_use_id>\\t<대상 키>`. 소모는 장부에 flock 을 걸고
     «없으면 추가» 를 원자적으로 한다(동시에 둘이 같은 승인을 쓰면 하나만 성공). 게시가 실패해도 승인은 이미 소모되므로
     다시 게시하려면 새 승인 질문이 필요하다.
@@ -83,6 +87,7 @@ CHUNK = 1 << 20
 APPROVE_LABEL = "게시 승인"
 CANCEL_LABEL = "취소"
 LINE_HEAD = "게시 승인 요청"
+MAX_LINES = 50   # WHY: 승인 줄 수 상한, intent/2026-11-28-confluence-batch-publish-approval.md 6절 기본값 1)
 _PAGE_RE = re.compile(r"게시 승인 요청 · page=([0-9]+(?:,[0-9]+)*) · 알림=(notify|quiet) · 버전 설명=«(.*?)»"
                       r"(?: · 새 제목=«(.*)»)?(?: · 새 부모=([0-9]+))?")
 _FIELD_MARKS = ("» · 새 제목=«", "» · 새 부모=")
@@ -186,11 +191,10 @@ def _ctrl_error(*texts):
     return None
 
 
-def parse_approval_line(question):
-    lines = [ln.strip() for ln in str(question).splitlines() if ln.strip().startswith(LINE_HEAD)]
-    if len(lines) != 1 or _ctrl_error(lines[0]):
+def _parse_one(line):
+    if _ctrl_error(line):
         return None
-    m = _PAGE_RE.fullmatch(lines[0])
+    m = _PAGE_RE.fullmatch(line)
     if m:
         try:
             keys = [page_key(p) for p in m.group(1).split(",")]
@@ -208,7 +212,7 @@ def parse_approval_line(question):
             except ValueError:
                 return None
         return {"keys": keys, "notify": m.group(2), "message": msg, "title": title, "parent": parent}
-    m = _NEW_RE.fullmatch(lines[0])
+    m = _NEW_RE.fullmatch(line)
     if m and m.group(3).strip():
         parent = "" if m.group(2) == "없음" else m.group(2)
         try:
@@ -216,6 +220,24 @@ def parse_approval_line(question):
         except ValueError:
             return None
     return None
+
+
+def parse_approval_lines(question):
+    # WHY: 2026-11-28 사용자 결정, 여러 페이지 갱신의 게시 승인은 한 번만 묻는다(intent/2026-11-28-confluence-batch-publish-approval.md).
+    # 같은 대상이 두 번 나오면 어느 줄의 버전 설명을 승인했는지 모호하고, 해석 못 한 줄은 사용자가 본 뜻을 알 수 없어 질문 전체를 무효로 한다.
+    lines = [ln.strip() for ln in str(question).splitlines() if ln.strip().startswith(LINE_HEAD)]
+    if not 0 < len(lines) <= MAX_LINES:
+        return None
+    aps = [_parse_one(ln) for ln in lines]
+    if not all(aps):
+        return None
+    keys = [k for ap in aps for k in ap["keys"]]
+    return aps if len(keys) == len(set(keys)) else None
+
+
+def parse_approval_line(question):
+    aps = parse_approval_lines(question)
+    return aps[0] if aps and len(aps) == 1 else None
 
 
 def _reverse_lines(path):
@@ -368,7 +390,7 @@ def is_approval_question(tool_input):
     for q in qs if isinstance(qs, list) else []:
         text = q.get("question") if isinstance(q, dict) else None
         opts = q.get("options") if isinstance(q, dict) else None
-        if (isinstance(text, str) and isinstance(opts, list) and parse_approval_line(text)
+        if (isinstance(text, str) and isinstance(opts, list) and parse_approval_lines(text)
                 and any(isinstance(o, dict) and o.get("label") == APPROVE_LABEL for o in opts)):
             return True
     return False
@@ -387,10 +409,10 @@ def find_approval(key, notify, message, now=None, title=None, parent=None):
                         continue
                     if not isinstance(opts, list) or not any(isinstance(o, dict) and o.get("label") == APPROVE_LABEL for o in opts):
                         continue
-                    ap = parse_approval_line(qs)
-                    if ap and key in ap["keys"] and (not key.startswith("page:") or (
+                    if any(key in ap["keys"] and (not key.startswith("page:") or (
                             ap["notify"] == notify and ap["message"] == str(message or "").strip()
-                            and ap.get("title") == title and ap.get("parent") == parent)):
+                            and ap.get("title") == title and ap.get("parent") == parent))
+                           for ap in parse_approval_lines(qs) or []):
                         found.append((epoch, tuid))
                         break
         except OSError:
@@ -534,7 +556,7 @@ def main(argv=None):
         if bad:
             print(json.dumps({"ok": False, "reason": bad}, ensure_ascii=False))
             return 1
-        print(f"승인 줄(AskUserQuestion 질문 문자열에 정확히 한 줄로 넣을 것):\n{approval_line(keys, a.notify, a.message, set_title, set_parent)}\n"
+        print(f"승인 줄(AskUserQuestion 질문 문자열에 대상마다 한 줄로 넣을 것. 여러 대상은 이 줄들을 이어 붙인다):\n{approval_line(keys, a.notify, a.message, set_title, set_parent)}\n"
               f"권장 보기: 라벨 «{APPROVE_LABEL}» · «{CANCEL_LABEL}»")
         return 0
     if len(keys) != 1:

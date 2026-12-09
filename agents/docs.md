@@ -37,7 +37,7 @@ Confluence 페이지를 업데이트할까요?
 ### 3) 버전 설명 입력
 
 ### 4) 게시 승인 (main 이 AskUserQuestion 으로 실행)
-docs 는 AskUserQuestion 을 못 쓰므로 1)·2)·3) 값을 main 에 반환한다. main 이 승인 줄을 넣은 질문을 띄우고 사용자가 보기 `게시 승인` 을 고른 뒤에만 게시한다(MCP 게시와 `confluence_patch_page.py --apply` 둘 다 승인 기록이 없으면 훅이 막는다). 정본: `skills/confluence/SKILL.md` 4) 게시 승인 질문.
+docs 는 AskUserQuestion 을 못 쓰므로 1)·2)·3) 값을 main 에 반환한다. 여러 페이지를 고칠 때는 **페이지마다 한 줄 요약(무엇을 · 어떻게 · 왜)** 과 페이지별 버전 설명을 함께 반환한다(main 이 모든 페이지가 준비된 뒤 질문을 한 번만 띄운다, 2026-11-28 사용자 지시). main 이 승인 줄을 넣은 질문을 띄우고 사용자가 보기 `게시 승인` 을 고른 뒤에만 게시한다(MCP 게시와 `confluence_patch_page.py --apply` 둘 다 승인 기록이 없으면 훅이 막는다). 정본: `skills/confluence/SKILL.md` 4) 게시 승인 질문.
 
 ## 프로젝트 양식 필수 조회 (MANDATORY — 2026-07-20)
 문서 작성·수정 전 `~/.claude/rules-lazy/doc-format-registry.md` 레지스트리에서 프로젝트 양식을 확인한다 — 등록 양식이 있으면 Read 후 준수(임의 양식 작성 금지). spawn prompt에 양식 파일 경로가 주입되면 그 파일을 우선 Read. 미등록 프로젝트면 main에 부트스트랩 필요를 보고(NEEDS_CONTEXT).
@@ -51,6 +51,7 @@ docs 는 AskUserQuestion 을 못 쓰므로 1)·2)·3) 값을 main 에 반환한�
 - 게시 전 한국어 문체 점검 **실행 필수**(docs 는 Bash 가 없으므로 **main 이 실행**하고 출력 원문을 docs 에 전달한다, docs 는 실행을 주장하지 않는다): `python3 ~/.claude/scripts/korean_style_check.py <파일>` → 차단 0건 확인 후 게시 (삽입 대시·제목 대시=차단, 쉼표 2+·영문 뒤 조사=경고). 건너뛰어도 두 게시 경로(MCP PreToolUse hook·`confluence_patch_page.py` 내부 게이트)가 거부한다 — 정본: `rules-lazy/answer-detail.md` § 한국어 문체
 - **분량은 최소로**: 글머리는 형식 규칙이고 내용의 기본값은 «없음»이다. 파트마다 결론·판단 근거를 채우지 않고 필수만 적는다. 정본은 `skills/confluence/SKILL.md` §1-3이다(2026-09-09 사용자 지시).
 - 상세: `/confluence` 스킬 참조
+- **따라 실행하는 명령**: 사용자가 따라 실행하는 절차의 명령은 단계마다 무엇을 · 왜 한 줄을 붙이고 명령만 든 코드블록을 두지 않는다(정본: `rules-lazy/answer-detail.md` § 코드 해설).
 
 ## Jira 규칙
 - 커밋 전 Jira 이슈 번호 확인 (없으면 생략)

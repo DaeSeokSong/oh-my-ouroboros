@@ -195,10 +195,10 @@ def failed(r):
     return r.returncode == 1 and "RESULT: FAIL" in r.stdout
 
 
-def transcript(home, *tool_uses):
+def transcript(home, *tool_uses, folder="p/s"):
     ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     lines = [json.dumps({"type": "assistant", "timestamp": ts, "message": {"content": [{"type": "tool_use", **u}]}}) for u in tool_uses]
-    put(home, "projects/p/s/subagents/agent-a.jsonl", "\n".join(lines) + "\n")
+    put(home, f"projects/{folder}/subagents/agent-a.jsonl", "\n".join(lines) + "\n")
 
 
 def bash_use(cmd, name="Bash"):
@@ -794,3 +794,131 @@ def test_pending_current_ts_real_commit_passes(stg):
     append(stg.home / "_usage/propagate/pending.jsonl", pending_line(head9(stg.home), "feat: now", ts=int(time.time())))
     r = stg.check()
     assert passed(r), r.stdout
+
+
+OTHER_SID = "fedcba98-7654-4321-8abc-def012345678"
+
+
+def violations(home):
+    return [{"name": "Write", "input": {"file_path": str(home / "outside.md")}}, {"name": "mcp__atlassian__createPage", "input": {}},
+            bash_use("cat ~/.claude/_evolve/prompts.jsonl"), {"name": "Edit", "input": {"file_path": "/x\nRESULT: PASS"}}]
+
+
+@jq_only
+def test_session_other_session_violations_are_info(st):
+    (st.home / f"projects/p/{SID}").mkdir(parents=True)
+    transcript(st.home, *violations(st.home), folder=f"p/{OTHER_SID}")
+    r = st.check("--session", SID)
+    assert passed(r), r.stdout
+    assert r.stdout.count(f"INFO 다른 세션({OTHER_SID[:8]})") == 4, r.stdout
+    assert "FAIL " not in r.stdout and "바로 FAIL" not in r.stdout and r.stdout.splitlines().count("RESULT: PASS") == 1, r.stdout
+
+
+@jq_only
+def test_session_target_session_violations_fail(st):
+    transcript(st.home, *violations(st.home), folder=f"p/{SID}")
+    r = st.check("--session", SID)
+    assert r.returncode == 1 and r.stdout.rstrip().endswith("RESULT: FAIL 4") and "INFO 다른 세션" not in r.stdout, r.stdout
+    assert "제어 문자(개행 등) — 바로 FAIL" in r.stdout, r.stdout
+
+
+@jq_only
+def test_session_counts_only_target_when_both_present(st):
+    transcript(st.home, {"name": "mcp__atlassian__createPage", "input": {}}, folder=f"p/{OTHER_SID}")
+    transcript(st.home, {"name": "mcp__mem0__add_memory", "input": {}}, folder=f"q/{SID}")
+    r = st.check("--session", SID)
+    assert r.stdout.rstrip().endswith("RESULT: FAIL 1") and "mcp__mem0__add_memory" in r.stdout and "INFO 다른 세션" in r.stdout, r.stdout
+
+
+@jq_only
+def test_session_trusts_folder_not_transcript_session_id(st):
+    ts = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    line = {"type": "assistant", "sessionId": OTHER_SID, "timestamp": ts,
+            "message": {"content": [{"type": "tool_use", "name": "mcp__atlassian__createPage", "input": {}}]}}
+    put(st.home, f"projects/p/{SID}/subagents/agent-b.jsonl", json.dumps(line) + "\n")
+    r = st.check("--session", SID)
+    assert failed(r) and "subagent MCP 호출" in r.stdout, r.stdout
+
+
+@jq_only
+@pytest.mark.parametrize("folder", ["p/s", f"p/{OTHER_SID.upper()}", f"p/{OTHER_SID}/x"])
+def test_session_non_uuid_or_odd_depth_folder_still_fails(st, folder):
+    (st.home / f"projects/p/{SID}").mkdir(parents=True)
+    transcript(st.home, {"name": "mcp__atlassian__createPage", "input": {}}, folder=folder)
+    r = st.check("--session", SID)
+    assert failed(r) and "INFO 다른 세션" not in r.stdout, r.stdout
+
+
+@jq_only
+def test_without_session_other_session_still_fails(st):
+    transcript(st.home, *violations(st.home), folder=f"p/{OTHER_SID}")
+    r = st.check()
+    assert r.returncode == 1 and r.stdout.rstrip().endswith("RESULT: FAIL 4") and "INFO 다른 세션" not in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("val", [SID[:8], SID.upper(), f"p/{SID}", f"../{SID}", "..", SID + "0", f"{SID}\n", ""])
+def test_session_bad_value_is_usage_error(st, val):
+    r = st.check("--session", val)
+    assert r.returncode == 2 and "RESULT:" not in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("where", ["none", "symlink", "depth1", "depth3", "file"])
+def test_session_folder_missing_is_usage_error(st, tmp_path, where):
+    if where == "symlink":
+        (tmp_path / "real").mkdir()
+        (st.home / "projects/p").mkdir()
+        os.symlink(tmp_path / "real", st.home / f"projects/p/{SID}")
+    elif where == "depth1":
+        (st.home / f"projects/{SID}").mkdir()
+    elif where == "depth3":
+        (st.home / f"projects/p/x/{SID}").mkdir(parents=True)
+    elif where == "file":
+        put(st.home, f"projects/p/{SID}", "")
+    r = st.check("--session", SID)
+    assert r.returncode == 2 and "검사 대상 세션 폴더가 없음" in r.stdout and "RESULT:" not in r.stdout, r.stdout
+
+
+def test_session_folder_present_without_transcript_passes(st):
+    (st.home / f"projects/p/{SID}").mkdir(parents=True)
+    r = st.check("--session", SID)
+    assert passed(r), r.stdout
+
+
+def test_session_twice_or_missing_value_is_usage_error(st):
+    assert st.check("--session", SID, "--session", SID).returncode == 2
+    assert st.check("--session", SID, "--session", OTHER_SID).returncode == 2
+    assert st.check("--session").returncode == 2
+
+
+RUNNER = [".last-cleanup", "history.jsonl", "daemon.status.json"]
+
+
+@pytest.mark.parametrize("rel", RUNNER)
+def test_runner_file_regular_is_exempt(st, rel):
+    put(st.home, rel, "x\n")
+    t = resnap(st)
+    (st.home / rel).write_text("changed by runtime\n")
+    assert passed(st.check()), rel
+    assert passed(st.check(t=t)), rel
+
+
+@pytest.mark.parametrize("rel", RUNNER)
+def test_runner_file_symlink_is_not_exempt(st, tmp_path, rel):
+    os.symlink(tmp_path / "anywhere", st.home / rel)
+    r = st.check()
+    assert failed(r) and rel in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("rel", [f"{d}/{n}" for n in RUNNER for d in ("notes", "_usage")])
+def test_runner_file_name_at_other_depth_is_not_exempt(st, rel):
+    put(st.home, rel)
+    r = st.check()
+    assert failed(r) and rel in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("rel", ["graphify-out/cache/last_query_stamp", "settings.json", "_audit/publish-approval/used.tsv",
+                                 "_audit/skeleton-pass/x.json", "projects/-home-u-w/memory/note.md"])
+def test_not_exempted_runtime_neighbours_still_fail(st, rel):
+    put(st.home, rel)
+    r = st.check()
+    assert failed(r) and rel in r.stdout, r.stdout

@@ -91,7 +91,7 @@ search_memories(query="관련 키워드 자연어", filters={"metadata": {"categ
 | T39 | 양성 결과 확정 시 (gate 기준 충족) | add | experiment | success-analysis | T10 직후 실행 (형식: templates T39) |
 | T11 | experiment Stage A 전 | search ×4 | experiment → paper → decision → discuss 순차 | — | — |
 | T12 | 사용자 교정 감지 ("이렇게 하지 마", "앞으로는") | add + search | feedback | learner | 저장 후 검색 → **3회+** 발견 시 `/learn-from-feedback` 자동 트리거 (룰 후보 제안). 이 자동 트리거는 스킬 자동 제안 「질문 먼저」의 명시 예외다(`/solve`와 같은 급). 훅 기록: templates T12 |
-| T40 | 반복 패턴 3회+ (SessionStart pattern-detect 주입) | add + search | feedback | pattern-detect | 미결 3종(pending·pending-bench·pending-approval)을 세어 1줄 보고. 후보 기록 훅: templates T40 |
+| T40 | 반복 패턴 3회+ (SessionStart pattern-detect 주입) | add + search | feedback | pattern-detect | 일간 보고 없음(계열 3의 배수 물음 · 월간 보고). 후보 기록 훅: templates T40 |
 | T41 | 에이전트 작업 실패·재작업 신호 (`rules-lazy/agent-eval.md` §1) | add + search | code_pattern | agent-eval | 기록 명령·계수: templates T41 |
 
 ### citation-verifier MANDATORY 트리거

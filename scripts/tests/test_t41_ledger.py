@@ -471,7 +471,7 @@ def test_compat():
                            env=dict(os.environ, HOME=str(uhome)), cwd=str(proj), timeout=90, check=False)
         check("6 호환: T41_REPEAT «coder/구현 정확성 ×3» 그대로", "T41_REPEAT: coder/구현 정확성 ×3" in r.stdout, r.stdout[-600:])
         cand = (home / ".claude/_evolve/candidates.tsv").read_text(encoding="utf-8")
-        check("6 호환: 후보 요약에 id 가 없다", "t41id" not in cand and cand.count("coder/구현 정확성:") == 3, cand)
+        check("6 호환: 후보 요약에 id 가 없다(자동 기록은 월별 집계 1줄 ×3, 2026-12-08)", "t41id" not in cand and cand.count("coder/구현 정확성:") == 1 and " ×3\t" in cand, cand)
         key = (home / ".claude/_usage/t41-recent.tsv").read_text(encoding="utf-8")
         check("6 호환: 10분 억제 키에 id 가 없다", "t41id" not in key, key)
         r = append(home, "--from", "qa", "--signal", "from=qa | RESULT: FAIL r0")

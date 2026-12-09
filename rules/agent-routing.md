@@ -85,7 +85,7 @@ TeamCreate 호출 전 기존 활성 팀·동일 목적 여부 확인 필수 — 
 | 5 | 아키텍처 설계/실험 설계/워크플로우 (학습이 걸린 설계 확정은 5.5) | **planner** (설계안 작성·자문 — 최종 결정·합의는 main) | researcher (타당성 평가) |
 | 5.5 | 학습이 걸린 실험 설계 확정(새 차수·새 판·논문 실험) | **researcher «심사 시각 점검» 필수** (`rules-lazy/design-review-check.md`, 보고서 = 의뢰서 옆 `.review.md`) | citation-verifier(심사평 수집) · 진행 결정은 사용자 |
 | 6 | 논문 작성/실험 분석/학술 콘텐츠 | **researcher** | searcher (자료 부족 시) |
-| 7 | Figure/다이어그램/TikZ/시각화 | **main 이 `/figure` 스킬로** (호출 전 그릴 주체를 결정 팝업으로: figure 스킬 · Codex 이미지 생성 · Grok · 연결된 다른 에이전트, mod 가 막음) | researcher (내용 검수) |
+| 7 | Figure/다이어그램/TikZ/시각화 | **main 이 `/figure` 스킬로** (호출 전 그릴 주체와 그림 안 글자 언어(영어 · 한글)를 결정 팝업으로: figure 스킬 · Codex 이미지 생성 · Grok · 연결된 다른 에이전트, mod 가 막음. 수치 그래프·표는 글자 언어만 묻고 코드로) | researcher (내용 검수) |
 | 8 | Confluence/Jira/문서 | **docs** | — |
 | 8.5 | git commit/branch/diff/log/stash | **gitops** | — |
 | 9 | "토론", "검토", "타당성", "비교 분석" | **TeamCreate** → teammate spawn | /discuss 스킬 + Spawn Prompt 템플릿 준수 |

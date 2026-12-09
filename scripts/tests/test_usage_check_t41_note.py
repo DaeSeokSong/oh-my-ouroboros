@@ -1,6 +1,6 @@
 """harness-usage-check.sh 의 G2·G5-1 추가분 + agent-crosscheck.sh 회귀 테스트.
 
-대상: ① 7일 pending 자동 만료 호출·maintenance.log·잠금 실패 무시 ② CANDIDATES_PENDING digest 하루 1회
+대상: ① 7일 pending 자동 만료 호출·maintenance.log·잠금 실패 무시 ② 일간 후보 경보 · digest 없음과 계열 할 일 알림 한 세션(2026-12-08 개정 1)
       ③ T41_REPEAT 때 후보 note 에 effect 기록(상태 불변·사람 note 보존) ④ MEMORY_INDEX_LONG(160줄)
       ⑤ decisions-prune 호출과 한 줄 보고 ⑥ crosscheck 7일 초과 → 잠금이 비면 백그라운드 --auto, 차 있으면 경보
       ⑦ agent-crosscheck.sh latest 신선도(일치 vs stale) · --auto 잠금 점유 시 무음 종료 · auto 열 append.
@@ -56,7 +56,7 @@ def make_env(tmp, rows=(), stub_crosscheck=True, projname="proj"):
     for sub in ("_evolve", "_usage", "_audit", "agents", "scripts", "projects"):
         (claude / sub).mkdir(parents=True)
     for n in ("harness-usage-check.sh", "candidates-append.sh", "decisions-prune.sh", "agent-crosscheck.sh", "role-alias.sh",
-              "harness_registry.py"):
+              "harness_registry.py", "feedback_family.py"):
         shutil.copy(USAGE_SRC if n == "harness-usage-check.sh" else SCRIPTS / n, claude / "scripts" / n)
     # WHY: The fixed short-term root now comes from the host registry (config/hosts/<hostname>.json, 2026-11-10).
     (claude / "config/hosts").mkdir(parents=True)
@@ -102,15 +102,17 @@ def wait_for(path, secs=5.0):
 def test_expire_in_usage_check():
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, [
-            f"T12-1\tT12\t{d(30)}\t-\tpending\t오래된 교정",
-            f"T12-2\tT12\t{d(30)}\t-\tpending\t검토 중인 교정\t사람 note",
+            f"T12-1\tT12\t{d(31)}\t-\tpending\t오래된 교정",
+            f"T12-2\tT12\t{d(31)}\t-\tpending\t검토 중인 교정\t사람 note",
             f"T12-3\tT12\t{d(1)}\t-\tpending\t새 교정",
-            f"T12-4\tT12\t{d(30)}\t-\tpending\t기계 비고만 있는 교정\tkw=왜",
+            f"T12-4\tT12\t{d(31)}\t-\tpending\t기계 비고만 있는 교정\tkw=왜",
+            f"T12-5\tT12\t{d(30)}\t-\tpending\t30일 된 교정",
+            f"T12-6\tT12\t{d(8)}\t-\tpending\t8일 된 교정",
         ])
         out = run_usage(home, proj)
         st = {r[0]: r[4] for r in cand_rows(home)}
-        check("expire: 보호 note 없는(빈 값·kw=) 7일 초과 pending 만 expired",
-              st == {"T12-1": "expired", "T12-2": "pending", "T12-3": "pending", "T12-4": "expired"}, str(st))
+        check("expire: 보호 note 없는(빈 값·kw=) 30일 초과 pending 만 expired(30일 · 8일 된 것은 남음)",
+              st == {"T12-1": "expired", "T12-2": "pending", "T12-3": "pending", "T12-4": "expired", "T12-5": "pending", "T12-6": "pending"}, str(st))
         check("expire: 훅 출력에는 변경 건수 한 줄만", "CANDIDATES_EXPIRED(2건)" in out and "expire:" not in out and "생성일 <" not in out, out)
         check("Grok7③: 만료 안내 문구가 «사람 비고·effect:recurred 행 제외»(기계 비고는 보호가 아님)", "사람 비고·effect:recurred 행 제외" in out and "note 있는 행 제외" not in out, out)
         log = (home / ".claude/_usage/maintenance.log").read_text(encoding="utf-8")
@@ -130,7 +132,7 @@ def test_expire_in_usage_check():
             fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
         check("expire 잠금 실패(exit 3)는 조용히 건너뜀·나머지 경보 계속",
-              "EXPIRE_FAIL" not in out and cand_rows(home)[0][4] == "pending" and "CANDIDATES_PENDING" in out, out)
+              "EXPIRE_FAIL" not in out and cand_rows(home)[0][4] == "pending" and (home / ".claude/_evolve/feedback-families.json").exists(), out)
         check("잠금 대기로 훅이 오래 멈추지 않음", dt < 20, f"{dt:.1f}s")
 
 
@@ -151,29 +153,27 @@ def test_maintenance_log_rotation():
         check("1000줄 이하는 자르지 않음", len(log.read_text(encoding="utf-8").splitlines()) >= 900)
 
 
-def test_digest_once_per_day():
+DAILY_MARKS = ("CANDIDATES_PENDING", "CANDIDATES_UNJUDGED_30D", "  · ", "첫 작업성 응답", "개선 후보")
+
+
+def no_daily(out):
+    return not any(m in out for m in DAILY_MARKS)
+
+
+def test_no_daily_digest():
+    # WHY: 2026-12-08 개정 1 개-4(intent/2026-12-08-monthly-feedback-review.md): 미결 후보 5건 줄 · 대기 건수 경보 · 30일 무판정 경보가 어느 날 · 몇 번째 세션에도 나오지 않는다.
     rows = [f"T12-{i}\tT12\t{d(i)}\t-\tpending\t교정 요약 {i}" for i in (1, 2, 3, 4)] + [
-        f"T40-1\tT40\t{d(5)}\t-\tpending\t반복 패턴 요약"]
+        f"T40-1\tT40\t{d(5)}\t-\tpending\t반복 패턴 요약", f"T12-9\tT12\t{d(40)}\t-\tpending\t오래된 교정\t사람 note"]
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, rows)
-        out = run_usage(home, proj)
-        lines = [l for l in out.splitlines() if l.startswith("  · ")]
-        check("digest: 5건, 교정(T12)이 그 밖(T40)보다 먼저·같은 급은 오래된 순(2026-11-12)",
-              len(lines) == 5 and [ln.split()[1] for ln in lines] == ["T12-4", "T12-3", "T12-2", "T12-1", "T40-1"], "\n".join(lines))
-        check("digest: 마무리 한 줄", "→ 첫 작업성 응답 끝에 결정 팝업 하나로 판정을 묻는다(후보마다 accepted/rejected/보류, 모바일 모드면 AskUserQuestion)" in out, out)
-        check("digest: CANDIDATES_PENDING 경보와 함께", "CANDIDATES_PENDING: 5건" in out, out)
-        marker = home / f".claude/_usage/candidates-digest-{TODAY}.d"
-        check("digest: 오늘 선점 디렉터리가 생김(mkdir 원자 마커)", marker.is_dir())
-        out2 = run_usage(home, proj)
-        check("digest: 같은 날 두 번째는 출력 안 함", "  · " not in out2 and "→ 첫 작업성" not in out2 and "CANDIDATES_PENDING" in out2, out2)
-        marker.rmdir()
-        out3 = run_usage(home, proj)
-        check("digest: 마커가 지난 날짜면 다시 출력", "  · T40-1" in out3, out3)
-        check("digest: 대장은 변하지 않음(상태 불변)", all(r[4] == "pending" for r in cand_rows(home)))
-    with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T12-1\tT12\t{d(1)}\t-\taccepted\t끝난 것"])
-        out = run_usage(home, proj)
-        check("digest: 미결이 없으면 출력 없음", "  · " not in out and not (home / f".claude/_usage/candidates-digest-{TODAY}.d").exists(), out)
+        outs = [run_usage(home, proj) for _ in range(2)]
+        check("개-4: 미결 6건이어도 일간 경보 · 미결 줄 · 판정 팝업 안내가 없다", all(no_daily(o) for o in outs), "\n".join(outs))
+        check("개-4: 일간 선점 디렉터리를 만들지 않는다", not (home / f".claude/_usage/candidates-digest-{TODAY}.d").exists())
+        mark = home / ".claude/_usage/candidates-reviewed-last"
+        mark.touch()
+        set_mtime(mark, days=31)
+        check("개-4: 판정 마커가 31일 전이어도 30일 무판정 경보가 없다", no_daily(run_usage(home, proj)))
+        check("개-4: 대장은 변하지 않음(상태 불변)", all(r[4] == "pending" for r in cand_rows(home)))
 
 
 def test_t41_effect_note():
@@ -228,6 +228,24 @@ def test_t41_effect_note():
         check("effect: 기존 recurred 행 비고는 그대로", all(r2[f"T41-r{i:02d}"][6] == "effect:recurred k=9" for i in range(50)))
 
 
+def test_monthly_row_skips_effect_and_expire_30():
+    month = date.today().strftime("%Y-%m")
+    hist = "# history\n" + "".join(f"- {TODAY} T41: coder/구현 정확성 — RESULT: FAIL {i}\n" for i in range(3))
+    rows = [f"T41-m\tT41\t{d(3)}\t-\tpending\tcoder/구현 정확성: 자동 집계 {month} ×3\t",
+            f"T41-h\tT41\t{d(3)}\t-\tpending\tcoder/구현 정확성: 수기 기록\t",
+            f"T41-old\tT41\t{d(40)}\t-\tpending\tqa/범위 준수: 자동 집계 2000-01 ×2\t"]
+    with tempfile.TemporaryDirectory() as tmp:
+        home, proj = make_env(tmp, rows)
+        (home / ".claude/_audit/history.md").write_text(hist, encoding="utf-8")
+        run_usage(home, proj)
+        r = {x[0]: x for x in cand_rows(home)}
+        check("월별 집계 행에는 effect 비고를 쓰지 않음(×N 이 곧 재발 횟수)", r["T41-m"][6] == "" and r["T41-m"][4] == "pending", str(r["T41-m"]))
+        check("수기 T41 행은 종전대로 effect:recurred", r["T41-h"][6] == "effect:recurred k=3", str(r["T41-h"]))
+        check("지난달 집계 행은 30일 넘으면 만료(효과 기록에 막히지 않음)", r["T41-old"][4] == "expired", str(r["T41-old"]))
+        log = (home / ".claude/_usage/maintenance.log").read_text(encoding="utf-8")
+        check("세션 시작 점검이 30일 기준으로 expire 를 부름", f"생성일 < {d(30)}" in log, log[-300:])
+
+
 def hist_lines(axis, *days_ago):
     return "".join(f"- {d(n)} T41: {axis} — RESULT: FAIL\n" for n in days_ago)
 
@@ -278,16 +296,35 @@ def test_effect_aggregation_and_batch():
               cand_rows(home)[0][6].startswith("effect:") and (edir / "done").exists() and not (edir / "failed").exists(), f"{cand_rows(home)[0]} {list(edir.glob('*'))}")
 
 
-def test_digest_parallel_single_output():
-    rows = [f"T12-{i}\tT12\t{d(i)}\t-\tpending\t교정 요약 {i}" for i in (1, 2, 3)]
+def test_family_notice_parallel_single_output():
+    # WHY: 2026-12-08 개정 1 main 제약 5: 계열 밖 후보가 새로 생기면 그 뒤 처음 시작하는 세션 하나에만 «사용자 보고 없이» 한 줄이 뜬다(병렬 5세션이어도 1회).
     with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, rows)
+        home, proj = make_env(tmp)
+        first = run_usage(home, proj)
+        check("가-5: 후보가 없으면 알림 없음(등록부만 만든다)", "FEEDBACK_FAMILY_TODO" not in first and (home / ".claude/_evolve/feedback-families.json").exists(), first)
+        with open(home / ".claude/_evolve/candidates.tsv", "a", encoding="utf-8") as fh:
+            fh.write("".join(f"T12-{i}\tT12\t{d(0)}\t-\tpending\t교정 요약 {i}\n" for i in (1, 2, 3)))
         env = dict(os.environ, HOME=str(home))
         procs = [subprocess.Popen(["bash", str(home / ".claude/scripts/harness-usage-check.sh")], stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, env=env, cwd=str(proj)) for _ in range(5)]
         outs = [p.communicate()[0] for p in procs]
-        n = sum(o.count("→ 첫 작업성 응답 끝에 결정 팝업 하나로 판정을 묻는다") for o in outs)
-        check("digest: 병렬 5세션이어도 출력은 정확히 1회", n == 1, f"count={n}")
+        lines = [ln for o in outs for ln in o.splitlines() if "FEEDBACK_FAMILY_TODO" in ln]
+        check("가-5: 병렬 5세션이어도 알림은 정확히 1회", len(lines) == 1, "\n".join(lines))
+        check("가-5: 알림 문구에 «사용자 보고 없이» · 건수 · 절 이름", bool(lines) and lines[0].startswith("ℹ FEEDBACK_FAMILY_TODO: 계열 밖 후보 3건")
+              and "사용자 보고 없이" in lines[0] and "§ 계열 묶기와 첫 요약" in lines[0], "\n".join(lines))
+        check("가-5: 같은 목록이면 다음 세션에 다시 뜨지 않음", "FEEDBACK_FAMILY_TODO" not in run_usage(home, proj))
+        check("개-4: 이때도 일간 경보는 없다", all(no_daily(o) for o in outs))
+    # WHY: 2026-12-08 1차 검수 차단 B-3: 깨진 등록부를 조용히 넘기지 않는다. 고장 알림 한 줄(⚠)을 내고 파일은 고치지 않는다.
+    with tempfile.TemporaryDirectory() as tmp:
+        home, proj = make_env(tmp, [f"T12-1\tT12\t{d(0)}\t-\tpending\t교정 요약"])
+        regf = home / ".claude/_evolve/feedback-families.json"
+        regf.write_text("{", encoding="utf-8")
+        out = run_usage(home, proj)
+        lines = [ln for ln in out.splitlines() if "FEEDBACK_FAMILY_BROKEN" in ln]
+        check("차단 B-3: 깨진 등록부면 ⚠ FEEDBACK_FAMILY_BROKEN 한 줄(파일 위치 · 고치는 길)",
+              len(lines) == 1 and lines[0].startswith("⚠ FEEDBACK_FAMILY_BROKEN: ") and "feedback-families.json" in lines[0] and "지우면" in lines[0]
+              and "USAGE OK" not in out, out)
+        check("차단 B-3: 깨진 등록부는 고치지 않는다", regf.read_text(encoding="utf-8") == "{")
 
 
 def test_memory_index_long_and_prune():
@@ -514,7 +551,8 @@ def set_mtime(path, days=0, minutes=0):
     os.utime(path, (t, t))
 
 
-def test_pending_type_counts_and_unjudged_alarm():
+def test_no_pending_or_unjudged_alarm():
+    # WHY: 2026-12-08 개정 1 개-4: 종전 B1 · B2(대기 건수 · 30일 무판정 경보)가 울리던 같은 대장과 마커 시각에서 이제 아무 경보도 나오지 않는다.
     rows = [f"T12-{i}\tT12\t{d(1)}\t-\tpending\t교정 {i}" for i in (1, 2)] + [
         f"T40-1\tT40\t{d(2)}\t-\tpending-bench\t반복 패턴",
         f"T41-1\tT41\t{d(2)}\t-\tpending\tcoder/구현 정확성: a", f"T41-2\tT41\t{d(2)}\t-\tpending-approval\tqa/범위 준수: b",
@@ -522,28 +560,15 @@ def test_pending_type_counts_and_unjudged_alarm():
         f"T12-9\tT12\t{d(1)}\t-\taccepted\t끝난 것"]
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, rows)
-        out = run_usage(home, proj)
-        check("B1: CANDIDATES_PENDING 에 유형별 건수(T12 2·T40 1·T41 3)와 7일 초과 1건",
-              "CANDIDATES_PENDING: 6건(신규 4 · 벤치 대기 1 · 승인 대기 1 · 7일 초과 1건 · T12 2·T40 1·T41 3)" in out, out)
-        check("B2: 판정 마커가 없으면 CANDIDATES_UNJUDGED_30D(판정 기록 없음)", "CANDIDATES_UNJUDGED_30D: 30일 넘게 판정 0건(판정 기록 없음, 미결 6건)" in out, out)
+        check("개-4: 판정 마커가 없어도 경보 없음", no_daily(run_usage(home, proj)))
         mark = home / ".claude/_usage/candidates-reviewed-last"
         mark.touch()
-        set_mtime(mark, days=31)
-        out = run_usage(home, proj)
-        check("B2: 마커 mtime 31일 전이면 경보", "CANDIDATES_UNJUDGED_30D: 30일 넘게 판정 0건(미결 6건) → /learn-from-feedback" in out, out)
-        set_mtime(mark, days=29, minutes=1)
-        out = run_usage(home, proj)
-        check("B2: 29일 전이면 경보 없음", "CANDIDATES_UNJUDGED_30D" not in out, out)
-        set_mtime(mark, days=3)
-        out = run_usage(home, proj)
-        check("B2: 3일 전이면 경보 없음(PENDING 은 그대로)", "CANDIDATES_UNJUDGED_30D" not in out and "CANDIDATES_PENDING: 6건" in out, out)
-    with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T12-1\tT12\t{d(1)}\t-\taccepted\t끝난 것"])
-        out = run_usage(home, proj)
-        check("B2: 미결이 없으면 마커가 없어도 경보 없음", "CANDIDATES_UNJUDGED_30D" not in out, out)
+        for days in (31, 3):
+            set_mtime(mark, days=days)
+            check(f"개-4: 마커 mtime {days}일 전에도 경보 없음", no_daily(run_usage(home, proj)))
 
 
-def test_digest_rotates_by_day():
+def test_no_digest_call_any_day():
     ca_stub = ('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$HOME/.claude/_usage/ca-calls"\n'
                'case "$1" in expire) echo "expire: 0건을 expired 로 바꿈";; esac\nexit 0\n')
     fake_date = ('#!/bin/bash\n[ "${1:-}" = "+%j" ] && { echo "${FAKE_J:?}"; exit 0; }\nexec /usr/bin/date "$@"\n')
@@ -562,24 +587,11 @@ def test_digest_rotates_by_day():
         (bindir / "date").chmod(0o755)
         path = f"{bindir}:{os.environ['PATH']}"
         got = []
-        for j in ("001", "002", "003", "004", "009"):
-            for dd in home.joinpath(".claude/_usage").glob("candidates-digest-*.d"):
-                dd.rmdir()
+        for j in ("001", "002", "009"):
             (home / ".claude/_usage/ca-calls").unlink(missing_ok=True)
             run_usage(home, proj, PATH=path, FAKE_J=j)
             got.append(skip_of(home))
-        check("B3: CP_N=7 이면 --skip 이 날짜(연중 일수 % 2)*5 로 회전(0/5, digest 5건 2026-11-12)", got == [5, 0, 5, 0, 5], str(got))
-    with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T12-{i}\tT12\t{d(1 + i)}\t-\tpending\t교정 {i}" for i in range(3)])
-        (home / ".claude/scripts/candidates-append.sh").write_text(ca_stub, encoding="utf-8")
-        run_usage(home, proj)
-        check("B3: CP_N<=5 이면 --skip 0", skip_of(home) == 0, "")
-    today_j = int(date.today().strftime("%j"))
-    with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T12-{i}\tT12\t{d(1 + i % 3)}\t-\tpending\t교정 {i}" for i in range(7)])
-        (home / ".claude/scripts/candidates-append.sh").write_text(ca_stub, encoding="utf-8")
-        run_usage(home, proj)
-        check("B3: 실제 날짜로도 (오늘 일수 % 2)*5", skip_of(home) == (today_j % 2) * 5, f"{skip_of(home)} j={today_j}")
+        check("개-4: 미결 7건이어도 어느 날이든 세션 시작 점검이 oldest-pending(미결 5건 줄)을 부르지 않는다", got == [None, None, None], str(got))
 
 
 def test_crosscheck_attempt_and_success_markers():
@@ -677,19 +689,12 @@ def make_repo(tmp):
     return repo, g("rev-parse", "--short=7", "HEAD").stdout.strip()
 
 
-def test_unjudged_alarm_without_marker_needs_old_candidate():
-    with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T12-1\tT12\t{d(3)}\t-\tpending\t최근 교정"])
-        out = run_usage(home, proj)
-        check("④ 마커가 없어도 미결이 전부 최근이면 경보 없음(첫날 오경보 제거)", "CANDIDATES_UNJUDGED_30D" not in out and "CANDIDATES_PENDING" in out, out)
-    with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T12-1\tT12\t{d(29)}\t-\tpending\t29일 된 교정\t사람 note"])
-        out = run_usage(home, proj)
-        check("④ 마커 없음·가장 이른 생성일 29일 → 경보 없음", "CANDIDATES_UNJUDGED_30D" not in out, out)
+def test_unjudged_alarm_without_marker_is_gone():
+    # WHY: 2026-12-08 개정 1 개-4: 종전 ④(마커 없음 · 가장 이른 생성일 31일이면 경보)가 울리던 대장에서도 경보가 없다.
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, [f"T12-1\tT12\t{d(31)}\t-\tpending\t31일 된 교정\t사람 note", f"T12-2\tT12\t{d(1)}\t-\tpending\t최근 교정"])
         out = run_usage(home, proj)
-        check("④ 마커 없음·가장 이른 생성일 31일 → 경보(판정 기록 없음)", "CANDIDATES_UNJUDGED_30D: 30일 넘게 판정 0건(판정 기록 없음, 미결 2건)" in out, out)
+        check("개-4: 마커 없음 · 가장 이른 생성일 31일이어도 경보 없음", no_daily(out), out)
 
 
 def test_attach_retry_queue():
@@ -859,20 +864,20 @@ def test_retry_drain_limited_to_two_per_session():
         check("검수팀 5: 다음 세션이 남은 줄을 이어 처리", q.read_text(encoding="utf-8") == "", q.read_text(encoding="utf-8"))
 
 
-def test_digest_axis_normalized():
+def test_t41_repeat_stays_without_digest():
+    # WHY: 2026-12-08 개정 1 개-4 는 일간 후보 줄만 없앴다. 같은 대장 · 기록에서 T41_REPEAT 경보는 그대로 나오고 미결 줄은 없다(main 제약 12 «다른 경보는 범위 밖»).
     hist = "# h\n" + "".join(f"- {TODAY} T41: sec-g1/x — RESULT: FAIL {i}\n" for i in range(3))
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, [f"T12-a\tT12\t{d(3)}\t-\tpending\t교정 요약", f"T41-s\tT41\t{d(3)}\t-\tpending\tsecurity/x: 보안 약점"])
         (home / ".claude/agents/security.md").write_text("x", encoding="utf-8")
         (home / ".claude/_audit/history.md").write_text(hist, encoding="utf-8")
         out = run_usage(home, proj)
-        lines = [ln for ln in out.splitlines() if ln.startswith("  · ")]
-        check("Grok16 3: sec-g1/x 기록 대 security/x 후보 → T41 후보가 같은 날 T12 보다 먼저", len(lines) == 2 and "T41-s" in lines[0], "\n".join(lines) + "\n" + out)
+        check("개-4: T41_REPEAT 은 그대로이고 미결 줄은 없다", "T41_REPEAT: sec-g1/x ×3" in out and no_daily(out), out)
 
 
 def test_expire_waits_for_effect_done():
     axis = "coder/구현 정확성"
-    row = f"T41-q\tT41\t{d(8)}\t-\tpending\t{axis}: 조용한 후보\teffect:quiet n_spawn=0"
+    row = f"T41-q\tT41\t{d(31)}\t-\tpending\t{axis}: 조용한 후보\teffect:quiet n_spawn=0"
     logs = lambda h: (h / ".claude/_usage/maintenance.log").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, [row])
@@ -898,7 +903,7 @@ def test_expire_waits_for_effect_done():
         check("① ② 선점 디렉터리가 10분 넘게 done 없이 남으면(기록 세션 중단) 뒤 세션이 승계해 기록하고 done 을 만든 뒤 만료",
               cand_rows(home)[0][4] == "expired" and (dd / "done").exists(), f"{cand_rows(home)[0]} {(dd / 'done').exists()}")
     with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T12-o\tT12\t{d(8)}\t-\tpending\t오래된 교정"])
+        home, proj = make_env(tmp, [f"T12-o\tT12\t{d(31)}\t-\tpending\t오래된 교정"])
         (home / f".claude/_usage/t41-effect-{TODAY}.d").mkdir()
         run_usage(home, proj)
         check("① 미결 T41 이 없으면 done 없이도 만료", cand_rows(home)[0][4] == "expired", str(cand_rows(home)[0]))
@@ -913,7 +918,7 @@ def test_expire_skips_ids_in_retry_queue():
     stub = ('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$HOME/.claude/_usage/ca-calls"\n'
             'case "$1" in expire) echo "expire: 0건을 expired 로 바꿈";; set|attach-commit) exit 1;; esac\nexit 0\n')
     with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"R-8\tT12\t{d(8)}\t-\tpending\t큐에 남는 후보", f"R-9\tT12\t{d(8)}\t-\tpending\t다른 후보"])
+        home, proj = make_env(tmp, [f"R-8\tT12\t{d(31)}\t-\tpending\t큐에 남는 후보", f"R-9\tT12\t{d(31)}\t-\tpending\t다른 후보"])
         (home / ".claude/scripts/candidates-append.sh").write_text(stub, encoding="utf-8")
         (home / ".claude/_usage/candidates-attach-retry.tsv").write_text("R-8\tabc1234\n", encoding="utf-8")
         run_usage(home, proj)
@@ -923,7 +928,7 @@ def test_expire_skips_ids_in_retry_queue():
         check("② 순서: 재시도 큐 배수(set R-8) 다음에 expire", ret and exp and ret[0] < exp[0], str(calls))
         check("② 배수에 실패해 큐에 남은 id 는 expire --skip-ids 로 제외", exp and "--skip-ids R-8" in calls[exp[0]], str(calls))
     with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"R-8\tT12\t{d(8)}\t-\tpending\t큐에 남는 후보", f"R-9\tT12\t{d(8)}\t-\tpending\t다른 후보"])
+        home, proj = make_env(tmp, [f"R-8\tT12\t{d(31)}\t-\tpending\t큐에 남는 후보", f"R-9\tT12\t{d(31)}\t-\tpending\t다른 후보"])
         q = home / ".claude/_usage/candidates-attach-retry.tsv"
         q.write_text("R-8\tabc1234\n", encoding="utf-8")
         fd = os.open(str(home / ".claude/_evolve/candidates.lock"), os.O_CREAT | os.O_RDWR)
@@ -937,6 +942,26 @@ def test_expire_skips_ids_in_retry_queue():
         out = run_usage(home, proj)
         st = {x[0]: x[4] for x in cand_rows(home)}
         check("② 실물: 큐의 R-8 은 만료되지 않고 다른 8일 후보 R-9 만 expired", st["R-9"] == "expired" and st["R-8"] in ("pending", "accepted"), f"{st} {out[-200:]}")
+
+
+def test_expire_call_with_queued_id_real():
+    # WHY: 2026-12-08 «--older-than-days 30${RETRY_IDS:+…}» 공백 누락 회귀. 큐가 배수로 비면 이 경로를 안 타므로
+    #   앞의 두 줄(없는 id)로 세션당 배수 상한 2줄을 채워 R-8 을 큐에 남긴다.
+    with tempfile.TemporaryDirectory() as tmp:
+        home, proj = make_env(tmp, [f"R-8\tT12\t{d(31)}\t-\tpending\t큐에 남는 후보", f"R-9\tT12\t{d(31)}\t-\tpending\t큐에 없는 후보"])
+        sd = home / ".claude/scripts"
+        (sd / "candidates-append.sh").rename(sd / "candidates-append-real.sh")
+        (sd / "candidates-append.sh").write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$HOME/.claude/_usage/ca-calls"\n'
+                                                 'exec bash "$HOME/.claude/scripts/candidates-append-real.sh" "$@"\n', encoding="utf-8")
+        (home / ".claude/_usage/candidates-attach-retry.tsv").write_text("Z-1\tabc1234\nZ-2\tabc1234\nR-8\tabc1234\n", encoding="utf-8")
+        run_usage(home, proj)
+        calls = (home / ".claude/_usage/ca-calls").read_text(encoding="utf-8").splitlines()
+        exp = [c for c in calls if c.startswith("expire")]
+        log = (home / ".claude/_usage/maintenance.log").read_text(encoding="utf-8")
+        check("큐에 id 가 남으면 expire 를 «--older-than-days 30 --skip-ids R-8» 로 부르고 rc=0",
+              exp == ["expire --older-than-days 30 --skip-ids R-8"] and "expire rc=0" in log, f"{exp} {log[-300:]}")
+        st = {x[0]: x[4] for x in cand_rows(home)}
+        check("큐의 31일 된 R-8 은 남고 큐에 없는 31일 된 R-9 만 expired", st == {"R-8": "pending", "R-9": "expired"}, str(st))
 
 
 def test_retry_queue_lock_and_no_rm():
@@ -994,14 +1019,14 @@ def test_effect_axis_rule_and_limit_200():
 def test_effect_recorded_before_expire():
     axis = "coder/구현 정확성"
     with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T41-q\tT41\t{d(8)}\t-\tpending\t{axis}: 조용했던 후보\teffect:quiet n_spawn=0"])
+        home, proj = make_env(tmp, [f"T41-q\tT41\t{d(31)}\t-\tpending\t{axis}: 조용했던 후보\teffect:quiet n_spawn=0"])
         (home / ".claude/_audit/history.md").write_text("# h\n" + hist_lines(axis, 1), encoding="utf-8")
         out = run_usage(home, proj)
         row = cand_rows(home)[0]
         check("⑫ 8일 전 quiet 행 + 어제 재발 → 만료되지 않고 pending 에 effect:recurred k=1", row[4] == "pending" and row[6] == "effect:recurred k=1" and "CANDIDATES_EXPIRED" not in out, f"{row} {out[-300:]}")
         check("⑫ 하루 1회 선점 디렉터리는 그대로", (home / f".claude/_usage/t41-effect-{TODAY}.d").is_dir())
     with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T41-q\tT41\t{d(8)}\t-\tpending\t{axis}: 계속 조용\teffect:quiet n_spawn=0"])
+        home, proj = make_env(tmp, [f"T41-q\tT41\t{d(31)}\t-\tpending\t{axis}: 계속 조용\teffect:quiet n_spawn=0"])
         (home / ".claude/_audit/history.md").write_text("# h\n", encoding="utf-8")
         run_usage(home, proj)
         check("⑫ 재발이 없으면 종전처럼 8일 된 quiet 행은 만료", cand_rows(home)[0][4] == "expired", str(cand_rows(home)[0]))
@@ -1011,7 +1036,7 @@ def test_effect_selection_pending_first():
     axis = "coder/구현 정확성"
     with tempfile.TemporaryDirectory() as tmp:
         rr = [f"T41-b{i:03d}\tT41\t{d(20)}\t-\tpending-bench\t{axis}: 벤치 {i}\teffect:quiet n_spawn=0" for i in range(200)]
-        rr.append(f"T41-p\tT41\t{d(8)}\t-\tpending\t{axis}: 맨 뒤의 pending\teffect:quiet n_spawn=0")
+        rr.append(f"T41-p\tT41\t{d(31)}\t-\tpending\t{axis}: 맨 뒤의 pending\teffect:quiet n_spawn=0")
         home, proj = make_env(tmp, rr)
         (home / ".claude/_audit/history.md").write_text("# h\n" + hist_lines(axis, 1), encoding="utf-8")
         run_usage(home, proj, timeout=120)
@@ -1024,7 +1049,7 @@ def test_effect_selection_pending_first():
 def test_expire_rc4_is_quiet():
     stub = '#!/usr/bin/env bash\ncase "$1" in expire) echo "candidates-append: 효과 기록 전이라 만료 보류" >&2; exit 4;; esac\nexit 0\n'
     with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T12-1\tT12\t{d(8)}\t-\tpending\t오래된 교정"])
+        home, proj = make_env(tmp, [f"T12-1\tT12\t{d(31)}\t-\tpending\t오래된 교정"])
         (home / ".claude/scripts/candidates-append.sh").write_text(stub, encoding="utf-8")
         out = run_usage(home, proj)
         log = (home / ".claude/_usage/maintenance.log").read_text(encoding="utf-8")
@@ -1088,7 +1113,7 @@ def test_effect_2000_rows_constant_processes():
 
 def test_effect_awk_failure_is_not_done():
     with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T41-q\tT41\t{d(8)}\t-\tpending\tcoder/구현 정확성: 조용한 후보\teffect:quiet n_spawn=0"])
+        home, proj = make_env(tmp, [f"T41-q\tT41\t{d(31)}\t-\tpending\tcoder/구현 정확성: 조용한 후보\teffect:quiet n_spawn=0"])
         (home / ".claude/_audit/history.md").write_text("# h\n", encoding="utf-8")
         shim = Path(tmp) / "shim"
         shim.mkdir()
@@ -1107,7 +1132,7 @@ def test_effect_awk_failure_is_not_done():
 def test_takeover_failure_still_allows_expire():
     axis = "coder/구현 정확성"
     with tempfile.TemporaryDirectory() as tmp:
-        home, proj = make_env(tmp, [f"T41-q\tT41\t{d(2)}\t-\tpending-bench\t{axis}: 기록 실패 중인 후보\teffect:quiet n_spawn=0", f"T12-o\tT12\t{d(8)}\t-\tpending\t오래된 교정"])
+        home, proj = make_env(tmp, [f"T41-q\tT41\t{d(2)}\t-\tpending-bench\t{axis}: 기록 실패 중인 후보\teffect:quiet n_spawn=0", f"T12-o\tT12\t{d(31)}\t-\tpending\t오래된 교정"])
         edir = home / f".claude/_usage/t41-effect-{TODAY}.d"
         edir.mkdir()
         (edir / "failed").write_text("history 읽기 실패(grep rc=2)\n", encoding="utf-8")
@@ -1120,7 +1145,7 @@ def test_takeover_failure_still_allows_expire():
         check("Grok8①: 그래도 만료는 돈다(8일 넘은 pending T12 가 expired)·maintenance.log 에 «승계했으나 … 다시 실패»", r["T12-o"][4] == "expired" and "10분 지난 선점을 승계했으나 효과 기록이 다시 실패함" in log,
               f"{r['T12-o']} {log[-300:]}")
         check("Grok8①: 효과 기록 실패 대상(pending-bench T41)은 그대로", r["T41-q"][4] == "pending-bench" and r["T41-q"][6] == "effect:quiet n_spawn=0", str(r["T41-q"]))
-        home2, proj2 = make_env(Path(tmp) / "n", [f"T41-q\tT41\t{d(2)}\t-\tpending-bench\t{axis}: x\teffect:quiet n_spawn=0", f"T12-o\tT12\t{d(8)}\t-\tpending\t오래된 교정"])
+        home2, proj2 = make_env(Path(tmp) / "n", [f"T41-q\tT41\t{d(2)}\t-\tpending-bench\t{axis}: x\teffect:quiet n_spawn=0", f"T12-o\tT12\t{d(31)}\t-\tpending\t오래된 교정"])
         (home2 / f".claude/_usage/t41-effect-{TODAY}.d").mkdir()
         run_usage(home2, proj2)
         check("Grok8①: 승계하지 않은 보통 세션(선점 10분 미만)은 여전히 만료 보류", {x[0]: x for x in cand_rows(home2)}["T12-o"][4] == "pending", str(cand_rows(home2)))
@@ -1138,7 +1163,7 @@ def awk_shim(tmp, needles):
 def test_grok9_effect_fail_paths():
     axis = "coder/구현 정확성"
     t41 = f"T41-q\tT41\t{d(2)}\t-\tpending-bench\t{axis}: 후보\teffect:quiet n_spawn=0"
-    old = f"T12-o\tT12\t{d(8)}\t-\tpending\t오래된 교정"
+    old = f"T12-o\tT12\t{d(31)}\t-\tpending\t오래된 교정"
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, [t41, old])
         edir = home / f".claude/_usage/t41-effect-{TODAY}.d"
@@ -1147,11 +1172,11 @@ def test_grok9_effect_fail_paths():
         set_mtime(edir, minutes=20)
         out = run_usage(home, proj)
         check("Grok9 2: 승계 뒤 재실패 턴의 경보는 «이번 세션은 승계 뒤 재실패라 만료를 허용함» (만료 보류 문구 아님)",
-              "이번 세션은 승계 뒤 재실패라 만료를 허용함" in out and "7일 만료는 보류됨" not in out and {x[0]: x for x in cand_rows(home)}["T12-o"][4] == "expired", out[-400:])
+              "이번 세션은 승계 뒤 재실패라 만료를 허용함" in out and "30일 만료는 보류됨" not in out and {x[0]: x for x in cand_rows(home)}["T12-o"][4] == "expired", out[-400:])
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, [t41, old])
         out = run_usage(home, proj)
-        check("Grok9 2: 승계가 아닌 보통 실패 턴의 경보는 «7일 만료는 보류됨»", "7일 만료는 보류됨" in out and "만료를 허용함" not in out and {x[0]: x for x in cand_rows(home)}["T12-o"][4] == "pending", out[-400:])
+        check("Grok9 2: 승계가 아닌 보통 실패 턴의 경보는 «30일 만료는 보류됨»", "30일 만료는 보류됨" in out and "만료를 허용함" not in out and {x[0]: x for x in cand_rows(home)}["T12-o"][4] == "pending", out[-400:])
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, [t41, old])
         (home / ".claude/_audit/history.md").write_text("# h\n", encoding="utf-8")
@@ -1196,7 +1221,7 @@ def test_grok9_effect_fail_paths():
 
 def test_effect_spawn_log_unreadable_fails_closed():
     axis = "coder/구현 정확성"
-    row = f"T41-q\tT41\t{d(8)}\t-\tpending\t{axis}: 조용했던 후보\teffect:quiet n_spawn=0"
+    row = f"T41-q\tT41\t{d(31)}\t-\tpending\t{axis}: 조용했던 후보\teffect:quiet n_spawn=0"
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, [row])
         (home / ".claude/_audit/history.md").write_text("# h\n", encoding="utf-8")
@@ -1222,7 +1247,7 @@ def test_effect_spawn_log_unreadable_fails_closed():
 
 def test_effect_history_unreadable_fails_closed():
     axis = "coder/구현 정확성"
-    row = f"T41-q\tT41\t{d(8)}\t-\tpending\t{axis}: 조용했던 후보\teffect:quiet n_spawn=0"
+    row = f"T41-q\tT41\t{d(31)}\t-\tpending\t{axis}: 조용했던 후보\teffect:quiet n_spawn=0"
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, [row])
         out = run_usage(home, proj)
@@ -1265,12 +1290,12 @@ def test_effect_without_timeout_warns():
         check("⑧ timeout 이 있으면 경보 없음", "T41_EFFECT_NO_TIMEOUT" not in out, out)
 
 
-for fn in (test_unjudged_alarm_without_marker_needs_old_candidate, test_attach_retry_queue, test_attach_retry_discards_impossible_lines, test_retry_queue_keeps_transient_failures, test_retry_queue_keeps_storage_failures, test_retry_accepted_attach_permanent_failure_discarded, test_retry_rewrite_keeps_concurrent_updates, test_retry_queue_keeps_lines_when_ledger_unreadable, test_retry_drain_limited_to_two_per_session, test_digest_axis_normalized, test_expire_waits_for_effect_done, test_expire_skips_ids_in_retry_queue,
+for fn in (test_unjudged_alarm_without_marker_is_gone, test_attach_retry_queue, test_attach_retry_discards_impossible_lines, test_retry_queue_keeps_transient_failures, test_retry_queue_keeps_storage_failures, test_retry_accepted_attach_permanent_failure_discarded, test_retry_rewrite_keeps_concurrent_updates, test_retry_queue_keeps_lines_when_ledger_unreadable, test_retry_drain_limited_to_two_per_session, test_t41_repeat_stays_without_digest, test_expire_waits_for_effect_done, test_expire_skips_ids_in_retry_queue, test_expire_call_with_queued_id_real,
            test_retry_queue_lock_and_no_rm, test_role_alias_shared_with_effect_count,
            test_effect_axis_rule_and_limit_200, test_effect_without_timeout_warns, test_effect_selection_pending_first, test_effect_awk_failure_is_not_done, test_effect_history_unreadable_fails_closed, test_takeover_failure_still_allows_expire, test_grok9_effect_fail_paths, test_effect_spawn_log_unreadable_fails_closed, test_effect_2000_rows_constant_processes, test_effect_timeout_scales_with_rows, test_effect_rec_axis_normalized, test_retry_queue_without_flock, test_expire_rc4_is_quiet, test_effect_recorded_before_expire,
-           test_pending_type_counts_and_unjudged_alarm, test_digest_rotates_by_day, test_crosscheck_attempt_and_success_markers,
+           test_no_pending_or_unjudged_alarm, test_no_digest_call_any_day, test_crosscheck_attempt_and_success_markers,
            test_crosscheck_counts_multiple_agents_per_line, test_crosscheck_without_jq_alerts, test_crosscheck_auto_success_marker,
-           test_expire_in_usage_check, test_maintenance_log_rotation, test_digest_once_per_day, test_digest_parallel_single_output, test_t41_effect_note, test_effect_aggregation_and_batch, test_memory_index_long_and_prune,
+           test_expire_in_usage_check, test_maintenance_log_rotation, test_no_daily_digest, test_family_notice_parallel_single_output, test_t41_effect_note, test_monthly_row_skips_effect_and_expire_30, test_effect_aggregation_and_batch, test_memory_index_long_and_prune,
            test_prune_targets_fixed_root_and_cwd_project, test_crosscheck_background_launch, test_crosscheck_latest_and_auto):
     fn()
 

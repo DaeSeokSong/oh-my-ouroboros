@@ -41,9 +41,11 @@ is_correction() {
 
 # WHY: prompt-log.sh 는 훅·예약 메시지도 그대로 적어 미판정 128건 중 103건이 잡음이었다(2026-11-12 실측). 로그 자체는 APPROVED 인용 대조에 쓰여 고치지 않는다.
 # `[결정 팝업 확인]` 은 선택지 문구를 빼고 «직접 입력)» 뒤 구간만 남긴다. 직접 입력에는 진짜 교정이 들어온다(T12-20261110-27).
+# WHY: `[양식 팝업 확인]` 은 줄마다 칸 하나라 줄을 나누기 전에 «직접 입력)» 이 붙은 글 칸 줄의 값만 남긴다(2026-12-08, intent/2026-12-08-decision-popup-tabs-form-screen.md).
 PROMPTS=$(tail -n "$SCAN_LINES" "$LOG" 2>/dev/null \
   | jq -rR 'fromjson? | .prompt // empty
       | select(test("^\\s*(\\[하네스 변경 알림|\\[예약 점검|<system-reminder)") | not)
+      | if startswith("[양식 팝업 확인]") then ([split("\n")[] | select(startswith("- ") and test(": 직접 입력\\) ")) | sub("^.*?: 직접 입력\\) "; "")] | join(" ")) else . end
       | gsub("[\n\r\t]"; " ")
       | sub("<pasted_content.*$"; "")
       | if startswith("[결정 팝업 확인]") then ([scan("직접 입력\\)\\s*(.*?)(?=\\s-\\s[A-Z][A-Za-z]*[0-9]+\\s|$)") | .[0]] | join(" ")) else . end

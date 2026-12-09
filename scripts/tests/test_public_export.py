@@ -70,6 +70,15 @@ def test_publish_accepts_mirror_origin_without_marker(ex):
     assert ex.run("--publish", str(target)).returncode == 0
 
 
+def test_publish_relative_target_is_resolved_from_callers_cwd_not_harness(ex):
+    sub = ex.tmp / "sub"
+    sub.mkdir()
+    r = sh("bash", str(SCRIPT), "--publish", "m", cwd=sub, env=ex.env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (sub / "m/docs/ok.md").exists() and (sub / "m/.public-export-mirror").exists()
+    assert not (ex.h / "m").exists()
+
+
 def test_publish_refuses_target_inside_harness(ex):
     r = ex.run("--publish", str(ex.h / "docs"))
     assert r.returncode == 2

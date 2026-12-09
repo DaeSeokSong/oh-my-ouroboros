@@ -12,8 +12,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-WRAPPER = Path.home() / ".claude/tools/grok-exchange/grok-ask.sh"
-PREFLIGHT = Path.home() / ".claude/scripts/external_send_preflight.py"
+# WHY: 2026-12-08 시험 대상은 이 파일이 속한 저장소의 래퍼다(워크트리에서 고친 판을 시험하려면 홈 고정 경로를 쓰면 안 된다).
+HARNESS = Path(__file__).resolve().parents[2]
+WRAPPER = HARNESS / "tools/grok-exchange/grok-ask.sh"
+PREFLIGHT = HARNESS / "scripts/external_send_preflight.py"
 SECRET = "tok" + 'en="' + "Sk9w" + "Q2vL" + 'p7zzz"'      # NEVER: 소스에 키 모양 리터럴을 두지 않는다
 
 fail = 0
@@ -164,5 +166,72 @@ with tempfile.TemporaryDirectory() as td:
     check("실패 뒤 같은 이름 재호출 → 신규(-s)로 다시 시작하고 성공 뒤 .id 저장",
           r.returncode == 0 and bool(sid) and argv is not None and f"-s {sid}" in argv, f"rc={r.returncode} argv={argv}")
 
+# WHY: 2026-12-08 도움말 옵션 · 옵션처럼 생긴 한 낱말 질문(2026-12-01 실사고): Grok 에 아무것도 보내지 않아야 한다(가짜 grok 의 argv.txt 가 없음 = 불리지 않음).
+HELP_CASES = [(["--help"], "--help 단독"), (["-h"], "-h 단독"), (["--effort", "high", "--help"], "다른 옵션 뒤 --help"),
+              (["--model=grok-4.6", "-h", "질문"], "질문 곁의 -h"), (["--session", "hs", "질문", "--help"], "--session 과 함께 --help"),
+              (["--image", "/tmp/x.jpg", "--overwrite", "-h"], "이미지 모드 인자와 함께 -h")]
+for hargs, label in HELP_CASES:
+    with tempfile.TemporaryDirectory() as td:
+        home = make_home(td)
+        r, argv, cwd, ls = call(home, hargs)
+        ex = home / "grok-exchange"
+        check(f"도움말: {label} → 사용법 출력·exit 0·grok 미호출·교환 폴더 미생성",
+              r.returncode == 0 and argv is None and "사용:" in r.stdout and not ex.exists(),
+              f"rc={r.returncode} argv={argv} out={r.stdout[:80]!r} ex={ex.exists()}")
+
+for word in ("--version", "--verbose", "-x", "--nope"):
+    with tempfile.TemporaryDirectory() as td:
+        home = make_home(td)
+        r, argv, cwd, ls = call(home, [word])
+        ex = home / "grok-exchange"
+        left = [p.name for p in ex.glob(".*") if p.name.startswith((".run-", ".sessions", ".prompt-", ".out-", ".err-"))] if ex.exists() else []
+        check(f"옵션처럼 생긴 한 낱말 {word} → exit 64·grok 미호출·실행 폴더 없음",
+              r.returncode == 64 and argv is None and "알 수 없는 옵션" in r.stderr and not left,
+              f"rc={r.returncode} argv={argv} err={r.stderr[-120:]} left={left}")
+
+with tempfile.TemporaryDirectory() as td:
+    home = make_home(td)
+    r, argv, cwd, ls = call(home, ["--session", "ns", "--bogus"])
+    check("--session 뒤 옵션 낱말도 거부, 세션 폴더 미생성",
+          r.returncode == 64 and argv is None and not (home / "grok-exchange/.sessions").exists(), f"rc={r.returncode} argv={argv}")
+
+for q in ("-5 도 질문입니다", "--help 는 어떻게 쓰나요"):
+    with tempfile.TemporaryDirectory() as td:
+        home = make_home(td)
+        r, argv, cwd, ls = call(home, [q])
+        check(f"공백이 든 문장 {q!r} 은 대시로 시작해도 질문으로 전송", r.returncode == 0 and argv is not None and "fake answer" in r.stdout,
+              f"rc={r.returncode} argv={argv} err={r.stderr[-120:]}")
+
+with tempfile.TemporaryDirectory() as td:
+    home = make_home(td)
+    r, argv, cwd, ls = call(home, ["--file", "--help"])
+    check("--file 의 값 자리 --help 는 도움말이 아니라 파일 이름(없으면 exit 64, grok 미호출)",
+          r.returncode == 64 and argv is None and "사용:" not in r.stdout and "파일 없음" in r.stderr, f"rc={r.returncode} argv={argv} err={r.stderr[-120:]}")
+
+with tempfile.TemporaryDirectory() as td:
+    home = make_home(td)
+    ex = home.resolve() / "grok-exchange"
+    ex.mkdir(mode=0o700)
+    (ex / "--help").write_text("파일로 준 질문입니다\n", encoding="utf-8")
+    r = subprocess.run(["bash", str(WRAPPER), "--file", "--help"], capture_output=True, text=True, cwd=ex,
+                       env=dict(os.environ, HOME=str(home)), timeout=60, check=False)
+    argv = (home / "argv.txt").read_text(encoding="utf-8") if (home / "argv.txt").exists() else None
+    # WHY: 기존 동작 고정. 래퍼의 `readlink -f "$FILE"` 이 «--help» 를 자기 옵션으로 읽어 교환 폴더 검사에서 78 로 거부한다(도움말 가로채기와 무관).
+    check("--file 이 가리키는 파일 이름이 --help 이어도 도움말이 아니라 기존 --file 검사를 탄다(78 거부, 전송 없음)",
+          r.returncode == 78 and argv is None and "사용:" not in r.stdout and "--file 은" in r.stderr, f"rc={r.returncode} argv={argv} err={r.stderr[-120:]}")
+
+with tempfile.TemporaryDirectory() as td:
+    home = make_home(td)
+    r, argv, cwd, ls = call(home, ["--effort", "low", "평범한 질문"])
+    check("회귀: 평범한 질문은 가짜 grok 이 한 번 불림", r.returncode == 0 and argv is not None and "--reasoning-effort low" in argv and "fake answer" in r.stdout,
+          f"rc={r.returncode} argv={argv}")
+
 print(f"\n{'ALL PASS' if fail == 0 else f'FAIL {fail}'} ({n} cases)")
-sys.exit(1 if fail else 0)
+
+
+def test_all_cases_pass():
+    assert fail == 0
+
+
+if __name__ == "__main__":
+    sys.exit(1 if fail else 0)

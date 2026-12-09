@@ -1,15 +1,51 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { DecisionExperiment, DecisionItem, DecisionRequest } from '../types'
+import type { DecisionExperiment, DecisionItem, DecisionRequest, FormCell, FormColumn, FormDetail, FormField, FormRequest, FormValue, ReviewFamilies, ReviewPending, ReviewSession, ReviewStatus, ReviewUnit, ReviewView } from '../types'
 
 // 결정 팝업: 모델이 결정 항목을 넘기면 대화창처럼 포커스를 잡는 pane 을 연다.
 // 항목마다 한 페이지, 숫자키로 고르면 다음 항목으로 넘어가고, 마지막 요약 페이지에서
 // «확인»을 누르면 고른 값이 이 세션에 새 메시지로 들어간다(확인 전에는 아무것도 보내지 않는다).
 // 확정하지 않고 닫으면 «확정하지 않고 닫음»만 알린다.
-// 항목 페이지 차례(개정 21, intent/2026-10-28-popup-terms-paragraphs-scenario.md 개정 2): 제목 → 문제(문단마다 한 줄) → 번호 선택지
-// → «직접 입력» 칸 → 장단점 표 → «용어» 표(용어 | 설명, terms 있을 때) → 실험 정리 표(experiments 있을 때)
-// → «예시(문제)»(scenario, 필수) 와 그 아래 들여 쓴 «선택지별 예시»(항상) → 이동 줄. 세 표는 머리 아래와 행 사이마다 가로 구분선(2026-10-28 사용자 지시).
+// 항목 페이지 차례(2026-12-08 사용자 결정, intent/2026-12-08-decision-popup-tabs-form-screen.md 성공 기준 1 · 2, 디자인 허가 판 5):
+// 제목 → 탭 줄(«선택» · «예시» · «용어 N», experiments 가 있으면 «실험 N») → 고른 탭의 본문 → 장단점 표(어느 탭에서나 맨 아래, 강조 줄에 배경색) → 이동 줄.
+// 선택 탭 = 문제(문단마다 한 줄) · 번호 선택지 · «직접 입력» 칸, 예시 탭 = «예시(문제)» 와 들여 쓴 «선택지별 예시»(강조 줄에 배경색),
+// 강조 줄(같은 의뢰서 개정 2 개-7): 키보드 커서(ui.focus)가 이 항목의 선택지 버튼에 있으면 그 선택지 줄, 커서가 선택지 밖이면 고른 선택지 줄, 고른 것도 없으면 없음.
+// 이미 답한 항목에서 다시 고르면(단축키 포함) 강조도 누른 선택지로 옮기고, 그 뒤 커서를 옮기면 다시 커서를 따른다.
+// 처음 고르면 바로 다음 항목으로 넘어가 고른 줄 강조는 볼 틈이 없어서 고르기 전 커서 기준으로 바꿨다. 선택지의 ● · ○ 와 primary 는 종전대로 고른 것을 가리킨다.
+// 포인터는 엔진의 올려놓기 묶음(hover.scope)으로 선택지와 그 줄이 함께 밝아진다(엔진이 칠하고 훅은 돌지 않는다).
+// 용어 탭 = 용어 | 설명 표(없으면 «용어 없음»), 실험 탭 = 실험 정리 표. 표는 머리 아래와 행 사이마다 가로 구분선(2026-10-28 사용자 지시).
+// 탭은 페이지를 넘기면 «선택» 으로 돌아간다. 처음 고르는 항목은 고르면 다음 항목으로 넘어가고, 이미 답이 있는 항목에서 다시 고르면
+// 그 페이지에 남아 강조 줄이 따라 바뀐다(첫 답의 숫자키 흐름은 그대로 두고 «바꿀 때마다 줄 색이 바뀐다» 를 보이게 한 절충).
+// 선택지 상한은 5개(같은 의뢰서 성공 기준 4). 6개는 거부한다.
+//
+// 양식 화면(같은 의뢰서 성공 기준 5 ~ 8, 도구 mcp__decision-popup__form): 칸 목록(줄 묶음 · 하나 고르기 · 여러 개 고르기 · 숫자 · 글 입력 ·
+// 본문 미리보기)과 버튼 이름을 받아 한 화면에 그린다. 버튼을 누르는 순간 «[양식 팝업 확인] 제목» 머리와 «- 누른 버튼: 이름» · «- 적은 글: 없음 | 있음(N칸)»,
+// 보이는 칸마다 한 줄을 한 번에 보낸다. 모든 글은 한 줄로 눌러 적어(clean) 칸 이름 · 값 · 사용자 글로는 줄을 꾸밀 수 없다.
+// 계획 확인 꼴(kind: plan)만 머리 바로 다음 줄에 자리 고정 표시 «- 양식 꼴: 계획 확인» 을 쓴다(2026-12-08 1차 검수 반송 결정 B).
+// scripts/plan-confirm-gate.py 는 출처(이 mod) · 첫 줄 머리 · 둘째 줄 표시 · 셋째 줄 누른 버튼이 PLAN_BUTTONS[0] 와 정확히 같음 · 넷째 줄 «적은 글: 없음» 이
+// 모두 맞을 때만 확정으로 친다. 일반 양식은 버튼 이름이 «확정:» 으로 시작하면 입력을 거부하고, 그 답은 확정이 아니다.
+// «적은 글» 은 보이는 글 입력 칸 가운데 값이 처음 값과 달라진 칸 수이고, 그 칸 줄은 결정 팝업처럼 «직접 입력) 글» 로 적는다.
+// 계획 확인 꼴은 계획 목록 하나에 선택지마다 육하원칙 여섯 칸과 예시가 있어야 하고, 버튼과 «고칠 곳» 글 칸은 mod 가 정한다.
+// 계획 목록은 체크 버튼(f-<칸>-c<i>)과 이름 버튼(f-<칸>-n<i>)으로 나뉜다. 이름을 누르거나 커서(ui.focus, 엔진 타입 선언의 «Fires before a site's focus ring
+// moves: the person's Tab, arrows or click»)가 둘 가운데 하나에 오면 아래 설명이 그 계획으로 바뀌고, 체크는 체크 버튼으로만 바뀐다.
+// 양식의 동작 버튼에는 숫자 단축키를 두지 않는다(글을 치는 도중 양식이 뜨면 숫자 하나로 확정되는 길을 막는다, 결정 C).
+// 한 번에 하나만 연다: 답이 안 온 결정 팝업이나 양식이 있으면 새 양식을 거부하고, 열린 양식이 있으면 결정 팝업도 거부한다(덧붙이지 않는다).
+// 양식 답은 그릴 주체 사전 차단의 «팝업 답» 으로 치지 않는다(그 차단과의 연결은 범위 밖, 의뢰서 «범위 밖»).
+//
+// 모바일 아티팩트 정리 질문(같은 의뢰서 성공 기준 9 · 2026-12-08 1차 검수 반송 결정 A): 모바일 모드가 켜진 동안 main 이 Artifact 로 게시하면
+// <HOME>/.claude/_usage/decision-popup/mobile-artifacts/<세션 id> 에 «현지 날짜 · 주소 · 제목» 한 줄을 적는다. /mobile-mode 로 끄는 순간
+// (입력창 명령이든, 띠의 📱 버튼처럼 다른 mod 가 인자 없이 $.command.run 으로 부르든) 기록이 있으면 mod 가 모델을 거치지 않고 결정 화면에
+// «모바일 모드에서 만든 아티팩트 정리» 를 띄운다. 오래된 것부터 최대 CLEANUP_MAX 개를 항목 하나씩(선택지 «지움» · «둠»)으로 싣고, 답이 오지 않은
+// 결정 팝업이 있으면 그 뒤 페이지로 붙인다(합계 MAX_ITEMS 까지). 기록은 그 팝업의 답이 확정될 때 답에 실린 줄만 지우고, 창을 못 열었거나(양식이 열림 ·
+// 놓이지 못함) 사용자가 닫으면 그대로 두어 다음 끄기에 다시 묻는다(«지움» · «둠» 을 가리지 않음). mod 는 아티팩트를 지우지 않는다(답을 받은 main 이 건마다
+// 확인을 거쳐 지운다). 선택지에 «확정:» 접두를 두지 않으므로 이 답은 계획 확정이 아니다. 기록은 세션마다 MOBILE_ARTIFACT_MAX 줄까지라 그 뒤의 게시는
+// 기록되지 않고 정리 질문에도 오르지 않는다. 항목 제목의 아티팩트 제목은 반각 «:» · «)» 를 전각 «：» · «）» 로 바꿔 싣는다(답 줄이 차단의 답 구간이나
+// 사용자 직접 입력으로 읽히지 않게).
+// 정리 항목만 담긴 팝업의 확정은 그릴 주체 사전 차단의 «팝업 답» 으로 치지 않는다(사람 글 판정은 그대로). 띠 버튼(mods/harness-mod)은 명령 출력에
+// ARTIFACT_DELETE_PENDING 이 있을 때만 toast 하므로, 정리 질문은 명령 출력이 아니라 팝업으로만 전한다.
+// 명령 출력은 이 서버 기록에서 type system · subtype local_command 줄로 남기도 하고 출처 없는 user 줄로 남기도 했다(2026-12-08 1차 검수 확인). 그래서 출력에는
+// 모델 글(아티팩트 제목 · 주소)을 싣지 않고 고정 문구 한 줄만 둔다.
 //
 // 그릴 주체 사전 차단(intent/2026-10-28-designer-backend-popup-gate.md): 처음에는 main 이 Agent · Task 도구로 subagent_type=designer 를 부르려 할 때,
 // 사용자의 마지막 글(사람 글) 뒤에 결정 팝업 답(«[결정 팝업 확인]» 전송)이 없으면 거부하고 그릴 주체를 팝업으로 먼저 묻게 했다(대상은 아래 «대상 이동»).
@@ -27,6 +63,11 @@ import type { DecisionExperiment, DecisionItem, DecisionRequest } from '../types
 // 반대로 그림이 아닌 html · svg 소스(웹 자산 · 템플릿) 편집에도 질문이 뜨는 오탐이 있다. Bash 판정은 따옴표를 모르므로
 // 따옴표 안 구분자로 과차단하고(git commit -m "x; python gen_x_plt.py") bash -c "…" 안의 실행은 놓친다.
 // 닫힘(«[결정 팝업 닫힘]») 은 답이 아니다. 기억은 참 · 거짓 하나만 두고 글은 저장하지 않는다.
+// 그림 안 글자 언어 조건(2026-12-02 사용자 결정, intent/2026-12-02-figure-text-language-question.md): 위 다섯 가지는 그릴 주체 답에 더해 «그림 안 글자 언어» 답도 있어야 통과한다.
+// 언어 답 = 사람 글 뒤 결정 팝업 확인의 항목 제목에 «글자 언어» 가 있고 고른 답(번호 앞머리 · 공백을 뗀 글, 직접 입력 포함)이 «영어» 나 «한글» 로 시작함,
+// 또는 AskUserQuestion 결과의 문항 글에 «글자 언어» 가 있고 고른 답이 같은 꼴(popupLangAnswered · askLangAnswered). 새 사람 글이 오면 그릴 주체 답과 같이 지워진다.
+// 그림 안 글자 언어 답이 없으면 막는 새 대상 «생성형 그림 명령»(runsGenerativeImage): Bash 가 gen_gptimg.sh 를 실행하거나 grok-ask.sh 를 --image 와 함께 실행.
+// 이 대상은 그릴 주체 답을 따로 보지 않는다. 판정은 따옴표 · 역슬래시를 아는 분리기로 한다(줄 이음 · 따옴표 안 구분자 · 따옴표로 감싼 "--image" 처리). 한계: bash -c "…" 안의 실행 · 변수로 만든 명령은 못 잡는다(runsFigureScript 와 같은 한계).
 //
 // 모바일 모드(intent/2026-10-29-mobile-choice-mode.md): 사용자가 해제할 때까지 설명은 채팅 글, 선택은 AskUserQuestion, 결정 팝업은 쓰지 않는다.
 // 근거: 사용자 원문(2026-10-29, 한 학습 세션) «당분간 모바일 클로드 앱으로 작업할 거니까 ... 팝업 말고 내가 말할 때까지 선택지로 제공해» →
@@ -39,6 +80,8 @@ import type { DecisionExperiment, DecisionItem, DecisionRequest } from '../types
 // 이름이 `/mobile` 이 아닌 까닭: `/mobile` 은 Claude Code 가 내장한 명령이라 $.command.register 가 거부하고 훅이 건너뛰어진다(claude plugin validate 가 알려 줌). 상태가 바뀔 때마다
 // <HOME>/.claude/_usage/decision-popup/mobile/<세션 id> 에 on / off 를 써서 띠가 버튼 글자를 정한다. 판정(팝업 거부 · AskUserQuestion 허용)은 그대로다.
 // 모바일 모드 중에는 Artifact 삭제(action: "delete")도 거부하고 대기 목록에 적는다(2026-11-24, W6, 아래 addPendingDelete 머리 주석). 끌 때 명령 출력이 남은 건을 알린다.
+// WHY: 켜는 순간(직접 친 명령 · 띠의 📱 버튼) 열려 있던 결정 팝업 · 양식 · 피드백 검토 창을 닫는다(2026-12-08 사용자 지시, intent/2026-10-29-mobile-choice-mode.md 개정 2). 휴대폰에서는 그 창에 답할 수 없다.
+// 닫힌 결정 팝업 · 양식은 «[결정 팝업 닫힘] 제목: 모바일 모드로 바뀌어 닫았습니다. …» 글로 알려 main 이 선택 창으로 다시 묻게 한다. 끌 때와 세션 시작 때의 복원은 아무것도 닫지 않는다.
 
 const PLUGIN = 'decision-popup'
 const PANE = 'decision'
@@ -51,7 +94,20 @@ const answers = atom({ plugin: 'decision-popup', key: 'answers' } as const, {} a
 // 번호 선택지를 다시 고르면 texts 에서 지운다(답은 항목마다 하나).
 const texts = atom({ plugin: 'decision-popup', key: 'texts' } as const, {} as Record<string, string>)
 const page = atom({ plugin: 'decision-popup', key: 'page' } as const, 0)
+const tab = atom({ plugin: 'decision-popup', key: 'tab' } as const, 'pick')
+// WHY: 결정 화면 키보드 커서가 놓인 요소 key(ui.focus). 페이지를 넘기거나 창을 새로 열면 비워 앞 항목의 커서 강조가 남지 않게 한다
+// (intent/2026-12-08-decision-popup-tabs-form-screen.md 개정 2 개-7). 양식의 formFocus 와 따로 둔다.
+const cursor = atom({ plugin: 'decision-popup', key: 'cursor' } as const, '')
 const FREE = -1
+const OPTIONS_MAX = 5
+const FORM_TOOL = 'form'
+const FORM_PANE = 'form'
+const FORM_REF = { plugin: 'decision-popup', key: 'formRequest' } as const
+const formRequest = atom(FORM_REF, null as FormRequest | null)
+const formValues = atom({ plugin: 'decision-popup', key: 'formValues' } as const, {} as Record<string, FormValue>)
+const formFocus = atom({ plugin: 'decision-popup', key: 'formFocus' } as const, {} as Record<string, number>)
+// WHY: 열린 결정 팝업 가운데 모바일 아티팩트 정리 항목의 «항목 id → 기록 줄». 확정 때 그 줄만 지우고, 닫히면 비운다(2026-12-08 1차 검수 반송 결정 A).
+const cleanup = atom({ plugin: 'decision-popup', key: 'cleanup' } as const, {} as Record<string, string>)
 // 열린 팝업에 새 항목을 붙인 뒤 허용하는 항목 수(한 호출 상한 9의 두 배).
 const MAX_ITEMS = 18
 const TITLE_MAX = 120 // 이어 붙인 팝업 제목의 최대 글자 수
@@ -65,6 +121,8 @@ const unplaced = atom({ plugin: 'decision-popup', key: 'unplaced' } as const, fa
 const t41Logged = atom({ plugin: 'decision-popup', key: 't41Logged' } as const, 0)
 // 사용자의 마지막 사람 글 뒤에 결정 팝업 답(확인 전송)이 있었는가. 사람 글이 오면 false, 확인 전송 직후 true.
 const answeredSinceHuman = atom({ plugin: 'decision-popup', key: 'answeredSinceHuman' } as const, false)
+// WHY: 그림 안 글자 언어(영어 · 한글) 답이 사람 글 뒤에 있었는가(2026-12-02, intent/2026-12-02-figure-text-language-question.md). answeredSinceHuman 이 거짓으로 돌아갈 때 같이 거짓으로 돌아간다.
+const langAnsweredSinceHuman = atom({ plugin: 'decision-popup', key: 'langAnsweredSinceHuman' } as const, false)
 const T41_CAP = 5
 // 팝업이 스스로 넣는 글은 사용자 메시지가 아니다(기억을 덮어쓰지 않는다).
 const OWN_MESSAGE = /^\s*\[결정 팝업 (?:확인|닫힘)\]/
@@ -123,6 +181,20 @@ async function readMobileFile($: MobileFileApi): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+// WHY: command.run 처리 안에서는 $.prompt.submit 이 거부된다. 그 처리 안에서 부른 $.ui.close 의 ui.close 처리 안에서도 같은 거부다(2026-12-08 claude plugin test 실측
+// «called from a command.run hook, it would wait on the turn this hook is holding»). 처리가 끝난 뒤 타이머에서 넣으면 들어간다(같은 날 실측: 명령을 직접 부른 경로와
+// 다른 hook(ui.press)이 $.command.run 으로 부른 경로 둘 다, 엔진 타입 선언도 «A timer that outlives its hook» 를 쓴다). 타이머가 처리 끝보다 먼저 돌아 같은 거부를 받으면
+// 0.5초 뒤 두 번까지 다시 넣는다. 다른 거부는 다시 넣지 않는다(이미 들어갔을 수 있어 겹칠 수 있다). 시험 도구의 바닥 훅은 이 거부를 만들 수 없어 가짜 $ 로 직접 시험한다.
+const COMMAND_RUN_REFUSAL = 'called from a command.run hook'
+type SubmitApi = { prompt: { submit(input: { text: string }): Promise<unknown> } }
+export function submitAfterCommand($: SubmitApi, text: string, left = 3): void {
+  setTimeout(() => {
+    $.prompt.submit({ text }).catch((err: unknown) => {
+      if (left > 1 && String(err).includes(COMMAND_RUN_REFUSAL)) submitAfterCommand($, text, left - 1)
+    })
+  }, left === 3 ? 0 : 500)
 }
 
 // 모바일 모드 중 Artifact 삭제 미루기(2026-11-24, intent/2026-11-24-harness-review-six-items.md W6). 근거: 사용자 원문 «아티팩트를 지우는 게 모바일 앱에서는
@@ -378,10 +450,165 @@ export function runsFigureScript(command: string): boolean {
   return false
 }
 
+const SHELL_LEAD = new Set(['{', '!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until'])   // 명령 앞에 오는 셸 예약어: 건너뛴다
+// 따옴표 · 역슬래시를 아는 낱말 분리기. 따옴표 밖의 ; | & ( ) 역따옴표 · 줄바꿈에서 단순 명령으로 나누고, 따옴표로 감싼 글은 따옴표를 벗긴 한 낱말이 된다.
+// 줄 이음(역슬래시 + 줄바꿈 · \r\n)은 낱말 안에서 지운다. 따옴표 밖 < > 뒤의 붙은 글(리다이렉션 대상)은 버린다. 닫히지 않은 따옴표는 남은 글 전체가 한 낱말이다.
+// 따옴표 밖 낱말 첫머리의 # 는 줄 끝까지 주석이라 버린다(a#b · $# 처럼 낱말 중간은 글자). 리다이렉션의 & (>& · <& · &> · &>>)는 명령 구분자가 아니라 대상 글처럼 버린다.
+// 반환의 unclosed 는 따옴표가 닫히지 않은 채 끝났는지다. 글자 단위 한 번 순회라 입력 길이에 선형이다(정규식 역추적 없음).
+function splitShellWords(command: string): { cmds: string[][]; unclosed: boolean } {
+  const cmds: string[][] = []
+  let words: string[] = []
+  let cur = ''
+  let inWord = false
+  let skip = false
+  let redir = false
+  let q = ''
+  const put = (ch: string) => {
+    if (skip) return
+    inWord = true
+    if (cur.length < MAX_WORD) cur += ch
+  }
+  const endWord = () => {
+    if (inWord) words.push(cur)
+    cur = ''
+    inWord = false
+    skip = false
+  }
+  const endCmd = () => {
+    endWord()
+    if (words.length) cmds.push(words)
+    words = []
+  }
+  for (let k = 0; k < command.length; k++) {
+    const ch = command[k]
+    const wasRedir = redir
+    redir = false
+    const joined = command[k + 1] === '\n' ? 1 : command[k + 1] === '\r' && command[k + 2] === '\n' ? 2 : 0
+    if (q === "'") {
+      if (ch === "'") q = ''
+      else put(ch)
+    } else if (q === '"') {
+      if (ch === '"') q = ''
+      else if (ch === '\\' && joined) k += joined
+      else if (ch === '\\' && /["\\$`]/.test(command[k + 1] ?? '')) put(command[++k])
+      else put(ch)
+    } else if (ch === '\\') {
+      if (joined) k += joined
+      else if (k + 1 < command.length) put(command[++k])
+    } else if (ch === "'" || ch === '"') {
+      q = ch
+      if (!skip) inWord = true
+    } else if (ch === ' ' || ch === '\t' || ch === '\r') endWord()
+    else if (ch === '&' && (wasRedir || command[k + 1] === '>')) skip = true
+    else if (ch === '\n' || ch === ';' || ch === '|' || ch === '&' || ch === '(' || ch === ')' || ch === '`') endCmd()
+    else if (ch === '<' || ch === '>') {
+      skip = true
+      redir = true
+    } else if (ch === '#' && !inWord && !skip) {
+      while (k + 1 < command.length && command[k + 1] !== '\n') k++
+    } else put(ch)
+  }
+  const unclosed = q !== ''
+  endCmd()
+
+  return { cmds, unclosed }
+}
+
+// Bash 명령이 생성형 그림 명령(gen_gptimg.sh 실행, 또는 grok-ask.sh 를 --image 와 함께 실행)인가.
+// WHY: 그림 안 글자 언어 답 없이는 생성형 그림을 막는다(2026-12-02 사용자 결정, intent/2026-12-02-figure-text-language-question.md).
+// 실행 판정은 runsFigureScript 와 같은 기준이다: 단순 명령마다 환경 변수 대입 · 감싸는 명령을 벗기고, 명령 자리의 낱말이 그 스크립트이거나 실행기(RUNNERS)의 첫 비옵션 인자가 그 스크립트일 때만 잡는다
+// (cat · grep 처럼 읽기만 하는 명령은 안 잡는다). grok-ask.sh 는 그 뒤 낱말 가운데 --image 와 같거나 --image= 로 시작하는 것이 있을 때만 잡는다.
+// 달라진 점(2026-12-02 보안 검수 반송): 명령을 따옴표 · 역슬래시를 아는 분리기(splitShellWords)로 나눈다. 줄 이음 · 여러 줄 따옴표 글 · 따옴표 안 구분자 · 따옴표로 감싼 "--image" 를 셸과 같게 읽는다.
+// 맨 앞 검사는 줄 이음을 지운 뒤 따옴표 · 역슬래시를 뗀 글에서 스크립트 이름을 찾는다(gen_gptimg".sh" · gen_gpt\<줄바꿈>img.sh 꼴도 분리기까지 보낸다).
+// 달라진 점(2026-12-02 최종 qa 반송): 1) 따옴표 밖 낱말 첫머리의 # 주석은 분리기가 줄 끝까지 버린다. 2) 1단계(명령 전체)가 거짓이어도 따옴표가 닫히지 않은 채 끝났거나 here-string(<<<)이 아닌 << 가 있으면(heredoc 구분자가 글자가 아니어도 탄다)
+// 줄 이음을 지운 글을 줄마다 따로 한 번 더 본다(heredoc 본문 · 주석에 든 홑따옴표 하나가 뒤 명령을 삼켜 놓치는 우회를 막는다). 3) 리다이렉션의 & (2>&1 · &>)는 명령 구분자가 아니다.
+// 한계: bash -c "…" 안의 실행 · 변수나 $(…) 가 만드는 명령 · "…$(…)…" 안의 명령은 셸처럼 해석하지 못한다. 2단계 때문에 heredoc 본문(또는 닫히지 않은 따옴표 뒤)의 명령 꼴 줄은 잡힐 수 있다(과잉 차단 쪽 오류).
+// bash -s · bash -n 처럼 실행기에 스크립트를 넘기되 실행하지 않는 명령도 잡힌다(runsFigureScript 와 같다). 512자를 넘는 낱말은 앞 512자만 본다.
+// 감싸는 명령 표(WRAPPERS)에 없는 앞머리(sudo · setsid · command · xargs · eval), 값을 받는 실행기 옵션(bash -o pipefail), 다른 스크립트 파일 안의 호출은 못 잡는다(2026-12-02 독립 검수의 탐침 실행으로 확인).
+export function runsGenerativeImage(command: string): boolean {
+  const joined = command.replace(/\\\r?\n/g, '')
+  if (!/gen_gptimg\.sh|grok-ask\.sh/.test(joined.replace(/["'\\]/g, ''))) return false
+  const first = splitShellWords(command)
+  if (hasGenerativeCmd(first.cmds)) return true
+  if (!first.unclosed && !/(?:^|[^<])<<(?!<)/.test(command)) return false
+
+  return joined.split('\n').some(line => hasGenerativeCmd(splitShellWords(line).cmds))
+}
+
+function hasGenerativeCmd(cmds: string[][]): boolean {
+  for (const w of cmds) {
+    let i = 0
+    for (;;) {
+      while (i < w.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[i]) || SHELL_LEAD.has(w[i]))) i++
+      let kind = ''
+      if (w[i] === 'uv' && w[i + 1] === 'run') {
+        kind = 'uv'
+        i += 2
+      } else if (WRAPPERS.has(w[i] ?? '')) {
+        kind = w[i]
+        i += 1
+      } else break
+      while (w[i]?.startsWith('-')) i += VALUE_OPTS[kind]?.includes(w[i]) ? 2 : 1
+      if (kind === 'timeout') i += 1
+    }
+    const base = (x: string | undefined) => (x ?? '').split('/').pop() ?? ''
+    let target = base(w[i])
+    let at = i
+    if (RUNNERS.test(target)) {
+      const py = /^python/.test(target)
+      let j = i + 1
+      while (w[j]?.startsWith('-') && !(py && /^-[mc]/.test(w[j]))) j += VALUE_OPTS[py ? 'python' : target]?.includes(w[j]) ? 2 : 1
+      target = w[j] !== undefined && !w[j].startsWith('-') ? base(w[j]) : ''
+      at = j
+    }
+    if (target === 'gen_gptimg.sh') return true
+    if (target === 'grok-ask.sh' && w.slice(at + 1).some(x => x === '--image' || x.startsWith('--image='))) return true
+  }
+
+  return false
+}
+
+// 한 항목의 «제목 · 고른 답» 목록에서 그림 안 글자 언어 답이 있는가: 제목에 «글자 언어» 가 있고 답이 «영어» 나 «한글» 로 시작하면 참.
+// WHY: 그림 안 글자 언어 답 없이는 그림 작업을 막는다(2026-12-02, intent/2026-12-02-figure-text-language-question.md). 판정은 순수 함수로 떼어 시험이 직접 부른다.
+// 앞머리 번호 꼴(«1) »)과 앞뒤 공백은 떼고 보며, 직접 입력 글도 같은 기준이다. 모양이 깨진 입력은 거짓.
+const LANG_TOPIC = '글자 언어'
+const LANG_ANSWER = /^(?:영어|한글)/
+const isLangAnswer = (a: unknown) => typeof a === 'string' && LANG_ANSWER.test(a.trim().replace(/^\d+\)\s*/, '').trim())
+export function popupLangAnswered(items: unknown): boolean {
+  return Array.isArray(items) && items.some(it => {
+    const x = it as { title?: unknown; answer?: unknown } | null
+
+    return !!x && typeof x === 'object' && typeof x.title === 'string' && x.title.includes(LANG_TOPIC) && isLangAnswer(x.answer)
+  })
+}
+
+// AskUserQuestion 결과에서 같은 판정(askPickedWrongBlock 과 같은 결과 꼴: questions[].question · answers[질문 글]). 문항 글에 «글자 언어» 가 있고 고른 답이
+// «영어» · «한글» 로 시작하는 문항이 하나라도 있으면 참. 자동 응답(afkTimeoutMs)은 사람의 답이 아니라 치지 않는다. 거부 · 오류 결과는 호출하는 쪽이 이미 거른다.
+export function askLangAnswered(result: unknown): boolean {
+  const r = result as { questions?: unknown; answers?: unknown; afkTimeoutMs?: unknown } | null
+  if (!r || typeof r !== 'object' || r.afkTimeoutMs !== undefined || !Array.isArray(r.questions) || !r.answers || typeof r.answers !== 'object') return false
+  const answers = r.answers as Record<string, unknown>
+
+  return r.questions.some(q => {
+    const question = (q as { question?: unknown } | null)?.question
+
+    return typeof question === 'string' && question.includes(LANG_TOPIC) && Object.prototype.hasOwnProperty.call(answers, question) && isLangAnswer(answers[question])
+  })
+}
+
 const FIGURE_DENY =
   '그림이나 시각화 산출물을 만들기 전에 그릴 주체를 결정 팝업(mcp__decision-popup__ask)으로 먼저 물으십시오(사용자 결정 2026-10-28, 모든 그림 요청). 모바일 모드에서는 결정 팝업 대신 AskUserQuestion 으로 묻습니다. ' +
   '선택지: figure 스킬(코드로 그리기: TikZ · matplotlib · drawio) / Codex 이미지 생성(gen_gptimg.sh, main 이 실행 · 모델 · effort 1회 질문 · Codex 한도 3~5배) / Grok(grok-ask.sh --image, 결과는 JPG) / 연결된 다른 에이전트(ListAgents 의 다른 세션에 SendMessage 로 요청). ' +
-  '팝업을 띄우고 턴을 끝낸 뒤, 사용자가 고른 대로 진행하십시오. 근거: skills/figure/SKILL.md § 그릴 주체 선택.'
+  '팝업을 띄우고 턴을 끝낸 뒤, 사용자가 고른 대로 진행하십시오. 근거: skills/figure/SKILL.md § 그릴 주체 선택. ' +
+  '그릴 주체와 함께 «그림 안 글자 언어»(선택지 «영어» · «한글») 항목도 같은 팝업에서 물으십시오(2026-12-02 사용자 결정).'
+// WHY: 그림 안 글자 언어 답이 없을 때의 거부 글(2026-12-02 사용자 결정, intent/2026-12-02-figure-text-language-question.md). 그릴 주체 답은 있고 언어 답만 없는 다섯 가지 대상과 생성형 그림 명령에 쓴다.
+const LANG_DENY =
+  '그림 안 글자 언어를 먼저 물으십시오. 사람 글 뒤에 «그림 안 글자 언어» 항목의 답(«영어» 또는 «한글»)이 없습니다(사용자 결정 2026-12-02, 모든 그림 작업과 생성형 그림 명령). ' +
+  '결정 팝업(mcp__decision-popup__ask)에 제목에 «글자 언어» 가 든 항목을 두고 선택지를 «영어» · «한글» 둘로 물으십시오. 모바일 모드에서는 AskUserQuestion 문항으로 묻습니다. ' +
+  '근거: skills/figure/SKILL.md § 그릴 주체 선택.'
+const SUBAGENT_LANG_DENY =
+  '서브에이전트는 사용자에게 물을 수 없습니다. 그림 작업을 여기서 멈추고 main 에 «그림 안 글자 언어»(영어 · 한글) 질문을 요청하십시오(NEEDS_CONTEXT). ' +
+  '근거: skills/figure/SKILL.md § 그릴 주체 선택.'
 const SUBAGENT_FIGURE_DENY =
   '서브에이전트는 사용자에게 물을 수 없습니다. 그림이나 시각화 산출물 작업을 여기서 멈추고 main 에 그릴 주체 질문을 요청하십시오(NEEDS_CONTEXT). ' +
   'main 은 결정 팝업으로 그릴 주체를 물은 뒤 다시 소집합니다. 근거: skills/figure/SKILL.md § 그릴 주체 선택.'
@@ -390,6 +617,8 @@ const MOBILE_DENY =
   '해제는 /mobile-mode off 명령(또는 띠의 📱 버튼)으로만 합니다. 사람 글로는 바뀌지 않습니다.'
 const AGENT_DENY =
   '결정 팝업은 메인 대화에서만 띄웁니다. 서브 에이전트 · 엔진 작업(입력 제안 · 압축)은 팝업을 띄우지 말고 선택지를 메인에 돌려주십시오.'
+const FORM_AGENT_DENY =
+  '양식 팝업은 메인 대화에서만 띄웁니다. 서브 에이전트 · 엔진 작업(입력 제안 · 압축)은 양식을 띄우지 말고 필요한 입력 항목을 메인에 돌려주십시오.'
 const ASK_DENY =
   '결정 팝업이 있는 세션에서는 사용자 선택을 mcp__decision-popup__ask 로 띄웁니다(rules-lazy/answer-detail.md § 문제·선택지 보고 형식 «띄우는 도구»). ' +
   '같은 선택지를 결정 팝업으로 다시 띄우고 턴을 끝내십시오. 선택지 label 에는 값(모델 ID·effort 등)을 그대로 적습니다. ' +
@@ -499,7 +728,7 @@ const INPUT_SCHEMA = {
           options: {
             type: 'array',
             minItems: 2,
-            maxItems: 4,
+            maxItems: OPTIONS_MAX,
             items: {
               type: 'object',
               required: ['label', 'example'],
@@ -515,6 +744,42 @@ const INPUT_SCHEMA = {
         },
       },
     },
+  },
+} as const
+
+// REF: 양식 도구 입력 꼴, intent/2026-12-08-decision-popup-tabs-form-screen.md 성공 기준 5 ~ 7 과 디자인 견본 판 5 의 SPECS. 상한 값은 validateForm 위 FORM_*_MAX.
+const FORM_SCHEMA = {
+  type: 'object',
+  required: ['title', 'fields'],
+  properties: {
+    title: { type: 'string', description: '양식 제목(예: 계획 확인)' },
+    note: { type: 'string', description: '제목 아래 안내 글. 문단은 줄바꿈(\\n)으로 나눈다' },
+    kind: { type: 'string', enum: ['plan'], description: '계획 확인 꼴: 계획 목록(multi) 하나와 preview 만 받고, 계획마다 details 에 who · when · where · what · how · why · example 이 있어야 한다' },
+    fields: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 12,
+      items: {
+        type: 'object',
+        required: ['id', 'label', 'type'],
+        properties: {
+          id: { type: 'string', description: '칸 id: 영문으로 시작하는 영문 · 숫자 · _ 1~32자, 칸마다 다르게' },
+          label: { type: 'string', description: '칸 이름 한 줄' },
+          type: { type: 'string', enum: ['rows', 'choice', 'multi', 'number', 'text', 'preview'] },
+          options: { type: 'array', items: { type: 'string' }, description: 'choice(2~10개) · multi(1~10개)의 선택지' },
+          value: { description: 'choice: 미리 고른 선택지(없으면 미선택. 결정 성격의 칸에는 넣지 않는다) · multi: 미리 고른 선택지 배열 · number: 숫자 · text: 처음 글 · preview: 보여 줄 본문(필수, 30줄까지)' },
+          details: { type: 'object', description: 'multi 전용 «선택지: {who, when, where, what, how, why, example}». 커서가 놓인(또는 누른) 선택지의 설명이 목록 아래에 보인다' },
+          min: { type: 'number' },
+          max: { type: 'number' },
+          step: { type: 'number', description: 'number 의 − + 간격(기본 1)' },
+          placeholder: { type: 'string', description: 'text 의 빈 칸 안내' },
+          columns: { type: 'array', maxItems: 3, items: { type: 'object' }, description: 'rows 전용 열 {id, label, type: choice(options) | number(min · max · step)}' },
+          rows: { type: 'array', maxItems: 8, items: { type: 'object' }, description: 'rows 전용 줄 {id, label, value: {열 id: 처음 값}}' },
+          showWhen: { type: 'object', description: '{field: 앞 칸 id, includes: 값}(multi 칸이 그 값을 포함할 때 보임) 또는 {field, equals: 값}(choice 칸이 그 값일 때 보임)' },
+        },
+      },
+    },
+    buttons: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'string' }, description: '버튼 이름 1~4개(계획 확인 꼴은 mod 가 정한다)' },
   },
 } as const
 
@@ -649,8 +914,8 @@ function validate(raw: unknown, runNames: readonly RegExp[] = []): DecisionReque
     if (!it || typeof it.id !== 'string' || typeof it.title !== 'string' || !Array.isArray(it.options)) {
       return '각 항목에 id·title·options 가 필요합니다'
     }
-    if (it.options.length < 2 || it.options.length > 4) {
-      return `${it.id}: 선택지는 2~4개여야 합니다`
+    if (it.options.length < 2 || it.options.length > OPTIONS_MAX) {
+      return `${it.id}: 선택지는 2~${OPTIONS_MAX}개여야 합니다`
     }
     // 장단점 표 아래 «선택지별 예시» 는 항상 그린다(개정 17 보충, 2026-10-21 사용자 «항상»): 예시가 빈 선택지는 받지 않는다.
     const noExample = it.options.findIndex(o => !o || typeof o.label !== 'string' || typeof o.example !== 'string' || !o.example.trim())
@@ -749,20 +1014,28 @@ const optClean = (s: string | undefined) => (typeof s === 'string' ? clean(s) : 
 // 장점·단점은 선택지마다 따로 두지 않고 페이지 아래에 «선택지 · 장점 · 단점» 테두리 표 하나로 모은다(2026-10-21 사용자 지시).
 type Palette = {
   title: string; id: string; problem: string; label: string; picked: string; unpicked: string; detail: string
-  detailFg: string; detailBg: string; border: string; pros: string; cons: string; nav: string; missing: string
+  detailFg: string; detailBg: string; border: string; pros: string; cons: string; nav: string; missing: string; hitFg: string; hitBg: string
 }
 const PALETTES: Record<'dark' | 'light', Palette> = {
   dark: { title: '#A9D8FF', id: '#FFC4A3', problem: '#F6E3A1', label: '#ECEBF5', picked: '#A8E6C1', unpicked: '#C9B8FF', detail: '#8D8AA6',
-    detailFg: '#FFE7B3', detailBg: '#353A5C', border: '#6B6F8E', pros: '#A8E6C1', cons: '#FFA8C5', nav: '#FFC4A3', missing: '#FFA8C5' },
+    detailFg: '#FFE7B3', detailBg: '#353A5C', border: '#6B6F8E', pros: '#A8E6C1', cons: '#FFA8C5', nav: '#FFC4A3', missing: '#FFA8C5',
+    hitFg: '#F2FFF6', hitBg: '#2F5A43' },
   light: { title: '#2F6FA8', id: '#B5582B', problem: '#94740F', label: '#242132', picked: '#2E8A57', unpicked: '#6A4FC0', detail: '#8A879C',
-    detailFg: '#3A2E6E', detailBg: '#E6E1F7', border: '#B7B2CC', pros: '#2E8A57', cons: '#C23B6A', nav: '#B5582B', missing: '#C23B6A' },
+    detailFg: '#3A2E6E', detailBg: '#E6E1F7', border: '#B7B2CC', pros: '#2E8A57', cons: '#C23B6A', nav: '#B5582B', missing: '#C23B6A',
+    hitFg: '#14301F', hitBg: '#CDEBD8' },
 }
 
-// 창 높이: 머리 6줄(+문제 문단마다 2줄) + 용어 표(제목 1 · 테두리 2 · 머리 1 · 용어마다 1) + 선택지마다 2줄(이름 · 설명) + 직접 입력 2줄
-// + 장단점 표(테두리 2 · 머리 1 · 선택지마다 1) + 문제 예시 2줄 + 예시 블록(제목 1 · 선택지마다 1). 40줄을 넘으면 창이 스크롤한다.
-// 표 구분선: 머리 아래 1 + 행 사이 (행 수 − 1) = 행 수만큼 줄이 더 든다(장단점 표 선택지 수 · 용어 수 · 실험 수).
+// WHY: 창 높이는 머리 · 탭 · 빈 줄 3줄 + 가장 긴 탭 본문 + 장단점 표(테두리 2 · 머리 1 · 선택지마다 2: 행 + 구분선) + 이동 2줄이다.
+// 탭 본문: 선택 = 문제 문단마다 2 + 1 + 선택지마다 2(이름 · 설명) + 직접 입력 1, 예시 = 3 + 선택지 수, 용어 · 실험 = 행마다 2 + 3.
+// 40줄을 넘으면 창이 스크롤한다(2026-10-21 상한, 2026-12-08 탭 개편 뒤 같은 상한).
 function wantedRows(req: DecisionRequest): number {
-  const per = req.items.map(it => 6 + paragraphs(it.problem).length * 2 + (it.terms ? it.terms.length * 2 + 4 : 0) + 2 + it.options.length * 5 + 3 + 2 + 1 + (it.experiments ? it.experiments.length * 2 + 3 : 0))
+  const per = req.items.map(it => {
+    const n = it.options.length
+    const body = Math.max(paragraphs(it.problem).length * 2 + 1 + n * 2 + 1, 3 + n,
+      it.terms ? it.terms.length * 2 + 3 : 1, it.experiments ? it.experiments.length * 2 + 3 : 0)
+
+    return 3 + body + (it.options.some(o => o.pros || o.cons) ? n * 2 + 3 : 0) + 2
+  })
 
   return Math.min(40, Math.max(14, ...per, req.items.length + 7))
 }
@@ -786,10 +1059,525 @@ function pickedText(it: DecisionItem, k: number | undefined, free: string | unde
   return opt ? `${k! + 1}) ${oneLine(opt.label)}` : undefined
 }
 
+// 한 항목의 답 원문(번호 선택지의 이름 또는 직접 입력 글). popupLangAnswered 가 구조로 받도록 «n) » 나 «직접 입력) » 꼴을 붙이지 않는다.
+function pickedAnswer(it: DecisionItem, k: number | undefined, free: string | undefined): string | undefined {
+  if (k === FREE) return free
+  const opt = k === undefined ? undefined : it.options[k]
+
+  return opt?.label
+}
+
 function answerText(req: DecisionRequest, chosen: Record<string, number>, free: Record<string, string>): string {
   const lines = req.items.map(it => `- ${oneLine(it.id)} ${oneLine(it.title)}: ${pickedText(it, chosen[it.id], free[it.id]) ?? '(미선택)'}`)
 
   return [`[결정 팝업 확인] ${oneLine(req.title)}`, ...lines].join('\n')
+}
+
+// WHY: 양식 입력 상한(2026-12-08, 의뢰서 성공 기준 6). 창 높이 상한 40줄(wantedRows 와 같은 값)에 칸마다 이름 · 본문 · 빈 줄이 들어
+// 칸 12개, 고르기 선택지 10개(디자인 견본의 Codex 모델 목록 8개 + 여유), 줄 묶음 8줄 · 열 3개, 버튼 4개, 본문 미리보기 30줄로 둔다.
+const FORM_FIELDS_MAX = 12
+const FORM_OPTIONS_MAX = 10
+const FORM_ROWS_MAX = 8
+const FORM_COLUMNS_MAX = 3
+const FORM_BUTTONS_MAX = 4
+const FORM_PREVIEW_LINES_MAX = 30
+// WHY: 글 길이 상한(코드 포인트 수, 2026-12-08 1차 검수 반송 결정 F). 제목은 결정 팝업 이어 붙인 제목 상한(TITLE_MAX 120)과 같게, 칸 이름 · 선택지는
+// 창 폭 100칸 안팎의 한두 줄, 버튼은 한 줄에 넷이 놓이는 길이, 설명 칸 · 미리보기 한 줄은 두세 줄, 안내 글 · 처음 글은 미룬 삭제 안내 상한(NOTICE_MAX 1,000)을 넘지 않게 둔다.
+const FORM_LEN = { title: 120, note: 1000, label: 80, option: 120, button: 40, placeholder: 80, text: 500, previewLine: 200, detail: 300 } as const
+const tooLong = (s: string, max: number) => [...s].length > max
+// WHY: 조사는 끝 글자의 받침으로 고른다. 영문 이름은 읽는 소리로 받침이 나는 끝(label · when · what · title · example 의 l · m · n · k · t · p · b · le)만 «은»이다(2026-12-08 둘째 판 검수 비차단 P7).
+const topic = (w: string) => {
+  const ch = w.codePointAt(w.length - 1) ?? 0
+  if (ch >= 0xac00 && ch <= 0xd7a3) return (ch - 0xac00) % 28 ? '은' : '는'
+
+  return /([lmnktpb]|le)$/i.test(w) ? '은' : '는'
+}
+const lenError = (at: string, what: string, s: string, max: number) => `${at}: ${what}${topic(what)} ${max}자까지입니다(${[...s].length}자)`
+// WHY: 칸 · 줄 · 열 id 는 화면 요소 주소(f-<칸>-<줄>-<열>-<번호>)와 상태 객체 키에 그대로 들어간다. «-» 가 없어야 두 주소가 겹치지 않고,
+// 영문으로 시작해야 «__proto__» 같은 이름이 상태 객체의 원형을 건드리지 않는다.
+const FORM_ID = /^[A-Za-z][A-Za-z0-9_]{0,31}$/
+const FORM_TYPES = ['rows', 'choice', 'multi', 'number', 'text', 'preview'] as const
+// NEVER: PLAN_BUTTONS[0] 과 PLAN_MARK 를 scripts/plan-confirm-gate.py 의 FORM_PLAN_CONFIRM · FORM_PLAN_MARK 와 따로 바꾸지 않는다(양쪽 시험이 글자를 대조한다).
+const PLAN_BUTTONS = ['확정: 고른 계획대로 진행', '고칠 곳 있음']
+const PLAN_MARK = '- 양식 꼴: 계획 확인'
+const CONFIRM_PREFIX = '확정:'
+const DIRECT_MARK = '직접 입력)'
+const PLAN_FIX: FormField = { id: 'fix', label: '고칠 곳', type: 'text', value: '', placeholder: '고칠 곳이 있으면 적어 주십시오' }
+const W6: Array<[keyof FormDetail, string]> = [['who', '누가'], ['when', '언제'], ['where', '어디서'], ['what', '무엇을'], ['how', '어떻게'], ['why', '왜']]
+const DETAIL_KEYS: Array<keyof FormDetail> = [...W6.map(([k]) => k), 'example']
+
+type Raw = Record<string, unknown>
+const isObj = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v)
+const str = (v: unknown) => (typeof v === 'string' ? clean(v).trim() : '')
+const finite = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+// WHY: 칸 id 가 toString · constructor 같은 이름이어도 원형의 속성을 읽지 않게 자기 속성만 읽는다(2026-12-08 1차 검수 반송 결정 F)
+const own = <T,>(o: Record<string, T>, k: string): T | undefined => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined)
+type NumberLimits = { min?: number; max?: number; step: number }
+const inRange = (n: number, c: NumberLimits) => (c.min === undefined || n >= c.min) && (c.max === undefined || n <= c.max)
+const numberDefault = (c: NumberLimits) => c.min ?? Math.min(0, c.max ?? 0)
+
+function formOptions(at: string, v: unknown, lo: number): string[] | string {
+  if (!Array.isArray(v) || v.length < lo || v.length > FORM_OPTIONS_MAX) return `${at}: options 는 ${lo}~${FORM_OPTIONS_MAX}개의 배열이어야 합니다`
+  const out = v.map(str)
+  if (out.some(o => !o)) return `${at}: options 의 선택지는 비어 있지 않은 글이어야 합니다`
+  const long = out.find(o => tooLong(o, FORM_LEN.option))
+  if (long !== undefined) return lenError(at, '선택지', long, FORM_LEN.option)
+
+  return new Set(out).size === out.length ? out : `${at}: options 에 같은 선택지가 두 번 있습니다`
+}
+
+function formLimits(at: string, x: Raw): NumberLimits | string {
+  const min = finite(x.min)
+  const max = finite(x.max)
+  const step = x.step === undefined ? 1 : finite(x.step)
+  if ((x.min !== undefined && min === undefined) || (x.max !== undefined && max === undefined)) return `${at}: min · max 는 숫자여야 합니다`
+  if (min !== undefined && max !== undefined && min > max) return `${at}: min 이 max 보다 큽니다`
+  if (step === undefined || step <= 0) return `${at}: step 은 0 보다 큰 숫자여야 합니다`
+
+  return { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}), step }
+}
+
+function formRows(at: string, x: Raw): Raw | string {
+  if (!Array.isArray(x.columns) || x.columns.length === 0 || x.columns.length > FORM_COLUMNS_MAX) return `${at}: columns 는 1~${FORM_COLUMNS_MAX}개의 배열이어야 합니다`
+  const columns: FormColumn[] = []
+  for (const [j, c] of x.columns.entries()) {
+    const cw = `${at} ${j + 1}번 열`
+    if (!isObj(c) || typeof c.id !== 'string' || !FORM_ID.test(c.id)) return `${cw}: id 는 영문으로 시작하는 영문 · 숫자 · _ 1~32자여야 합니다`
+    if (columns.some(k => k.id === c.id)) return `${cw}: 열 id 가 겹칩니다`
+    const label = str(c.label)
+    if (!label) return `${cw}: label 이 필요합니다`
+    if (tooLong(label, FORM_LEN.label)) return lenError(cw, 'label', label, FORM_LEN.label)
+    if (c.type === 'choice') {
+      const options = formOptions(cw, c.options, 2)
+      if (typeof options === 'string') return options
+      columns.push({ id: c.id, label, type: 'choice', options })
+    } else if (c.type === 'number') {
+      const lim = formLimits(cw, c)
+      if (typeof lim === 'string') return lim
+      columns.push({ id: c.id, label, type: 'number', ...lim })
+    } else return `${cw}: type 은 choice · number 가운데 하나여야 합니다`
+  }
+  if (!Array.isArray(x.rows) || x.rows.length === 0 || x.rows.length > FORM_ROWS_MAX) return `${at}: rows 는 1~${FORM_ROWS_MAX}개의 배열이어야 합니다`
+  const rows: Array<{ id: string; label: string; value: Record<string, FormCell> }> = []
+  for (const [j, r] of x.rows.entries()) {
+    const rw = `${at} ${j + 1}번 줄`
+    if (!isObj(r) || typeof r.id !== 'string' || !FORM_ID.test(r.id)) return `${rw}: id 는 영문으로 시작하는 영문 · 숫자 · _ 1~32자여야 합니다`
+    if (rows.some(k => k.id === r.id)) return `${rw}: 줄 id 가 겹칩니다`
+    const label = str(r.label)
+    if (!label) return `${rw}: label 이 필요합니다`
+    if (tooLong(label, FORM_LEN.label)) return lenError(rw, 'label', label, FORM_LEN.label)
+    if (r.value !== undefined && !isObj(r.value)) return `${rw}: value 는 «열 id: 값» 객체여야 합니다`
+    const given = (r.value ?? {}) as Raw
+    const cells: Array<[string, FormCell]> = []
+    for (const c of columns) {
+      const got = own(given, c.id)
+      if (c.type === 'choice') {
+        const s = got === undefined || got === null ? null : str(got)
+        if (s !== null && !c.options.includes(s)) return `${rw}: ${c.label} 값이 선택지에 없습니다`
+        cells.push([c.id, s])
+      } else {
+        const n = got === undefined ? numberDefault(c) : finite(got)
+        if (n === undefined || !inRange(n, c)) return `${rw}: ${c.label} 값이 숫자가 아니거나 min · max 밖입니다`
+        cells.push([c.id, n])
+      }
+    }
+    rows.push({ id: r.id, label, value: Object.fromEntries(cells) })
+  }
+
+  return { id: '', label: '', type: 'rows', columns, rows }
+}
+
+// WHY: 계획 확인 꼴(plan)이면 계획 목록의 선택지마다 육하원칙 여섯 칸과 예시를 강제한다(2026-12-08 사용자 결정, intent/2026-12-08-decision-popup-tabs-form-screen.md 성공 기준 7).
+function formField(at: string, x: Raw, type: string, plan: boolean): Raw | string {
+  if (type === 'choice') {
+    const options = formOptions(at, x.options, 2)
+    if (typeof options === 'string') return options
+    const value = x.value === undefined || x.value === null ? null : str(x.value)
+    if (value !== null && !options.includes(value)) return `${at}: value 가 선택지에 없습니다`
+
+    return { type, options, value }
+  }
+  if (type === 'multi') {
+    const options = formOptions(at, x.options, 1)
+    if (typeof options === 'string') return options
+    if (x.value !== undefined && !Array.isArray(x.value)) return `${at}: value 는 선택지 배열이어야 합니다`
+    const picked = Array.isArray(x.value) ? x.value.map(str) : undefined
+    if (picked?.some(p => !options.includes(p))) return `${at}: value 에 선택지에 없는 값이 있습니다`
+    if (x.details !== undefined && !isObj(x.details)) return `${at}: details 는 «선택지: 설명» 객체여야 합니다`
+    const entries: Array<[string, FormDetail]> = []
+    for (const [k, d] of Object.entries((x.details ?? {}) as Raw)) {
+      const key = str(k)
+      if (!options.includes(key)) return `${at}: details 의 «${key}» 가 선택지에 없습니다`
+      const row = isObj(d) ? (Object.fromEntries(DETAIL_KEYS.map(w => [w, str(own(d, w))])) as FormDetail) : null
+      if (!row || DETAIL_KEYS.some(w => !row[w])) return `${at}: «${key}» 의 설명에 who · when · where · what · how · why · example 이 모두 있어야 합니다`
+      const longKey = DETAIL_KEYS.find(w => tooLong(row[w], FORM_LEN.detail))
+      if (longKey) return lenError(at, `«${key}» 의 설명 ${longKey}`, row[longKey], FORM_LEN.detail)
+      entries.push([key, row])
+    }
+    const lacking = plan ? options.find(o => !entries.some(([k]) => k === o)) : undefined
+    if (lacking !== undefined) return `${at}: 계획 «${lacking}» 에 육하원칙(who · when · where · what · how · why)과 example 이 필요합니다`
+    const value = picked ? options.filter(o => picked.includes(o)) : plan ? [...options] : []
+
+    return { type, options, value, ...(entries.length > 0 ? { details: Object.fromEntries(entries) } : {}) }
+  }
+  if (type === 'number') {
+    const lim = formLimits(at, x)
+    if (typeof lim === 'string') return lim
+    const value = x.value === undefined ? numberDefault(lim) : finite(x.value)
+    if (value === undefined || !inRange(value, lim)) return `${at}: value 가 숫자가 아니거나 min · max 밖입니다`
+
+    return { type, value, ...lim }
+  }
+  if (type === 'text') {
+    if (x.value !== undefined && typeof x.value !== 'string') return `${at}: value 는 글이어야 합니다`
+    const placeholder = str(x.placeholder)
+    const value = str(x.value)
+    if (tooLong(value, FORM_LEN.text)) return lenError(at, 'value', value, FORM_LEN.text)
+    if (tooLong(placeholder, FORM_LEN.placeholder)) return lenError(at, 'placeholder', placeholder, FORM_LEN.placeholder)
+
+    return { type, value, ...(placeholder ? { placeholder } : {}) }
+  }
+  const value = typeof x.value === 'string' ? cleanPara(x.value) : ''
+  if (!value) return `${at}: preview 는 value(보여 줄 본문)가 필요합니다`
+  if (value.split('\n').length > FORM_PREVIEW_LINES_MAX) return `${at}: preview 는 ${FORM_PREVIEW_LINES_MAX}줄까지입니다`
+  const longLine = value.split('\n').find(l => tooLong(l, FORM_LEN.previewLine))
+  if (longLine !== undefined) return lenError(at, 'preview 한 줄', longLine, FORM_LEN.previewLine)
+
+  return { type: 'preview', value }
+}
+
+export function validateForm(raw: unknown): FormRequest | string {
+  if (!isObj(raw)) return '입력이 객체가 아닙니다'
+  const title = str(raw.title)
+  if (!title) return 'title(비어 있지 않은 글)이 필요합니다'
+  if (tooLong(title, FORM_LEN.title)) return lenError('양식', 'title', title, FORM_LEN.title)
+  if (raw.kind !== undefined && raw.kind !== 'plan') return "kind 는 'plan'(계획 확인 꼴)만 받습니다"
+  const plan = raw.kind === 'plan'
+  if (!Array.isArray(raw.fields) || raw.fields.length === 0 || raw.fields.length > FORM_FIELDS_MAX) return `fields 는 1~${FORM_FIELDS_MAX}개의 배열이어야 합니다`
+  const fields: FormField[] = []
+  for (const [i, x] of raw.fields.entries()) {
+    if (!isObj(x)) return `${i + 1}번 칸: 객체가 아닙니다`
+    const id = typeof x.id === 'string' ? x.id : ''
+    if (!FORM_ID.test(id)) return `${i + 1}번 칸: id 는 영문으로 시작하는 영문 · 숫자 · _ 1~32자여야 합니다`
+    const at = `${i + 1}번 칸(${id})`
+    if (fields.some(f => f.id === id) || (plan && id === PLAN_FIX.id)) return `${at}: 칸 id 가 겹칩니다${plan && id === PLAN_FIX.id ? '(계획 확인 꼴의 fix 는 mod 가 붙이는 «고칠 곳» 칸)' : ''}`
+    const label = str(x.label)
+    if (!label) return `${at}: label 이 필요합니다`
+    if (tooLong(label, FORM_LEN.label)) return lenError(at, 'label', label, FORM_LEN.label)
+    const type = typeof x.type === 'string' && (FORM_TYPES as readonly string[]).includes(x.type) ? x.type : ''
+    if (!type) return `${at}: type 은 ${FORM_TYPES.join(' · ')} 가운데 하나여야 합니다`
+    if (plan && type !== 'multi' && type !== 'preview') return `${at}: 계획 확인 꼴에는 계획 목록(multi) 하나와 본문 미리보기(preview)만 둡니다. «고칠 곳» 글 칸과 버튼은 mod 가 붙입니다`
+    let showWhen: FormField['showWhen']
+    if (x.showWhen !== undefined) {
+      const s = x.showWhen
+      const ref = isObj(s) && typeof s.field === 'string' ? fields.find(f => f.id === s.field) : undefined
+      if (!isObj(s) || !ref) return `${at}: showWhen.field 가 앞에 있는 칸을 가리키지 않습니다(없는 칸이거나 뒤에 있는 칸)`
+      if ((s.includes === undefined) === (s.equals === undefined)) return `${at}: showWhen 에는 includes 와 equals 가운데 하나만 적습니다`
+      if (s.includes !== undefined) {
+        if (ref.type !== 'multi' || !ref.options.includes(str(s.includes))) return `${at}: showWhen.includes 는 앞 여러 개 고르기 칸의 선택지 하나여야 합니다`
+        showWhen = { field: ref.id, includes: str(s.includes) }
+      } else {
+        if (ref.type !== 'choice' || !ref.options.includes(str(s.equals))) return `${at}: showWhen.equals 는 앞 하나 고르기 칸의 선택지 하나여야 합니다`
+        showWhen = { field: ref.id, equals: str(s.equals) }
+      }
+    }
+    const body = type === 'rows' ? formRows(at, x) : formField(at, x, type, plan)
+    if (typeof body === 'string') return body
+    fields.push({ ...body, id, label, ...(showWhen ? { showWhen } : {}) } as FormField)
+  }
+  if (plan && fields.filter(f => f.type === 'multi').length !== 1) return '계획 확인 꼴에는 계획 목록(여러 개 고르기 칸)이 정확히 하나 있어야 합니다'
+  let buttons = PLAN_BUTTONS
+  if (!plan) {
+    if (!Array.isArray(raw.buttons) || raw.buttons.length === 0 || raw.buttons.length > FORM_BUTTONS_MAX) return `buttons 는 1~${FORM_BUTTONS_MAX}개의 배열이어야 합니다`
+    buttons = raw.buttons.map(str)
+    if (buttons.some(b => !b)) return 'buttons 의 이름은 비어 있지 않은 글이어야 합니다'
+    if (new Set(buttons).size !== buttons.length) return 'buttons 에 같은 이름이 두 번 있습니다'
+    const longButton = buttons.find(b => tooLong(b, FORM_LEN.button))
+    if (longButton !== undefined) return lenError('buttons', '이름', longButton, FORM_LEN.button)
+    // WHY: 일반 양식의 답은 확정이 아니라서(2026-12-08 1차 검수 반송 결정 B) 확정처럼 보이는 버튼 이름을 받지 않는다
+    if (buttons.some(b => b.startsWith(CONFIRM_PREFIX))) return `buttons 의 이름은 «${CONFIRM_PREFIX}» 으로 시작할 수 없습니다(계획 확정은 kind: plan 의 mod 버튼으로만 받습니다)`
+  }
+  const note = typeof raw.note === 'string' ? cleanPara(raw.note) : ''
+  if (tooLong(note, FORM_LEN.note)) return lenError('양식', 'note', note, FORM_LEN.note)
+  const form: FormRequest = { title, ...(note ? { note } : {}), plan, fields: plan ? [...fields, { ...PLAN_FIX }] : fields, buttons }
+  // NEVER: 모델이 정한 글에 «직접 입력)» 을 받지 않는다. scripts/correction-detect.sh 가 «: 직접 입력) » 뒤를 사용자 글로 읽는다(2026-12-08 둘째 판 검수 비차단 P2).
+  if (JSON.stringify(form).includes(DIRECT_MARK)) return `양식의 글(제목 · 안내 · 칸 이름 · 선택지 · 버튼 · 처음 글 · 미리보기 · 설명)에 «${DIRECT_MARK}» 을 쓸 수 없습니다(사용자가 직접 적은 글의 표시입니다)`
+
+  return form
+}
+
+function initialFormValues(req: FormRequest): Record<string, FormValue> {
+  return Object.fromEntries(req.fields.map(f => [f.id,
+    f.type === 'rows' ? Object.fromEntries(f.rows.map(r => [r.id, { ...r.value }])) : f.type === 'multi' ? [...f.value] : f.value]))
+}
+
+// WHY: 숨은 칸을 가리키는 칸도 숨는다. 가리키는 칸은 validateForm 이 늘 앞 칸으로 강제해 재귀가 되돌아 돌지 않는다(2026-12-08 성공 기준 5 «사라진 칸의 값은 답에 들어가지 않는다»).
+function formVisible(req: FormRequest, vals: Record<string, FormValue>, f: FormField): boolean {
+  const s = f.showWhen
+  if (!s) return true
+  const ref = req.fields.find(x => x.id === s.field)
+  if (!ref || !formVisible(req, vals, ref)) return false
+  const v = own(vals, ref.id)
+
+  return s.includes !== undefined ? Array.isArray(v) && v.includes(s.includes) : v === s.equals
+}
+
+const formText = (v: FormValue | undefined) => (typeof v === 'string' ? clean(v).trim() : '')
+// WHY: 계획 확정은 고른 계획이 하나 이상일 때만 받는다. 아무것도 안 고른 확정은 무엇을 진행할지 비어 있다(2026-12-08 둘째 판 검수 비차단 P1).
+const planPicked = (req: FormRequest, vals: Record<string, FormValue>) => req.fields.some(f => {
+  const v = f.type === 'multi' ? own(vals, f.id) : undefined
+
+  return Array.isArray(v) && v.length > 0
+})
+const cellText = (x: FormCell | undefined) => (x === null || x === undefined ? '(미선택)' : String(x))
+const formCells = (v: FormValue | undefined) => (isObj(v) ? v : {}) as Record<string, Record<string, FormCell>>
+
+// NEVER: 머리 줄(첫 줄)과 계획 확인 꼴의 표시 · 누른 버튼 · 적은 글 줄의 자리와 글꼴을 바꾸지 않는다. scripts/plan-confirm-gate.py 의 form_verdict 가 이 자리로 확정을 판정한다.
+// WHY: 모든 칸 이름 · 선택지 · 버튼은 받을 때 clean(줄 구분 문자 → « / ») 했고 사용자 글도 clean 해, 값으로 줄을 더 만들어 앞 줄들을 꾸밀 수 없다(2026-12-08 의뢰서 성공 기준 8).
+// 고친 글 칸은 «직접 입력) 글» 로 적어 scripts/correction-detect.sh 가 사용자 글만 골라 본다(결정 팝업의 직접 입력과 같은 꼴, 1차 검수 반송 결정 I).
+export function formAnswerText(req: FormRequest, vals: Record<string, FormValue>, button: string): string {
+  const shown = req.fields.filter(f => formVisible(req, vals, f))
+  const written = shown.filter(f => f.type === 'text' && formText(own(vals, f.id)) !== f.value).length
+  const lines = [`[양식 팝업 확인] ${oneLine(req.title)}`, ...(req.plan ? [PLAN_MARK] : []), `- 누른 버튼: ${oneLine(button)}`,
+    `- 적은 글: ${written > 0 ? `있음(${written}칸)` : '없음'}`]
+  for (const f of shown) {
+    const v = own(vals, f.id)
+    if (f.type === 'rows') {
+      const cells = formCells(v)
+      for (const r of f.rows) {
+        lines.push(`- ${f.label} · ${r.label}: ${f.columns.map(c => `${f.columns.length > 1 ? `${c.label} ` : ''}${cellText(own(own(cells, r.id) ?? {}, c.id))}`).join(' · ')}`)
+      }
+    } else if (f.type === 'multi') lines.push(`- ${f.label}: ${Array.isArray(v) && v.length > 0 ? v.join(', ') : '(없음)'}`)
+    else if (f.type === 'text') {
+      const t = formText(v)
+      lines.push(`- ${f.label}: ${!t ? '(없음)' : t !== f.value ? `직접 입력) ${t}` : t}`)
+    } else if (f.type !== 'preview') lines.push(`- ${f.label}: ${v === null || v === undefined ? '(미선택)' : String(v)}`)
+  }
+
+  return lines.join('\n')
+}
+
+// WHY: 양식 창 높이 = 머리 · 안내 문단 · 빈 줄 + 칸마다(이름 1 · 빈 줄 1 + 본문) + 버튼 2줄, 결정 화면과 같은 14 ~ 40줄(2026-12-08).
+function wantedFormRows(req: FormRequest): number {
+  let rows = 2 + paragraphs(req.note).length + 2
+  for (const f of req.fields) {
+    rows += 2 + (f.type === 'multi' ? f.options.length + (f.details ? 9 : 0)
+      : f.type === 'rows' ? f.rows.length * (1 + f.columns.length)
+        : f.type === 'preview' ? f.value.split('\n').length + 2 : 1)
+  }
+
+  return Math.min(40, Math.max(14, rows))
+}
+
+// WHY: 모바일 아티팩트 기록은 세션 파일 한 줄 = «날짜(ISO) · 주소 · 제목», 같은 주소는 한 줄만 MOBILE_ARTIFACT_MAX 줄까지다. 기록을 세션 상태가 아니라 파일에 두는 까닭은 모바일 모드가 재시작 뒤에도 상태 파일로 복원되기 때문이다(2026-11-10 실사고, 위 «모바일 모드» 머리 주석).
+const MOBILE_ARTIFACT_MAX = 50
+// NEVER: 이 자리 표시는 적는 곳(recordMobileArtifact)과 읽는 곳(정리 질문)이 같이 쓴다. 한쪽만 바꾸면 그 줄이 묻지도 지워지지도 않고 남는다.
+const NO_URL = '(주소 모름)'
+const ARTIFACT_URL_IN_TEXT = /claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9_-]{1,128}(?![A-Za-z0-9_-])/
+async function mobileArtifactPath($: MobileFileApi): Promise<string | null> {
+  const home = String((await $.env.get('HOME')) || '')
+  const sid = String(await $.session.id())
+
+  return home.startsWith('/') && home !== '/' && SESSION_ID_OK.test(sid) ? `${home}/.claude/_usage/decision-popup/mobile-artifacts/${sid}` : null
+}
+const mobileArtifactRows = (text: string) => text.split('\n').map(l => l.split('\t')).filter(c => c.length >= 3)
+// WHY: 게시 결과 꼴은 claude-code-tools 타입 선언의 Artifact 결과(url · title 칸)를 따르되, 결과가 글로 오는 경우를 위해 글 속 첫 링크 · 입력 url 차례로 찾는다.
+export function publishedArtifactUrl(result: unknown, inputUrl: unknown): string {
+  const direct = isObj(result) && typeof result.url === 'string' ? normArtifactUrl(result.url) : ''
+  if (ARTIFACT_URL.test(direct)) return direct
+  let text = ''
+  try {
+    text = typeof result === 'string' ? result : JSON.stringify(result ?? '')
+  } catch {
+    text = ''
+  }
+  const hit = ARTIFACT_URL_IN_TEXT.exec(text)
+  if (hit) return hit[0]
+  const u = normArtifactUrl(typeof inputUrl === 'string' ? inputUrl : '')
+
+  return ARTIFACT_URL.test(u) ? u : ''
+}
+async function recordMobileArtifact($: MobileFileApi, url: string, title: string): Promise<void> {
+  try {
+    const file = await mobileArtifactPath($)
+    if (!file) return
+    const prev = String(await $.fs.read(file).catch(() => ''))
+    const rows = mobileArtifactRows(prev)
+    const cell = tsvCell(url) || NO_URL
+    const name = [...tsvCell(clean(title))].slice(0, 80).join('')
+    // WHY: 자리 표시 줄은 주소로 겹침을 가릴 수 없어 같은 제목이면 다시 적지 않는다(50줄 상한을 같은 줄로 채우지 않게, 2026-12-08 main 지시 보완 P4-3)
+    if (rows.some(c => c[1] === cell && (cell !== NO_URL || c[2] === name)) || rows.length >= MOBILE_ARTIFACT_MAX) return
+    const date = new Date()
+    const local = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    await $.fs.write(file, `${prev}${prev && !prev.endsWith('\n') ? '\n' : ''}${local}\t${cell}\t${name}\n`)
+  } catch {
+    // WHY: 기록 실패는 게시 결과를 바꾸지 않는다(2026-12-08 의뢰서 성공 기준 9 는 정리 질문이지 차단이 아니다)
+  }
+}
+// WHY: 정리 질문 꼴은 2026-12-08 1차 검수 반송 결정 A(제목 · 항목마다 아티팩트 하나 · 선택지 둘 · 최대 17개)와 디자인 견본 판 5 의 화면 3 을 따른다.
+// 17 = 열린 팝업에 붙일 때의 합계 상한 MAX_ITEMS(18) 에서 한 자리를 남긴 값이다.
+const CLEANUP_TITLE = '모바일 모드에서 만든 아티팩트 정리'
+const CLEANUP_MAX = 17
+function cleanupItems(rows: string[][], used: Set<string>): { items: DecisionItem[]; lines: Array<[string, string]> } {
+  const items: DecisionItem[] = []
+  const lines: Array<[string, string]> = []
+  for (const c of rows) {
+    const url = c[1] ?? ''
+    let id = ''
+    for (let k = 1; !id || used.has(id); k++) id = `A${k}`
+    used.add(id)
+    // NEVER: 제목의 «: » 를 그대로 두지 않는다. «: 1) » · «: 직접 입력) » 꼴이 생기면 scripts/plan-confirm-gate.py 의 ANSWER_PART 가 답 구간을 둘로 읽어
+    // 살아 있던 계획 확정을 ambiguous 로 지운다(2026-12-08 둘째 판 검수 비차단 P3). 괄호 안은 호스트 뒤 경로라 답만으로 주소를 되살린다(P5).
+    // NEVER: 제목의 반각 «)» 도 그대로 두지 않는다. scripts/correction-detect.sh 51줄은 결정 팝업 답에서 «: » 없이 «직접 입력)» 뒤를 사용자 글로 읽어
+    // 모델이 정한 제목이 사용자 교정으로 둔갑한다(2026-12-08 셋째 판 검수 security 차단 R1). mod 가 뒤에 붙이는 괄호는 바꾸지 않는다.
+    const title = (clean(c[2] ?? '') || '(제목 없음)').replace(/:/g, '：').replace(/\)/g, '）')
+    const where = url === NO_URL ? '주소 모름' : url.slice('claude.ai/'.length)
+    items.push({
+      id, title: `${title} (${where})`, problem: '모바일 모드에서 게시한 아티팩트입니다. 지울지 고르십시오.',
+      scenario: `${clean(c[0] ?? '')} 에 게시한 ${url === NO_URL ? '주소 모름' : url}`,
+      // NEVER: 정리 선택지 이름을 «확정:» 으로 시작하지 않는다. popup_verdict 가 그 답을 계획 확정으로 부여한다(2026-12-08 main 지시 교정 M1)
+      options: [{ label: '지움', example: url === NO_URL ? '주소를 기록하지 못했습니다. 지우려면 제목으로 아티팩트 목록에서 찾아 확인한 뒤 지웁니다.'
+        : '이 아티팩트를 지웁니다. 지우면 링크가 열리지 않고, 지우기 전에 한 번 더 확인합니다.' },
+        { label: '둠', example: '지우지 않고 그대로 둡니다. 링크는 계속 열립니다.' }],
+    })
+    lines.push([id, c.join('\t')])
+  }
+
+  return { items, lines }
+}
+// WHY: 답이 확정된 정리 항목의 기록 줄만 지운다(같은 줄이 둘이면 하나씩). 바뀐 것이 없으면 쓰지 않는다. 실패해도 답 전달은 그대로다.
+async function dropMobileArtifactLines($: MobileFileApi, lines: string[]): Promise<void> {
+  try {
+    const file = await mobileArtifactPath($)
+    if (!file || lines.length === 0) return
+    const prev = String(await $.fs.read(file).catch(() => ''))
+    const want = [...lines]
+    const kept = prev.split('\n').filter(l => {
+      const i = want.indexOf(l)
+      if (i < 0) return true
+      want.splice(i, 1)
+
+      return false
+    }).join('\n')
+    if (kept !== prev) await $.fs.write(file, kept)
+  } catch {
+    // WHY: 기록이 남으면 다음 끄기 때 다시 묻는 쪽으로 틀린다(아티팩트를 지우는 길은 아니다)
+  }
+}
+
+// 월간 피드백 검토 물음 창(intent/2026-12-08-monthly-feedback-review.md 2절 «시점 물음»). 하네스 띠가 차례가 온 세션에서 `/feedback-review` 를 부른다.
+// 상태는 scripts/feedback_review.py 로만 읽고 쓴다. 이 세션이 맡지 않았으면 claim 으로 맡은 뒤(세션 목록은 띠 캐시 _cache/band/server.json, 120초 안 것만) 창을 연다.
+// 고르는 셋: 지금 이 세션에서 진행(start 뒤 세션에 시작 글) · 다른 세션에서 진행(assign, 그 세션의 띠가 쉬는 때 같은 창을 연다) · 미룸(defer 수량 단위).
+// 고르지 않고 Esc 로 닫으면 release(맡김을 풀고 retry_at 까지 쉰 뒤 다시 묻는다, 사용자가 고른 미룸과는 다른 칸). 모바일 모드면 창 대신 물음 글 한 줄을 명령 출력으로 돌려주고 띠가 그 글을 넣는다
+// (명령 처리 안에서는 $.prompt.submit 이 거부된다, 아래 mobile-mode 처리의 주석). 답이 안 온 결정 팝업 · 양식이 있으면 맡지 않고 돌아간다(띠가 1분 뒤 다시 부른다).
+// 이 세션이 맡았어도 맡김이 만료됐으면(status 의 owner_expired, 상한은 스크립트에만 있다) 다시 claim 해 owner_at 을 새로 받는다. 창이 이미 열려 있으면 고르던 값은 그대로 둔다.
+// 생존 표시: 창을 열거나 모바일 글을 돌려주는 순간 beat 로 3600초를 새로 센다. 그 뒤 띠가 10분마다 `/feedback-review beat` 를 부르면 창이 실제로 열려 있을 때만(reviewView 가 있음) beat 를 부른다.
+// beat 가 3(맡은 세션 아님)이면 옛 창을 release 없이 닫는다.
+// 창이 어떤 출처로 닫히든 reviewView 를 지워(사람이 닫을 때만 release) «reviewView 있음 = 창 열림» 을 지킨다.
+const REVIEW_PANE = 'feedback-review'
+const REVIEW_SID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+// NEVER: 아래 세 문구를 한쪽만 바꾸지 않는다. 하네스 띠(mods/harness-mod/hooks/band/review.js 의 같은 이름 상수)가 명령 출력의 첫머리로 «띄움» 을 판정하고 생존 표시 인자로 부른다.
+// 어긋나면 창이 1분마다 다시 열리거나 생존 표시가 가지 않는다(시험: scripts/tests/test_feedback_review.py 의 test_mod_contract_strings_match 가 두 소스를 대조).
+export const REVIEW_OPENED = '피드백 검토 창을 띄웠습니다'
+export const REVIEW_ASK_HEAD = '[피드백 검토 물음]'
+export const REVIEW_BEAT_ARG = 'beat'
+// WHY: 2026-12-08 검수 3회차 차단 2: 맡김을 잃은 옛 창의 버튼(미룸 · 다른 세션 · 지금 진행)이 스크립트의 3(맡은 세션 아님)을 받고도 «수량을 확인하십시오» 같은 알림만 띄우고 남았다. 3 이면 이 문구로 release 없이 닫는다.
+const REVIEW_LOST = '다른 세션이 물음을 맡아 이 창을 닫았습니다.'
+// WHY: claim 에 넘기는 생존 목록은 자르지 않는다(잘린 목록 밖의 살아 있는 맡은 세션을 죽은 것으로 보지 않게, 2026-12-08 검수 비차단 4). 200개를 넘으면 명령 줄이 길어져 목록 없이 맡는다(남의 선점을 풀지 않는 쪽). 창에 그리는 목록만 40개로 줄인다(창 높이 16줄).
+const REVIEW_ALIVE_MAX = 200
+const REVIEW_LIST_MAX = 40
+const REVIEW_NOW_TEXT = '[피드백 검토] 월간 피드백 검토를 이 세션에서 시작합니다. /learn-from-feedback 의 «월간 보고» 절차대로 이번 달 후보를 정리해 보고하고 반영할 것을 결정 팝업으로 물어 주십시오.'
+const REVIEW_UNITS: Array<[ReviewUnit, string, number]> = [['minute', '분', 999], ['hour', '시간', 999], ['day', '일', 365], ['month', '월', 12]]
+const reviewView = atom({ plugin: 'decision-popup', key: 'review' } as const, null as ReviewView | null)
+type ReviewApi = MobileFileApi & { process: { run(argv: readonly string[], init?: { timeoutMs?: number }): Promise<{ exitCode: number; stdout: string }> } }
+
+const nat = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0)
+const shortText = (v: unknown, max: number) => (typeof v === 'string' ? [...oneLine(v)].slice(0, max).join('') : '')
+export function parseReviewStatus(text: string): ReviewStatus | null {
+  let o: unknown
+  try {
+    o = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!isObj(o) || o.state !== 'ok' || typeof o.ask_remaining !== 'number' || !Number.isFinite(o.ask_remaining)) return null
+  const p = isObj(o.pending) ? o.pending : null
+  const f = isObj(o.families) ? o.families : null
+
+  return {
+    due: o.ask_remaining <= 0,
+    dueLocal: shortText(o.due_local, 40),
+    askLocal: shortText(o.ask_local, 40),
+    lastLocal: shortText(o.last_local, 40),
+    timezone: shortText(o.timezone, 64),
+    owner: typeof o.owner === 'string' && REVIEW_SID.test(o.owner) ? o.owner : null,
+    ownerExpired: o.owner_expired === true,
+    phase: o.phase === 'asking' || o.phase === 'running' ? o.phase : null,
+    retrySeconds: nat(o.retry_seconds),
+    pending: p ? { correction: nat(p.correction), pattern: nat(p.pattern), agent: nat(p.agent), other: nat(p.other), aggRows: nat(p.agg_rows), aggTotal: nat(p.agg_total), total: nat(p.total) } : null,
+    families: f ? { targets: nat(f.targets), processed: nat(f.processed), unassigned: nat(f.unassigned) } : null,
+  }
+}
+
+// WHY: 2026-12-08 개정 1(intent/2026-12-08-monthly-feedback-review.md 개-6)로 판정 단위는 계열이다. 계열 건수(판정 대상 · 처리됨 · 계열 밖)를 첫 줄에 두고 대장의 미결 줄 수는 보조로 그대로 보인다.
+export function reviewCountLines(p: ReviewPending | null, fam?: ReviewFamilies | null): string[] {
+  const head = fam ? [`판정 대상 ${fam.targets}계열 · 처리됨 ${fam.processed}계열 · 계열 밖 후보 ${fam.unassigned}건`] : []
+  if (!p) return [...head, '대기 후보를 세지 못했습니다(후보 대장을 읽지 못함)']
+
+  return [...head, `교정 ${p.correction}건 · 반복 패턴 ${p.pattern}건 · 에이전트 신호 ${p.agent}건${p.other ? ` · 그 밖 ${p.other}건` : ''}`, `자동 집계 ${p.aggRows}줄(횟수 합 ${p.aggTotal}회)`]
+}
+
+export function reviewMobileText(st: ReviewStatus, sid: string): string {
+  return `${REVIEW_ASK_HEAD} 월간 피드백 검토 시점입니다. 쌓인 대기 후보: ${reviewCountLines(st.pending, st.families).join(' · ')}. ` +
+    '1) 지금 이 세션에서 진행 2) 다른 세션에서 진행 3) 미룸(분 · 시간 · 일 · 월 단위로 얼마나) 가운데 하나를 AskUserQuestion 으로 물어 주십시오. ' +
+    `이 세션 id 는 ${sid} 이고(미룸은 defer <수량> <단위> --sid ${sid}) 답 처리는 skills/learn-from-feedback/SKILL.md § 월간 보고의 «모바일 물음» 입니다.`
+}
+
+async function reviewRun($: ReviewApi, args: string[]): Promise<{ code: number; status: ReviewStatus | null }> {
+  try {
+    const home = String((await $.env.get('HOME')) || '')
+    if (!home.startsWith('/') || home === '/') return { code: -1, status: null }
+    const r = await $.process.run(['python3', '-I', `${home}/.claude/scripts/feedback_review.py`, ...args], { timeoutMs: 5000 })
+
+    return { code: r.exitCode, status: r.exitCode === 0 ? parseReviewStatus(String(r.stdout)) : null }
+  } catch {
+    return { code: -1, status: null }
+  }
+}
+
+// WHY: 띠 캐시는 5~15초마다 다시 쓰인다(scripts/band_server_collect.py). 120초보다 낡은 목록으로는 남의 맡김을 풀지 않는다(claim 에 --alive 를 넘기지 않는다).
+async function reviewSessions($: MobileFileApi): Promise<ReviewSession[] | null> {
+  try {
+    const home = String((await $.env.get('HOME')) || '')
+    if (!home.startsWith('/') || home === '/') return null
+    const o: unknown = JSON.parse(String(await $.fs.read(`${home}/.claude/_cache/band/server.json`)))
+    if (!isObj(o) || typeof o.ts !== 'number' || Math.abs(Date.now() / 1000 - o.ts) > 120 || !Array.isArray(o.sessions)) return null
+
+    return o.sessions.filter(isObj).filter(s => typeof s.sid === 'string' && REVIEW_SID.test(s.sid))
+      .map(s => ({ sid: String(s.sid), name: shortText(s.name, 40), status: shortText(s.status, 12) }))
+  } catch {
+    return null
+  }
+}
+
+export function reviewAliveArgs(sessions: ReviewSession[] | null): string[] {
+  return sessions && sessions.length && sessions.length <= REVIEW_ALIVE_MAX ? ['--alive', sessions.map(s => s.sid).join(',')] : []
+}
+
+export function reviewWait(secs: number): string {
+  return secs >= 3600 && secs % 3600 === 0 ? `${secs / 3600}시간` : secs >= 60 ? `${Math.round(secs / 60)}분` : '잠시'
+}
+
+// REF: 창이 닫힐 때(ui.close)의 처리. 시험 도구의 $ 에는 사람 출처 ui.close 도 $.state 도 없어(2026-12-08 실측) 기억 · 실행을 인자로 받아 직접 시험한다.
+// 어느 출처로 닫혀도 창 기억을 지우고(생존 표시가 멈춰 맡김이 만료되게), 사람이 닫았을 때만 release 한다. 돌려주는 값은 release 를 불렀는지다.
+type ReviewCloseDeps = { isOpen(): Promise<boolean>; clear(): Promise<unknown>; release(): Promise<unknown> }
+export async function releaseReviewOnClose(d: ReviewCloseDeps, id: string, origin: string): Promise<boolean> {
+  if (id !== REVIEW_PANE || !(await d.isOpen())) return false
+  await d.clear()
+  if (origin !== 'person') return false
+  await d.release()
+
+  return true
 }
 
 export const register: Register = on => {
@@ -797,18 +1585,29 @@ export const register: Register = on => {
     await $.tool.register({
       name: TOOL,
       description:
-        '사용자에게 결정 항목(각 2~4개 선택지)을 팝업으로 띄운다. 항목마다 scenario(문제 자체의 구체 예시)는 필수이고, ' +
-        '선택지 example 은 그 장면에서 고르면 어떻게 되는지 적는다(장단점·용어·실험 표 아래에 «예시(문제)» 와 그 하위 선택지별 예시로 보인다). 항목마다 사용자가 글로 답하는 «직접 입력» 칸이 ' +
+        '사용자에게 결정 항목(각 2~5개 선택지)을 팝업으로 띄운다. 항목 화면은 «선택» · «예시» · «용어» 탭(실험 칸이 있으면 «실험» 탭)이고 장단점 표는 늘 맨 아래에서 커서를 댄 선택지 줄(커서가 선택지 밖이면 고른 선택지 줄)이 강조된다. 항목마다 scenario(문제 자체의 구체 예시)는 필수이고, ' +
+        '선택지 example 은 그 장면에서 고르면 어떻게 되는지 적는다(예시 탭에 «예시(문제)» 와 그 하위 선택지별 예시로 보인다). 항목마다 사용자가 글로 답하는 «직접 입력» 칸이 ' +
         '번호 선택지 바로 뒤에 붙는다(답 메시지에 «직접 입력) 글» 로 들어온다). 사용자가 항목마다 고른 뒤 확인하면 ' +
         '답이 «[결정 팝업 확인]» 메시지로 이 세션에 들어온다. 호출한 뒤에는 턴을 끝내고 그 메시지를 기다린다. ' +
         '답이 오지 않은 팝업이 열려 있으면 새 항목은 그 팝업의 다음 페이지로 붙는다(합계 18개까지). ' +
         '선택지 순서는 문서·합의 등장 순으로 두고 추천 표시를 넣지 않는다. 기존 실험(판) 가운데 하나를 고르게 할 때는 ' +
         '선택지마다 example 에 그 실험이 무엇을·어떻게·왜 한 것인지 두 줄 요약을 « / » 로 이어 적는다(판 이름만 적지 않는다). ' +
-        '항목에 등장하는 모든 실험·판·별칭은 experiments 칸에 무엇을·어떻게·왜 각 한 줄(용어 표와 예시 사이에 표로 보인다). ' +
+        '항목에 등장하는 모든 실험·판·별칭은 experiments 칸에 무엇을·어떻게·왜 각 한 줄(실험 탭에 표로 보인다). ' +
         '등록된 판 이름 꼴이 나오는데 칸에 없으면 거부된다. 별칭(P·Q·R3)은 자동으로 못 찾으니 빠짐없이 적는다. ' +
         '원문자 숫자(①) · 원문자 알파벳은 쓰지 않는다(넣으면 (1) 로 바뀌고 T41 에 적힌다). 처음 나오는 줄임말은 풀어 쓴다. ' +
-        '문서 고유 용어(채점·통과·음성·관문 등)는 terms 칸에 용어마다 한 줄(장단점 표 아래 «용어 | 설명» 표로 보인다, 설명 열에 뜻 + 예시 수치 하나)로 적고, problem 은 문단을 줄바꿈으로 나눈다.',
+        '문서 고유 용어(채점·통과·음성·관문 등)는 terms 칸에 용어마다 한 줄(용어 탭에 «용어 | 설명» 표로 보인다, 설명 열에 뜻 + 예시 수치 하나)로 적고, problem 은 문단을 줄바꿈으로 나눈다. ' +
+        '답이 오지 않은 양식 팝업(form)이 열려 있으면 거부된다.',
       inputSchema: INPUT_SCHEMA,
+      isDeferred: false,
+    })
+    await $.tool.register({
+      name: FORM_TOOL,
+      description:
+        '양식 화면을 띄운다(값 입력 · 승인 · 목록 고르기. 장단점이 필요한 결정은 ask). 칸: rows · choice · multi · number · text · preview, ' +
+        'showWhen 으로 앞 칸 값에 따라 숨김(숨은 칸은 답에서 빠짐). buttons 이름은 «확정:» 으로 시작할 수 없다. ' +
+        '계획 확인은 kind: plan 에 계획 목록(multi) 하나를 두고 계획마다 details 에 who · when · where · what · how · why · example 을 적는다(버튼과 «고칠 곳» 칸은 mod 가 붙인다). ' +
+        '버튼을 누르면 «[양식 팝업 확인]» 답이 온다. 부른 뒤 턴을 끝내고 기다린다. 열린 결정 팝업 · 양식이 있거나 모바일 모드면 거부된다.',
+      inputSchema: FORM_SCHEMA,
       isDeferred: false,
     })
     await $.command.register({
@@ -819,6 +1618,11 @@ export const register: Register = on => {
       name: 'mobile-mode',
       description: '이 세션의 모바일 모드를 켜고 끕니다(켜면 결정 팝업 대신 선택 질문, 인자 없으면 뒤집기)',
       argumentHint: '[on|off|켜기|끄기]',
+      immediate: true,
+    })
+    await $.command.register({
+      name: 'feedback-review',
+      description: '월간 피드백 검토 물음 창을 엽니다(시점이 지났거나 이 세션이 맡았을 때)',
       immediate: true,
     })
     // 재시작 복원: 상태 파일이 on 이면 되살린 뒤, 띠 버튼이 처음부터 맞는 글자를 보이게 현재 상태를 한 번 써 둔다
@@ -855,6 +1659,11 @@ export const register: Register = on => {
       if (await read($, mobileMode)) return { deny: MOBILE_DENY }
     } catch {
       // 기억 읽기 실패는 팝업을 막지 않는다
+    }
+    // WHY: 열린 양식이 있으면 덧붙이지 않고 거부한다(2026-12-08 의뢰서 전제 «양식은 한 번에 하나만 연다»). 두 창이 겹치면 한쪽 답이 가려진다.
+    const openForm = await read($, formRequest)
+    if (openForm) {
+      return { deny: `결정 팝업 입력 오류: 답이 오지 않은 양식 팝업(«${openForm.title}»)이 열려 있어 결정 팝업을 띄우지 않았습니다. 양식 답을 받은 뒤 다시 띄우십시오.` }
     }
     const fixed = replaceSmallNumbers(e)
     let runNames: RegExp[] = []
@@ -934,6 +1743,9 @@ export const register: Register = on => {
       await update($, answers, () => ({}))
       await update($, texts, () => ({}))
       await update($, page, () => 0)
+      await update($, tab, () => 'pick')
+      await update($, cursor, () => '')
+      await update($, cleanup, () => ({}))
     }
     const opened = await $.ui.open({
       id: PANE,
@@ -962,6 +1774,35 @@ export const register: Register = on => {
     }
   })
 
+  // REF: 양식 도구 판정 차례(main 만 · 모바일 모드 거부 · 한 번에 하나 · 입력 검사)는 파일 머리 «양식 화면» 과 의뢰서 제약 4.
+  on('tool.call', { tool: `mcp__${PLUGIN}__${FORM_TOOL}` }, async ($, e) => {
+    const agentId = (e as { agentId?: unknown }).agentId
+    if (typeof agentId === 'string' && agentId !== '') return { deny: FORM_AGENT_DENY }
+    try {
+      if (await read($, mobileMode)) return { deny: MOBILE_DENY }
+    } catch {
+      // WHY: 결정 팝업과 같이 기억 읽기 실패는 띄우기를 막지 않는다(위 ask 훅과 같은 fail-open)
+    }
+    const busy = await read($, request)
+    if (busy) return { deny: `양식 팝업 입력 오류: 답이 오지 않은 결정 팝업(«${busy.title}»)이 열려 있어 양식을 띄우지 않았습니다. 그 답을 받은 뒤 다시 띄우십시오.` }
+    const open = await read($, formRequest)
+    if (open) return { deny: `양식 팝업 입력 오류: 답이 오지 않은 양식 팝업(«${open.title}»)이 열려 있어 새 양식을 띄우지 않았습니다. 그 답을 받은 뒤 다시 띄우십시오.` }
+    const fixed = replaceSmallNumbers(e)
+    const req = validateForm(fixed.value)
+    if (typeof req === 'string') return { deny: `양식 팝업 입력 오류: ${req}` }
+    await update($, formRequest, () => req)
+    await update($, formValues, () => initialFormValues(req))
+    await update($, formFocus, () => ({}))
+    const opened = await $.ui.open({ id: FORM_PANE, title: `양식: ${req.title}`, focus: true, closeOnEscape: true, holdToasts: true, rows: wantedFormRows(req) })
+    let note = fixed.count > 0 ? ` 작은 번호 글자 ${fixed.count}건을 (n) 꼴로 바꿔 띄웠습니다. 다음부터 1) · 판1 처럼 일반 글자로 쓰십시오(rules-lazy/answer-detail.md § 원문자 금지).` : ''
+    if (req.plan && (e as { buttons?: unknown }).buttons !== undefined) note += ' 계획 확인 꼴의 버튼은 mod 가 정하므로 보낸 buttons 는 쓰지 않았습니다.'
+    if (!opened.isPlaced) {
+      return { result: `양식 팝업을 아직 그리지 못했습니다(${opened.reason}). 터미널을 넓히거나 /decision 으로 다시 열 수 있습니다. 버튼을 누르면 «[양식 팝업 확인]» 메시지가 들어옵니다.${note}` }
+    }
+
+    return { result: `양식 팝업을 띄웠습니다(칸 ${req.fields.length}개). 사용자가 버튼을 누르면 «[양식 팝업 확인]» 메시지가 새로 들어옵니다. 지금 턴을 끝내고 기다리십시오.${note}` }
+  })
+
   // 마지막 «사용자 메시지» 판정 기억: 글은 바꾸지 않고 그대로 통과시킨다.
   // 사람이 쓴 글(직접 입력 composer · Remote Control bridge)만 센다. 피어 세션·작업 알림·예약 실행·플러그인 글이
   // 모바일 예외를 거짓으로 켜거나 진짜 예외를 지우지 않게 한다(2026-10-27 security 낮음).
@@ -969,9 +1810,21 @@ export const register: Register = on => {
     try {
       const said = hiddenFromPrompt((e as { origin?: { kind?: string } }).origin?.kind, e.text)
       if (said !== null) await update($, userSaidHidden, () => said)
-      if (isHumanPrompt((e as { origin?: { kind?: string } }).origin?.kind, e.text)) await update($, answeredSinceHuman, () => false)
     } catch {
       // 기억 실패는 글 전달을 막지 않는다
+    }
+    // 두 상태는 따로 돌려 한쪽 쓰기가 실패해도 다른 쪽은 돌아간다. 언어 상태를 먼저 거짓으로 한다(그릴 주체 답이 지워진 뒤 언어 답만 남는 틈이 없게).
+    if (isHumanPrompt((e as { origin?: { kind?: string } }).origin?.kind, e.text)) {
+      try {
+        await update($, langAnsweredSinceHuman, () => false)
+      } catch {
+        // 기억 실패는 글 전달을 막지 않는다
+      }
+      try {
+        await update($, answeredSinceHuman, () => false)
+      } catch {
+        // 기억 실패는 글 전달을 막지 않는다
+      }
     }
 
     return next(e)
@@ -993,7 +1846,10 @@ export const register: Register = on => {
     const res = await next(e)
     // AskUserQuestion 이 답을 받고 끝나면 팝업 확인과 같이 그릴 주체 답의 근거로 친다(거부 · 오류는 제외).
     try {
-      if (!res.deny && !res.isError) await update($, answeredSinceHuman, () => true)
+      if (!res.deny && !res.isError) {
+        if (askLangAnswered(res.result)) await update($, langAnsweredSinceHuman, () => true)
+        await update($, answeredSinceHuman, () => true)
+      }
     } catch {
       // 기억 실패는 결과 전달을 막지 않는다
     }
@@ -1010,7 +1866,7 @@ export const register: Register = on => {
   // 그릴 주체 사전 차단(대상 1~4, 입력 칸은 .claude-plugin/types/claude-code-tools 의 Skill · Artifact · Write · Edit · Bash 입력):
   // 1) Skill: skill 을 정규화(대소문자 · 앞뒤 공백 · 앞의 / 여러 개 무시, 이름공간 꼴은 마지막 토막)해 DRAWING_SKILLS 에 있을 때
   // 2) Artifact: action 이 없거나 publish 이고 asset 업로드가 아닌 게시 전부(files 맵만 있는 게시 · type_url 생성 포함) 3) Write · Edit: file_path 가 isVisualPath 4) Bash: runsFigureScript.
-  // 대상 판정은 문자열 검사만 하고 대상일 때만 근거 상태를 읽는다(모든 Write · Edit · Bash 에 걸리므로). 사람 글 뒤 팝업 답(또는 AskUserQuestion 답)이 있어야 통과한다.
+  // 대상 판정은 문자열 검사만 하고 대상일 때만 근거 상태를 읽는다(모든 Write · Edit · Bash 에 걸리므로). 사람 글 뒤 팝업 답(또는 AskUserQuestion 답)이 있어야 통과한다(2026-12-02부터 그림 안 글자 언어 답도 필요, 머리 주석).
   // 근거 상태는 세션 단위 값($.state 는 «held by the host for the session», 주소에 에이전트 칸 없음)이라 메인이 답을 받은 뒤 부른 서브에이전트의 호출도 통과한다.
   // 서브에이전트(입력에 agentId 있음)는 사용자에게 물을 수 없으므로 따로 된 문구로 거부한다. 판정 중 오류가 나면 통과(fail-open)시켜 도구 호출 자체를 깨뜨리지 않는다.
   const drawTargets: Array<[string, (e: Record<string, unknown>) => boolean]> = [
@@ -1023,9 +1879,16 @@ export const register: Register = on => {
   for (const [tool, isTarget] of drawTargets) {
     on('tool.call', { tool }, async ($, e, next) => {
       try {
-        if (isTarget(e as unknown as Record<string, unknown>) && !(await read($, answeredSinceHuman))) {
-          const agentId = (e as { agentId?: unknown }).agentId
-          return { deny: typeof agentId === 'string' && agentId !== '' ? SUBAGENT_FIGURE_DENY : FIGURE_DENY }
+        if (isTarget(e as unknown as Record<string, unknown>)) {
+          // 그릴 주체 답이 없으면 종전 거부 글, 있는데 그림 안 글자 언어 답이 없으면 언어 거부 글(2026-12-02)
+          const answered = await read($, answeredSinceHuman)
+          if (!answered || !(await read($, langAnsweredSinceHuman))) {
+            const agentId = (e as { agentId?: unknown }).agentId
+            const sub = typeof agentId === 'string' && agentId !== ''
+            if (!answered) return { deny: sub ? SUBAGENT_FIGURE_DENY : FIGURE_DENY }
+
+            return { deny: sub ? SUBAGENT_LANG_DENY : LANG_DENY }
+          }
         }
       } catch {
         // fail-open
@@ -1034,6 +1897,23 @@ export const register: Register = on => {
       return next(e)
     })
   }
+
+  // 생성형 그림 명령(gen_gptimg.sh · grok-ask.sh --image) 사전 차단(2026-12-02, 위 머리 주석): 그릴 주체 답은 따로 보지 않고 그림 안 글자 언어 답만 본다.
+  // 대상 판정(runsGenerativeImage)은 문자열 검사만 하고 대상일 때만 상태를 읽는다. 판정 중 오류가 나면 통과(fail-open)시킨다.
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    try {
+      const command = (e as { command?: unknown }).command
+      if (typeof command === 'string' && runsGenerativeImage(command) && !(await read($, langAnsweredSinceHuman))) {
+        const agentId = (e as { agentId?: unknown }).agentId
+
+        return { deny: typeof agentId === 'string' && agentId !== '' ? SUBAGENT_LANG_DENY : LANG_DENY }
+      }
+    } catch {
+      // fail-open
+    }
+
+    return next(e)
+  })
 
   // 모바일 모드 중 Artifact 삭제 미루기(W6, 위 addPendingDelete 머리 주석): delete 가 아닌 호출은 그대로 넘기고, 모드가 꺼져 있으면 지금과 똑같이 실행한 뒤
   // 성공했을 때만 대기 줄을 지운다(결과는 바꾸지 않는다). 모드 읽기에 실패하면 꺼짐으로 본다(삭제를 막지 않는다).
@@ -1061,11 +1941,42 @@ export const register: Register = on => {
     return res
   })
 
+  // WHY: 모바일 모드 동안 main 이 게시한 아티팩트를 적어 모드를 끌 때 정리 질문의 재료로 쓴다(2026-12-08 의뢰서 성공 기준 9).
+  // 게시 = action 이 없거나 publish 이고 asset 업로드가 아닌 호출(그릴 주체 사전 차단의 Artifact 대상과 같은 판정). 거부 · 오류 결과는 적지 않는다.
+  on('tool.call', { tool: 'Artifact' }, async ($, e, next) => {
+    const a = e as { action?: unknown; asset?: unknown; agentId?: unknown; url?: unknown; title?: unknown; file_path?: unknown }
+    if (!((a.action === undefined || a.action === 'publish') && a.asset !== true) || (typeof a.agentId === 'string' && a.agentId !== '')) return next(e)
+    let mobile = false
+    try {
+      mobile = await read($, mobileMode)
+    } catch {
+      mobile = false
+    }
+    const res = await next(e)
+    if (mobile && !res.deny && !res.isError) {
+      const result = (res as { result?: unknown }).result
+      const title = (isObj(result) && typeof result.title === 'string' && result.title) || (typeof a.title === 'string' && a.title)
+        || (typeof a.file_path === 'string' ? a.file_path.split('/').pop() ?? '' : '')
+      await recordMobileArtifact($, publishedArtifactUrl(result, a.url), title)
+    }
+
+    return res
+  })
+
   on('command.run', { command: 'decision' }, async $ => {
     const req = await $.state.get(REQUEST_REF)
     if (!req.value) {
+      // WHY: 양식 창이 놓이지 못했을 때 다시 여는 길도 /decision 하나로 둔다(양식 도구 결과 글이 이 명령을 안내한다, 2026-12-08)
+      const form = await $.state.get(FORM_REF)
+      if (form.value) {
+        await $.ui.open({ id: FORM_PANE, title: `양식: ${form.value.title}`, focus: true, closeOnEscape: true, holdToasts: true, rows: wantedFormRows(form.value) })
+
+        return { text: '양식 팝업을 다시 띄웠습니다.' }
+      }
+
       return { text: '열려 있는 결정 팝업이 없습니다.' }
     }
+    await update($, cursor, () => '')
     const opened = await $.ui.open({ id: PANE, title: `결정: ${req.value.title}`, focus: true, closeOnEscape: true, holdToasts: true, rows: wantedRows(req.value) })
     await update($, unplaced, () => !opened.isPlaced) // 다시 열어 놓이면 «팝업 안 보임» 예외도 끝난다(2026-10-27 qa 관찰)
 
@@ -1077,18 +1988,153 @@ export const register: Register = on => {
     const next = mobileModeFromArg(String(e.args ?? ''), await read($, mobileMode))
     await update($, mobileMode, () => next)
     await writeMobileFile($, next)
+    // WHY: 켜는 순간 열려 있던 결정 팝업 · 양식 · 피드백 검토 창을 닫는다(머리 주석 «모바일 모드» 의 2026-12-08 항). 결정 팝업 · 양식은 사람이 닫을 때(ui.close)와 같이
+    // 상태를 비우고 닫힘 글을 처리가 끝난 뒤 넣는다(submitAfterCommand). 닫기가 거부된 창은 상태를 그대로 두고 알리지 않는다(물음이 조용히 사라지지 않게).
+    // 피드백 검토 창은 release 없이 닫고(맡김을 잃은 옛 창 닫기와 같음) 창이 들고 있던 상태로 만든 모바일 물음 글을 같은 글에 붙인다.
+    if (next) {
+      const shut = (id: string) => $.ui.close({ id }).then(() => true, () => false)
+      const lines: string[] = []
+      const req = await read($, request)
+      if (req && (await shut(PANE))) {
+        await update($, request, () => null)
+        await update($, cursor, () => '')
+        await update($, cleanup, () => ({}))
+        lines.push(`[결정 팝업 닫힘] ${oneLine(req.title)}: 모바일 모드로 바뀌어 닫았습니다. 선택은 반영되지 않았습니다.`)
+      }
+      const form = await read($, formRequest)
+      if (form && (await shut(FORM_PANE))) {
+        await update($, formRequest, () => null)
+        lines.push(`[양식 팝업 닫힘] ${oneLine(form.title)}: 모바일 모드로 바뀌어 닫았습니다. 입력은 반영되지 않았습니다.`)
+      }
+      const view = await read($, reviewView)
+      if (view && (await shut(REVIEW_PANE))) {
+        await update($, reviewView, () => null)
+        lines.push(reviewMobileText(view.status, String(await $.session.id())))
+      }
+      if (lines.length) submitAfterCommand($, lines.join('\n'))
+    }
+    // WHY: 끌 때 모바일 모드 동안 게시한 아티팩트 기록이 있으면 mod 가 바로 결정 화면에 정리 질문을 띄운다(머리 주석 «모바일 아티팩트 정리 질문»).
+    // $.prompt.submit 은 command.run 안에서 엔진이 거부하고(2026-12-08 claude plugin test 실측 «called from a command.run hook, it would wait on the turn»),
+    // 띠 버튼은 명령 출력을 모델에게 넘기지 않으므로 출력 대신 창으로 묻는다. 이미 열린 정리 항목의 줄은 다시 싣지 않는다.
+    let asked = 0
+    if (!next) {
+      try {
+        const file = await mobileArtifactPath($)
+        const pending = new Set(Object.values(await read($, cleanup)))
+        // WHY: 기록 파일은 손으로 고칠 수 있어 읽을 때 다시 거른다. 주소 꼴도 mod 의 자리 표시(NO_URL)도 아닌 줄은 묻지 않고 기록에서도 지우지 않는다
+        // (2026-12-08 둘째 판 검수 비차단 P4 · main 지시 보완 P4-1 · P4-2)
+        const rows = file ? mobileArtifactRows(String(await $.fs.read(file).catch(() => ''))).filter(c => (ARTIFACT_URL.test(c[1] ?? '') || c[1] === NO_URL) && !pending.has(c.join('\t'))) : []
+        const live = await read($, request)
+        const room = Math.min(CLEANUP_MAX, MAX_ITEMS - (live?.items.length ?? 0))
+        if (rows.length > 0 && room > 0 && !(await read($, formRequest))) {
+          const { items, lines } = cleanupItems(rows.slice(0, room), new Set(live?.items.map(i => i.id) ?? []))
+          if (live) {
+            // WHY: 이미 정리 제목이 붙은 팝업에 다시 덧붙일 때 제목을 겹쳐 늘리지 않는다(2026-12-08 둘째 판 검수 비차단 P6)
+            const title = live.title.includes(CLEANUP_TITLE) ? live.title : `${live.title} · ${CLEANUP_TITLE}`
+            await update($, request, () => ({ ...live, title: title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1)}…` : title, items: [...live.items, ...items] }))
+            await update($, cleanup, m => ({ ...m, ...Object.fromEntries(lines) }))
+          } else {
+            await update($, request, () => ({ title: CLEANUP_TITLE, items }))
+            await update($, answers, () => ({}))
+            await update($, texts, () => ({}))
+            await update($, page, () => 0)
+            await update($, tab, () => 'pick')
+            await update($, cursor, () => '')
+            await update($, cleanup, () => Object.fromEntries(lines))
+          }
+          const shown = await read($, request)
+          if (shown) {
+            const opened = await $.ui.open({ id: PANE, title: `결정: ${shown.title}`, focus: true, closeOnEscape: true, holdToasts: true, rows: wantedRows(shown) })
+            await update($, unplaced, () => !opened.isPlaced)
+          }
+          asked = items.length
+        }
+      } catch {
+        // WHY: 정리 질문을 못 띄워도 모드 전환은 그대로 하고 기록은 남긴다(다음 끄기 때 다시 묻는다)
+      }
+    }
 
     // 끌 때는 이 세션이 미룬 아티팩트 삭제를 붙인다(0건이면 지금 출력 그대로). 띠 버튼(harness-mod)도 이 출력을 그대로 알림으로 띄운다.
-    return { text: next ? '모바일 모드를 켰습니다.' : `모바일 모드를 껐습니다.${await pendingDeleteNotice($)}` }
+    // WHY: 정리 질문 안내는 고정 문구 한 줄만 둔다(명령 출력이 출처 없는 user 줄로 남은 기록이 있어 모델 글을 싣지 않는다, 2026-12-08 1차 검수 확인).
+    const cleanupLine = asked > 0 ? `\n모바일 모드에서 만든 아티팩트 ${asked}건의 정리 질문을 결정 팝업으로 띄웠습니다.` : ''
+
+    return { text: next ? '모바일 모드를 켰습니다.' : `모바일 모드를 껐습니다.${await pendingDeleteNotice($)}${cleanupLine}` }
+  })
+
+  // REF: 출력 첫머리 REVIEW_OPENED · REVIEW_ASK_HEAD 와 인자 REVIEW_BEAT_ARG 는 하네스 띠와의 계약이다(위 세 상수의 NEVER 주석).
+  on('command.run', { command: 'feedback-review' }, async ($, e) => {
+    const sid = String(await $.session.id())
+    if (!REVIEW_SID.test(sid)) return { text: '피드백 검토: 이 세션 id 를 알 수 없어 열지 않았습니다.' }
+    const args = String(e.args ?? '').trim()
+    const closeLost = async () => {
+      if (!(await read($, reviewView))) return
+      await update($, reviewView, () => null)
+      await $.ui.close({ id: REVIEW_PANE })
+    }
+    if (args === REVIEW_BEAT_ARG) {
+      if (!(await read($, reviewView))) return { text: '피드백 검토: 열린 창이 없어 생존 표시를 보내지 않았습니다.' }
+      const r = await reviewRun($, ['beat', sid])
+      if (r.code !== 3) return { text: '피드백 검토: 창이 열려 있음을 알렸습니다.' }
+      await closeLost()
+
+      return { text: `피드백 검토: ${REVIEW_LOST}` }
+    }
+    if ((await read($, request)) || (await read($, formRequest))) return { text: '피드백 검토: 답이 오지 않은 결정 팝업 · 양식이 있어 지금은 열지 않았습니다.' }
+    let st = (await reviewRun($, ['status'])).status
+    if (!st) return { text: '피드백 검토: 상태가 없어 열지 않았습니다.' }
+    if (st.owner !== sid || st.ownerExpired) {
+      if (!st.due) return { text: `피드백 검토 시점이 아닙니다(다음 물음 ${st.askLocal}${st.timezone ? ` ${st.timezone}` : ''}).` }
+      st = (await reviewRun($, ['claim', sid, ...reviewAliveArgs(await reviewSessions($))])).status
+      if (!st || st.owner !== sid) return { text: '피드백 검토: 다른 세션이 물음을 맡았습니다.' }
+    }
+    // WHY: 2026-12-08 검수 3회차 차단 1: 넘겨받은 세션이 55분 뒤에야 창을 열면 넘긴 시각부터 센 3600초가 5분만 남아 다른 세션이 다시 물었다.
+    // 물음을 실제로 내는 순간(창 · 모바일 글) beat 로 owner_seen 을 지금으로 당긴다. 3(맡은 세션 아님)이면 열지 않는다. running 은 beat 대상이 아니라 종전대로 연다.
+    if (st.phase === 'asking') {
+      const b = await reviewRun($, ['beat', sid])
+      if (b.code === 3) {
+        await closeLost()
+
+        return { text: '피드백 검토: 다른 세션이 물음을 맡았습니다.' }
+      }
+      if (b.status) st = b.status
+    }
+    if (await read($, mobileMode)) return { text: reviewMobileText(st, sid) }
+    const fresh = st
+    await update($, reviewView, v => (v ? { ...v, status: fresh } : { status: fresh, sessions: [], mode: 'main', amount: 1, unit: 'day' }))
+    try {
+      await $.ui.open({ id: REVIEW_PANE, title: '피드백 검토', focus: true, closeOnEscape: true, holdToasts: true, rows: 16 })
+    } catch {
+      await update($, reviewView, () => null)
+      await reviewRun($, ['release', sid])
+
+      return { text: '피드백 검토: 창을 띄우지 못해 맡김을 풀었습니다.' }
+    }
+
+    return { text: `${REVIEW_OPENED}.` }
   })
 
   on('ui.close', async ($, e, next) => {
+    // NEVER: 이 부름을 지우지 않는다. 시험 도구로 닫힘 이벤트를 만들 수 없어 이 한 줄은 시험이 지키지 못한다(처리 함수 releaseReviewOnClose 만 review.test.tsx 가 지킨다, 2026-12-08 실측).
+    await releaseReviewOnClose({
+      isOpen: async () => !!(await read($, reviewView)),
+      clear: () => update($, reviewView, () => null),
+      release: async () => reviewRun($, ['release', String(await $.session.id())]),
+    }, e.id, e.origin.kind)
     if (e.id === PANE && e.origin.kind === 'person') {
       const req = await $.state.get(REQUEST_REF)
       if (req.value) {
         await update($, request, () => null)
+        await update($, cursor, () => '')
+        await update($, cleanup, () => ({}))
         // 제목은 모델 글이라 한 줄로 만든다(가짜 «[결정 팝업 확인]» · «- » 줄 차단, security 2026-10-21).
         void $.prompt.submit({ text: `[결정 팝업 닫힘] ${oneLine(req.value.title)}: 사용자가 확정하지 않고 닫았습니다. 선택은 반영되지 않았습니다.` })
+      }
+    }
+    if (e.id === FORM_PANE && e.origin.kind === 'person') {
+      const form = await $.state.get(FORM_REF)
+      if (form.value) {
+        await update($, formRequest, () => null)
+        void $.prompt.submit({ text: `[양식 팝업 닫힘] ${oneLine(form.value.title)}: 사용자가 버튼을 누르지 않고 닫았습니다. 입력은 반영되지 않았습니다.` })
       }
     }
 
@@ -1122,11 +2168,31 @@ export const register: Register = on => {
       <Box key={key} height={1} overflow="hidden"><Text color={c.border} wrap="truncate">{'─'.repeat(240)}</Text></Box>
     )
     const n = req.items.length
-    const goto = (p: number) => update($, page, () => Math.max(0, Math.min(n, p)))
+    const goto = async (p: number) => {
+      await update($, tab, () => 'pick')
+      await update($, cursor, () => '')
+      await update($, page, () => Math.max(0, Math.min(n, p)))
+    }
 
     const it = at < n ? req.items[at] : undefined
     if (it) {
       const pick = chosen[it.id]
+      const terms = it.terms ?? []
+      const exps = it.experiments ?? []
+      const tabs: Array<[string, string, string]> = [['pick', '선택', 's'], ['ex', '예시', 'e'], ['terms', `용어 ${terms.length}`, 't'],
+        ...(exps.length > 0 ? [['exp', `실험 ${exps.length}`, 'x'] as [string, string, string]] : [])]
+      const savedTab = await read($, tab)
+      const cur = tabs.some(([k]) => k === savedTab) ? savedTab : 'pick'
+      // WHY: 줄 강조는 커서를 댄 선택지 → 없으면 고른 선택지 → 없으면 없음(개정 2 개-7). 처음 고르면 바로 다음 항목으로 넘어가 고른 줄 강조는 볼 틈이 없었다.
+      // 커서 key 는 이 항목의 선택지 버튼 key 와 통째로 같을 때만 친다(앞 항목 · 탭 · 이동 줄 · 직접 입력 칸이면 고른 줄로 돌아간다).
+      const aimed = await read($, cursor)
+      const aim = it.options.findIndex((_, k) => aimed === `pick-${it.id}-${k}`)
+      const lit = aim >= 0 ? aim : pick
+      const hitText = (k: number, fg: string) => (lit === k ? { color: c.hitFg, backgroundColor: c.hitBg } : { color: fg })
+      // WHY: 포인터는 엔진의 올려놓기 묶음으로 선택지와 그 줄을 함께 밝힌다(훅이 돌지 않음). 묶음 이름은 1 ~ 64자 · 제어 문자 없음이라
+      // 모델이 정한 항목 id 대신 페이지 번호와 선택지 번호로 만든다.
+      const scope = (k: number) => `dp-${at}-${k}`
+      const hotText = (k: number) => ({ scope: scope(k), color: c.hitFg, backgroundColor: c.hitBg })
 
       return (
         <Box flexDirection="column">
@@ -1134,6 +2200,15 @@ export const register: Register = on => {
             <Text color={c.id} bold>{`${at + 1}/${n}  ${it.id}  `}</Text>
             <Text color={c.title} bold>{it.title}</Text>
           </Box>
+          <Box key={`tabs-${it.id}`} flexDirection="row" columnGap={2}>
+            {tabs.map(([k, label, hotkey]) => (
+              <Button key={`tab-${k}`} plain hotkey={hotkey} onPress={() => update($, tab, () => k)}>
+                <Text color={cur === k ? c.picked : c.unpicked} bold={cur === k}>{cur === k ? `[${label}]` : ` ${label} `}</Text>
+              </Button>
+            ))}
+          </Box>
+          <Text> </Text>
+          {cur === 'pick' ? (<Box key={`body-pick-${it.id}`} flexDirection="column">
           {paragraphs(it.problem).map((para, k) => (
             <Box key={`pa-${it.id}-${k}`} flexDirection="column">
               {k > 0 ? <Text> </Text> : null}
@@ -1142,11 +2217,12 @@ export const register: Register = on => {
           ))}
           <Text> </Text>
           {it.options.map((o, k) => (
-            <Box key={`o-${it.id}-${k}`} flexDirection="column">
+            <Box key={`o-${it.id}-${k}`} flexDirection="column" hover={{ scope: scope(k) }}>
               <Button
                 key={`pick-${it.id}-${k}`}
                 plain
                 hotkey={String(k + 1)}
+                hover={hotText(k)}
                 variant={pick === k ? 'primary' : undefined}
                 onPress={async () => {
                   await update($, answers, a => ({ ...a, [it.id]: k }))
@@ -1155,7 +2231,10 @@ export const register: Register = on => {
 
                     return rest
                   })
-                  await goto(at + 1)
+                  // WHY: 처음 고를 때만 다음 항목으로 넘어가고, 답을 바꿀 때는 이 페이지에 남아 장단점 표 강조가 따라 바뀌는 것을 보인다(머리 주석, 2026-12-08)
+                  // WHY: 남을 때는 강조를 누른 선택지로 옮긴다. 커서가 다른 선택지에 있는 채 단축키로 고르면 강조와 ● 가 갈라졌다(개정 2 개-7 검수 비차단 지적 N1)
+                  if (pick === undefined) await goto(at + 1)
+                  else await update($, cursor, () => `pick-${it.id}-${k}`)
                 }}
               >
                 <Text color={pick === k ? c.picked : c.unpicked} bold>{pick === k ? '● ' : '○ '}</Text>
@@ -1188,34 +2267,16 @@ export const register: Register = on => {
               }}
             /> : <Text color={c.detail}>{`${it.options.length + 1}) 직접 입력은 터미널·데스크톱 화면에서 쓸 수 있습니다`}</Text>}
           </Box>
-          {it.options.some(o => o.pros || o.cons) ? (
-            <Box key={`t-${it.id}`} flexDirection="column" borderStyle="single" borderColor={c.border}>
-              <Box flexDirection="row">
-                <Box width="30%" paddingX={1}><Text color={c.id} bold>선택지</Text></Box>
-                <Box width="35%" paddingX={1}><Text color={c.pros} bold>장점</Text></Box>
-                <Box width="35%" paddingX={1}><Text color={c.cons} bold>단점</Text></Box>
-              </Box>
-              {it.options.flatMap((o, k) => [
-                rule(`tr-rule-${it.id}-${k}`),
-                <Box key={`tr-${it.id}-${k}`} flexDirection="row">
-                  <Box width="30%" paddingX={1}>
-                    <Text color={pick === k ? c.picked : c.label} bold={pick === k}>{`${k + 1}) ${o.label}`}</Text>
-                  </Box>
-                  <Box width="35%" paddingX={1}><Text color={c.label}>{o.pros ?? '-'}</Text></Box>
-                  <Box width="35%" paddingX={1}><Text color={c.label}>{o.cons ?? '-'}</Text></Box>
-                </Box>,
-              ])}
-            </Box>
-          ) : null}
-          {it.terms && it.terms.length > 0 ? (
+          </Box>) : null}
+          {cur === 'terms' && terms.length === 0 ? <Text key={`tm-none-${it.id}`} color={c.detail}>용어 없음</Text> : null}
+          {cur === 'terms' && terms.length > 0 ? (
             <Box key={`tm-${it.id}`} flexDirection="column">
-              <Text color={c.title} bold>용어</Text>
               <Box flexDirection="column" borderStyle="single" borderColor={c.border}>
                 <Box flexDirection="row">
                   <Box width="30%" paddingX={1}><Text color={c.id} bold>용어</Text></Box>
                   <Box width="70%" paddingX={1}><Text color={c.id} bold>설명</Text></Box>
                 </Box>
-                {it.terms.flatMap((t, k) => [
+                {terms.flatMap((t, k) => [
                   rule(`tm-rule-${it.id}-${k}`),
                   <Box key={`tm-${it.id}-${k}`} flexDirection="row">
                     <Box width="30%" paddingX={1}><Text color={c.picked} bold>{t.term}</Text></Box>
@@ -1225,7 +2286,7 @@ export const register: Register = on => {
               </Box>
             </Box>
           ) : null}
-          {it.experiments && it.experiments.length > 0 ? (
+          {cur === 'exp' ? (
             <Box key={`xp-${it.id}`} flexDirection="column">
               <Text color={c.title} bold>실험 정리</Text>
               <Box flexDirection="column" borderStyle="single" borderColor={c.border}>
@@ -1235,7 +2296,7 @@ export const register: Register = on => {
                   <Box width="28%" paddingX={1}><Text color={c.id} bold>어떻게</Text></Box>
                   <Box width="28%" paddingX={1}><Text color={c.id} bold>왜</Text></Box>
                 </Box>
-                {it.experiments.flatMap((x, k) => [
+                {exps.flatMap((x, k) => [
                   rule(`xr-rule-${it.id}-${k}`),
                   <Box key={`xr-${it.id}-${k}`} flexDirection="row">
                     <Box width="16%" paddingX={1}><Text color={c.picked} bold>{x.name}</Text></Box>
@@ -1247,6 +2308,7 @@ export const register: Register = on => {
               </Box>
             </Box>
           ) : null}
+          {cur === 'ex' ? (<Box key={`body-ex-${it.id}`} flexDirection="column">
           <Box key={`sc-${it.id}`} flexDirection="column">
             <Text color={c.title} bold>예시(문제)</Text>
             {it.scenario ? <Text color={c.problem}>{it.scenario}</Text> : null}
@@ -1262,14 +2324,35 @@ export const register: Register = on => {
               const ex = typeof o.example === 'string' ? o.example.trim() : ''
 
               return (
-                <Box key={`ex-${it.id}-${k}`} flexDirection="row">
+                <Box key={`ex-${it.id}-${k}`} flexDirection="row" backgroundColor={lit === k ? c.hitBg : undefined} hover={{ scope: scope(k), backgroundColor: c.hitBg }}>
                   <Text>{'      '}</Text>
-                  <Text color={pick === k ? c.picked : c.id} bold>{`${k + 1}) `}</Text>
-                  <Text color={ex ? c.problem : c.missing}>{ex || '(예시 없음: 이 요청은 예시 없이 만들어졌습니다)'}</Text>
+                  <Text {...hitText(k, c.id)} bold hover={hotText(k)}>{`${k + 1}) `}</Text>
+                  <Text {...hitText(k, ex ? c.problem : c.missing)} hover={hotText(k)}>{ex || '(예시 없음: 이 요청은 예시 없이 만들어졌습니다)'}</Text>
                 </Box>
               )
             })}
           </Box>
+          </Box>) : null}
+          <Text> </Text>
+          {it.options.some(o => o.pros || o.cons) ? (
+            <Box key={`t-${it.id}`} flexDirection="column" borderStyle="single" borderColor={c.border}>
+              <Box flexDirection="row">
+                <Box width="30%" paddingX={1}><Text color={c.id} bold>선택지</Text></Box>
+                <Box width="35%" paddingX={1}><Text color={c.pros} bold>장점</Text></Box>
+                <Box width="35%" paddingX={1}><Text color={c.cons} bold>단점</Text></Box>
+              </Box>
+              {it.options.flatMap((o, k) => [
+                rule(`tr-rule-${it.id}-${k}`),
+                <Box key={`tr-${it.id}-${k}`} flexDirection="row" backgroundColor={lit === k ? c.hitBg : undefined} hover={{ scope: scope(k), backgroundColor: c.hitBg }}>
+                  <Box width="30%" paddingX={1}>
+                    <Text {...hitText(k, c.label)} bold={lit === k} hover={hotText(k)}>{`${k + 1}) ${o.label}`}</Text>
+                  </Box>
+                  <Box width="35%" paddingX={1}><Text {...hitText(k, c.label)} hover={hotText(k)}>{o.pros ?? '-'}</Text></Box>
+                  <Box width="35%" paddingX={1}><Text {...hitText(k, c.label)} hover={hotText(k)}>{o.cons ?? '-'}</Text></Box>
+                </Box>,
+              ])}
+            </Box>
+          ) : null}
           <Text> </Text>
           <Box flexDirection="row">
             <Button key="prev" plain hotkey="p" onPress={() => goto(at - 1)}>
@@ -1316,12 +2399,21 @@ export const register: Register = on => {
             variant="primary"
             onPress={async () => {
               const text = answerText(req, chosen, free)
+              const cleaned = await read($, cleanup)
+              const others = req.items.filter(it => own(cleaned, it.id) === undefined)
+              const doneLines = req.items.map(it => own(cleaned, it.id)).filter((l): l is string => typeof l === 'string')
               await update($, request, () => null)
+              await update($, cleanup, m => Object.fromEntries(Object.entries(m).filter(([k]) => !req.items.some(it => it.id === k))))
               // «잘못된 막힘» 표시는 답 메시지보다 먼저 쓴다: 메시지를 받은 모델이 곧바로 훅 수정을 시도할 때 표시가 이미 있어야 한다.
               // 요청을 비운 뒤라 이 사이에 들어온 새 팝업 호출은 새 요청으로 열리고 아래 «다시 읽기» 가 그 창을 지킨다. 실패해도 확정은 그대로 진행한다.
               if (req.items.some(it => pickedWrongBlock(it, chosen[it.id]))) await writeWrongBlockMarker($)
               await $.prompt.submit({ text })
-              await update($, answeredSinceHuman, () => true)
+              // WHY: 정리 항목의 기록 줄은 답이 세션에 들어간 뒤에만 지운다(2026-12-08 1차 검수 반송 결정 A-3)
+              await dropMobileArtifactLines($, doneLines)
+              // 언어 상태를 먼저 참으로 한다: 사이 틈에 온 호출이 «그릴 주체는 답했는데 언어는 아직» 으로 LANG_DENY 를 받지 않게(2026-12-02 보안 검수).
+              if (popupLangAnswered(others.map(it => ({ title: it.title, answer: pickedAnswer(it, chosen[it.id], free[it.id]) })))) await update($, langAnsweredSinceHuman, () => true)
+              // WHY: mod 가 띄운 정리 항목만의 답은 그릴 주체 사전 차단의 «팝업 답» 이 아니다(2026-12-08 1차 검수 반송 결정 A-4)
+              if (others.length > 0) await update($, answeredSinceHuman, () => true)
               // 2026-11-11 실사고: 위 prompt.submit 을 기다리는 사이 모델이 팝업 도구를 다시 불러 새 요청이 떴다(열린 요청이 비어 있어 새 팝업으로 뜸).
               // 그 뒤에 실행된 이 ui.close 가 새 팝업의 창을 닫아 요청은 남았는데 창만 사라졌다(사용자가 /decision 을 쳐야 보임).
               // 그래서 닫기 직전에 요청을 다시 읽어 비어 있을 때만 닫고, 새 요청이 있으면 닫지 않고 그 제목 · 줄 수로 창을 다시 맞춘다.
@@ -1346,6 +2438,358 @@ export const register: Register = on => {
             <Text color={c.nav}>처음부터 다시 보기</Text>
           </Button>
         </Box>
+      </Box>
+    )
+  })
+
+  // WHY: 결정 화면 줄 강조는 키보드 커서를 따라간다(개정 2 개-7). 이동은 next(e) 로 그대로 넘기고, 실제로 옮겨 갔을 때(deny 없음)만
+  // 그 요소 key 를 적는다. 엔진 자체 자리(닫기 표시 등)는 element 가 없어 빈 값으로 적는다(고른 줄 강조로 돌아간다).
+  on('ui.focus', { requestId: PANE }, async ($, e, next) => {
+    const res = await next(e)
+    try {
+      if (!res.deny) await update($, cursor, () => e.element ?? '')
+    } catch {
+      // WHY: 강조 갱신 실패는 커서 이동 결과를 바꾸지 않는다(답과 화면 이동에는 영향이 없다)
+    }
+
+    return res
+  })
+
+  // WHY: 계획 설명은 커서를 따라간다. 엔진 타입 선언(.claude-plugin/types/claude-code/index.d.ts 의 'ui.focus')이 «Fires before a site's focus ring
+  // moves: the person's Tab, arrows or click» 로 커서 이동을 알려 준다(의뢰서 열린 질문, 2026-12-08 확인). 체크 버튼(c) · 이름 버튼(n) 어느 쪽에 와도 바뀐다.
+  on('ui.focus', { requestId: FORM_PANE }, async ($, e, next) => {
+    try {
+      const m = /^f-([A-Za-z][A-Za-z0-9_]{0,31})-[cn](\d+)$/.exec(e.element ?? '')
+      const id = m?.[1] ?? ''
+      const at = Number(m?.[2])
+      const f = id ? (await read($, formRequest))?.fields.find(x => x.id === id) : undefined
+      if (f?.type === 'multi' && f.details && at < f.options.length) await update($, formFocus, x => ({ ...x, [id]: at }))
+    } catch {
+      // WHY: 설명 갱신 실패는 커서 이동을 막지 않는다(양식 값과 답에는 영향이 없다)
+    }
+
+    return next(e)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: FORM_PANE }, async ($, e) => {
+    const el = $.ui.resolve(e)
+    const { Box, Text, Button } = el
+    const Input = 'Input' in el ? el.Input : undefined
+    const req = await read($, formRequest)
+    if (!req) return <Text dimColor>열려 있는 양식이 없습니다.</Text>
+    const vals = await read($, formValues)
+    const focus = await read($, formFocus)
+    let c = PALETTES.dark
+    try {
+      const row = (await $.config.list()).find(r => r.key === 'theme')
+      if (row && typeof row.value === 'string' && row.value.startsWith('light')) c = PALETTES.light
+    } catch {
+      c = PALETTES.dark
+    }
+    const set = (id: string, put: (old: FormValue | undefined) => FormValue) => update($, formValues, x => ({ ...x, [id]: put(own(x, id)) }))
+    const setCell = (fid: string, rid: string, cid: string, v: FormCell) => set(fid, old => {
+      const cells = formCells(old)
+
+      return { ...cells, [rid]: { ...own(cells, rid), [cid]: v } }
+    })
+    const cellOf = (cells: Record<string, Record<string, FormCell>>, rid: string, cid: string) => own(own(cells, rid) ?? {}, cid)
+    const choiceRow = (key: string, options: string[], cur: FormCell | undefined, pick: (o: string) => Promise<unknown>) => (
+      <Box key={`b-${key}`} flexDirection="row" flexWrap="wrap" columnGap={2}>
+        {options.map((o, i) => (
+          <Button key={`${key}-${i}`} plain onPress={() => pick(o)}>
+            <Text color={cur === o ? c.picked : c.unpicked} bold>{cur === o ? '● ' : '○ '}</Text>
+            <Text color={cur === o ? c.picked : c.label} bold={cur === o}>{o}</Text>
+          </Button>
+        ))}
+      </Box>
+    )
+    // WHY: 숫자는 직접 입력과 − + 둘 다 받고, 한도는 입력에 min · max 가 있을 때만 건다(2026-12-08 사용자 결정, 의뢰서 성공 기준 5).
+    // 글자를 치는 동안(onInput)은 한도 안의 값만 담고, Enter · − + 는 한도로 잘라 담는다(치는 도중 «5» 가 하한 8 로 바뀌어 «50» 을 못 치는 일을 막는다).
+    const numberCtl = (key: string, lim: NumberLimits, cur: number, put: (n: number) => Promise<unknown>) => {
+      const clamp = (x: number) => Math.min(lim.max ?? Infinity, Math.max(lim.min ?? -Infinity, x))
+      const parse = (v: string) => (v.trim() === '' ? undefined : finite(Number(v.trim())))
+
+      return (
+        <Box key={`b-${key}`} flexDirection="row" columnGap={1}>
+          <Button key={`${key}-m`} plain onPress={() => put(clamp(cur - lim.step))}><Text color={c.nav} bold>−</Text></Button>
+          {Input ? (
+            <Input
+              key={`${key}-in`}
+              value={String(cur)}
+              submitLabel="적용"
+              onInput={async (v: string) => {
+                const x = parse(v)
+                if (x !== undefined && inRange(x, lim)) await put(x)
+              }}
+              onSubmit={async (v: string) => {
+                const x = parse(v)
+                if (x !== undefined) await put(clamp(x))
+              }}
+            />
+          ) : <Text color={c.label}>{String(cur)}</Text>}
+          <Button key={`${key}-p`} plain onPress={() => put(clamp(cur + lim.step))}><Text color={c.nav} bold>+</Text></Button>
+          <Text color={c.detail}>{lim.min === undefined && lim.max === undefined ? '(직접 입력)' : `(${lim.min ?? ''} ~ ${lim.max ?? ''})`}</Text>
+        </Box>
+      )
+    }
+    const body = (f: FormField) => {
+      const v = own(vals, f.id)
+      if (f.type === 'choice') return choiceRow(`f-${f.id}`, f.options, typeof v === 'string' ? v : null, o => set(f.id, () => o))
+      if (f.type === 'number') return numberCtl(`f-${f.id}`, f, typeof v === 'number' ? v : f.value, n => set(f.id, () => n))
+      if (f.type === 'text') {
+        // WHY: 받는 순간 clean 해 담는다. 제어 문자가 남으면 엔진이 그리기를 거부한다(«a text child holds a control character», 2026-12-08 1차 검수 반송 결정 H)
+        // WHY: 사용자 글도 FORM_LEN.text 까지만 담고 넘는 글은 자른다(2026-12-08 둘째 판 검수 비차단 P8). 앞쪽 공백을 먼저 떼야 공백 500자 뒤의 글이
+        // 버려져 «적은 글: 없음» 이 되지 않는다(셋째 판 검수 R2). 뒤쪽 공백은 치는 도중이라 둔다.
+        const put = (t: string) => set(f.id, () => [...clean(t).replace(/^\s+/, '')].slice(0, FORM_LEN.text).join(''))
+        const full = typeof v === 'string' && [...v].length >= FORM_LEN.text
+
+        return Input ? (
+          <Box key={`b-f-${f.id}-text`} flexDirection="column">
+            <Input key={`f-${f.id}`} value={typeof v === 'string' ? v : ''} placeholder={f.placeholder ?? ''} submitLabel="적용" onInput={put} onSubmit={put} />
+            {full ? <Text key={`f-${f.id}-cut`} color={c.missing}>{`글은 ${FORM_LEN.text}자까지 담습니다. ${FORM_LEN.text}자를 넘는 부분은 담기지 않습니다`}</Text> : null}
+          </Box>
+        ) : <Text color={c.detail}>글 입력은 터미널·데스크톱 화면에서 쓸 수 있습니다</Text>
+      }
+      if (f.type === 'preview') {
+        return (
+          <Box key={`b-f-${f.id}-pv`} flexDirection="column" borderStyle="single" borderColor={c.border} paddingX={1}>
+            {f.value.split('\n').map((ln, k) => <Text key={`pv-${f.id}-${k}`} color={c.label}>{ln || ' '}</Text>)}
+          </Box>
+        )
+      }
+      if (f.type === 'rows') {
+        const cells = formCells(v)
+
+        return (
+          <Box key={`b-f-${f.id}-rows`} flexDirection="column">
+            {f.rows.map(r => (
+              <Box key={`b-f-${f.id}-${r.id}`} flexDirection="column">
+                <Text color={c.label} bold>{r.label}</Text>
+                {f.columns.map(col => (
+                  <Box key={`b-f-${f.id}-${r.id}-${col.id}-cell`} flexDirection="row">
+                    <Text color={c.detail}>{`  ${col.label}: `}</Text>
+                    {col.type === 'choice'
+                      ? choiceRow(`f-${f.id}-${r.id}-${col.id}`, col.options, cellOf(cells, r.id, col.id), o => setCell(f.id, r.id, col.id, o))
+                      : numberCtl(`f-${f.id}-${r.id}-${col.id}`, col, Number(cellOf(cells, r.id, col.id) ?? numberDefault(col)), n => setCell(f.id, r.id, col.id, n))}
+                  </Box>
+                ))}
+              </Box>
+            ))}
+          </Box>
+        )
+      }
+      const sel = Array.isArray(v) ? v : []
+      const details = f.details
+      const hi = details ? Math.min(own(focus, f.id) ?? 0, f.options.length - 1) : -1
+      const hiLabel = hi >= 0 ? f.options[hi] : undefined
+      const d = details && hiLabel !== undefined ? own(details, hiLabel) : undefined
+      const toggle = (o: string) => set(f.id, old => {
+        const was = Array.isArray(old) ? old : []
+
+        return was.includes(o) ? was.filter(x => x !== o) : f.options.filter(x => x === o || was.includes(x))
+      })
+      const check = (o: string) => <Text color={sel.includes(o) ? c.picked : c.unpicked} bold>{sel.includes(o) ? '[x]' : '[ ]'}</Text>
+
+      // WHY: 설명이 있는 목록은 견본(판 5 계획 확인)처럼 체크 버튼과 이름 버튼을 가른다. 이름을 눌러도 체크는 바뀌지 않는다(2026-12-08 1차 검수 반송 결정 G).
+      return (
+        <Box key={`b-f-${f.id}-multi`} flexDirection="column">
+          {f.options.map((o, i) => (details ? (
+            <Box key={`b-f-${f.id}-o${i}`} flexDirection="row" columnGap={1}>
+              <Text color={hi === i ? c.title : c.detail} bold>{hi === i ? '▸' : ' '}</Text>
+              <Button key={`f-${f.id}-c${i}`} plain onPress={() => toggle(o)}>{check(o)}</Button>
+              <Button key={`f-${f.id}-n${i}`} plain onPress={() => update($, formFocus, x => ({ ...x, [f.id]: i }))}>
+                <Text color={sel.includes(o) ? c.picked : c.label} bold={hi === i}>{o}</Text>
+              </Button>
+            </Box>
+          ) : (
+            <Button key={`f-${f.id}-c${i}`} plain onPress={() => toggle(o)}>
+              {check(o)}
+              <Text color={sel.includes(o) ? c.picked : c.label}>{` ${o}`}</Text>
+            </Button>
+          )))}
+          {d ? (
+            <Box key={`b-f-${f.id}-detail`} flexDirection="column" borderStyle="single" borderColor={c.border} paddingX={1}>
+              <Text color={c.title} bold>{hiLabel}</Text>
+              {W6.map(([k, name]) => (
+                <Box key={`b-f-${f.id}-d-${k}`} flexDirection="row">
+                  <Box width={8}><Text color={c.id} bold>{name}</Text></Box>
+                  <Text color={c.label}>{d[k]}</Text>
+                </Box>
+              ))}
+              <Text color={c.problem}>{`예시: ${d.example}`}</Text>
+            </Box>
+          ) : null}
+        </Box>
+      )
+    }
+
+    return (
+      <Box flexDirection="column">
+        <Box flexDirection="row">
+          <Text color={c.id} bold>{req.plan ? '계획 확인  ' : '양식  '}</Text>
+          <Text color={c.title} bold>{req.title}</Text>
+        </Box>
+        {paragraphs(req.note).map((p, k) => <Text key={`note-${k}`} color={c.problem}>{p}</Text>)}
+        <Text> </Text>
+        {req.fields.filter(f => formVisible(req, vals, f)).map(f => (
+          <Box key={`b-field-${f.id}`} flexDirection="column">
+            <Text color={c.title} bold>{f.type === 'multi' ? `${f.label} (여러 개 선택)` : f.label}</Text>
+            {body(f)}
+            <Text> </Text>
+          </Box>
+        ))}
+        <Box key="b-actions" flexDirection="row" columnGap={3}>
+          {req.buttons.map((b, i) => (req.plan && i === 0 && !planPicked(req, vals) ? (
+            <Text key={`act-${i}`} color={c.missing}>계획을 하나 이상 고르면 확정할 수 있습니다</Text>
+          ) : (
+            <Button key={`act-${i}`} plain onPress={async () => {
+              const now = await read($, formRequest)
+              if (!now) return
+              const nowVals = await read($, formValues)
+              if (now.plan && i === 0 && !planPicked(now, nowVals)) return
+              const text = formAnswerText(now, nowVals, now.buttons[i] ?? b)
+              await update($, formRequest, () => null)
+              await $.prompt.submit({ text })
+              // WHY: 결정 팝업 확정과 같은 2026-11-11 실사고 대비: 전송을 기다리는 사이 새 양식이 열렸으면 창을 닫지 않고 새 양식으로 다시 맞춘다
+              const after = await read($, formRequest)
+              if (!after) await $.ui.close({ id: FORM_PANE })
+              else await $.ui.open({ id: FORM_PANE, title: `양식: ${after.title}`, focus: true, closeOnEscape: true, holdToasts: true, rows: wantedFormRows(after) })
+            }}>
+              <Text color={c.nav} bold>{b}</Text>
+            </Button>
+          )))}
+        </Box>
+        <Text color={c.detail}>버튼을 누르면 한 번에 보냅니다 · Esc 닫기</Text>
+      </Box>
+    )
+  })
+
+  // REF: 월간 피드백 검토 물음 창의 차례와 스크립트 명령은 위 «월간 피드백 검토 물음 창» 머리 주석.
+  on('ui.render', { component: 'Pane', requestId: REVIEW_PANE }, async ($, e) => {
+    const el = $.ui.resolve(e)
+    const { Box, Text, Button } = el
+    const Input = 'Input' in el ? el.Input : undefined
+    const v = await read($, reviewView)
+    if (!v) return <Text dimColor>열려 있는 피드백 검토 물음이 없습니다.</Text>
+    let c = PALETTES.dark
+    try {
+      const row = (await $.config.list()).find(r => r.key === 'theme')
+      if (row && typeof row.value === 'string' && row.value.startsWith('light')) c = PALETTES.light
+    } catch {
+      c = PALETTES.dark
+    }
+    const sid = String(await $.session.id())
+    const toast = (t: string) => {
+      try {
+        $.ui.toast(t)
+      } catch {
+        // WHY: 알림을 못 띄워도 고른 결과(상태 파일)는 이미 바뀌었다. 창 닫기를 막지 않는다
+      }
+    }
+    const finish = async (msg: string) => {
+      await update($, reviewView, () => null)
+      await $.ui.close({ id: REVIEW_PANE })
+      toast(msg)
+    }
+    const set = (put: (x: ReviewView) => ReviewView) => update($, reviewView, x => (x ? put(x) : x))
+    const btn = (key: string, label: string, onPress: () => Promise<unknown>) => (
+      <Button key={key} plain onPress={onPress}><Text color={c.nav} bold>{label}</Text></Button>
+    )
+    const unit = REVIEW_UNITS.find(u => u[0] === v.unit) ?? REVIEW_UNITS[2]
+    const clampAmount = (n: number) => Math.min(unit[2], Math.max(1, Math.round(n)))
+    let body
+    if (v.mode === 'other') {
+      const others = v.sessions.filter(s => s.sid !== sid).slice(0, REVIEW_LIST_MAX)
+      body = (
+        <Box key="rv-other-box" flexDirection="column">
+          <Text color={c.title} bold>넘길 세션</Text>
+          {others.length ? others.map((s, i) => btn(`rv-to-${i}`, `${s.name || '(이름 없음)'} · ${s.sid.slice(0, 8)} · ${s.status || '?'}`, async () => {
+            const r = await reviewRun($, ['assign', sid, s.sid])
+            if (r.code === 0) await finish(`«${s.name || s.sid.slice(0, 8)}» 세션에 넘겼습니다. 그 세션이 쉴 때 창이 뜹니다.`)
+            else if (r.code === 3) await finish(REVIEW_LOST)
+            else toast('넘기지 못했습니다(이 세션이 물음을 맡고 있지 않습니다).')
+          })) : <Text color={c.detail}>넘길 수 있는 다른 세션이 없습니다(세션 목록을 읽지 못했거나 이 세션뿐입니다).</Text>}
+          {btn('rv-back', '뒤로', () => set(x => ({ ...x, mode: 'main' })))}
+        </Box>
+      )
+    } else if (v.mode === 'defer') {
+      body = (
+        <Box key="rv-defer-box" flexDirection="column">
+          <Text color={c.title} bold>얼마나 미룰까요</Text>
+          <Box key="rv-amount" flexDirection="row" columnGap={1}>
+            {btn('rv-minus', '−', () => set(x => ({ ...x, amount: clampAmount(x.amount - 1) })))}
+            {Input ? (
+              <Input key="rv-amount-in" value={String(v.amount)} submitLabel="적용"
+                onInput={async (t: string) => {
+                  const n = Number(t.trim())
+                  if (Number.isInteger(n) && n >= 1 && n <= unit[2]) await set(x => ({ ...x, amount: n }))
+                }}
+                onSubmit={async (t: string) => {
+                  const n = Number(t.trim())
+                  if (Number.isFinite(n)) await set(x => ({ ...x, amount: clampAmount(n) }))
+                }} />
+            ) : <Text color={c.label}>{String(v.amount)}</Text>}
+            {btn('rv-plus', '+', () => set(x => ({ ...x, amount: clampAmount(x.amount + 1) })))}
+            <Text color={c.detail}>{`(1 ~ ${unit[2]})`}</Text>
+          </Box>
+          <Box key="rv-units" flexDirection="row" columnGap={2}>
+            {REVIEW_UNITS.map(([u, label, max]) => (
+              <Button key={`rv-unit-${u}`} plain onPress={() => set(x => ({ ...x, unit: u, amount: Math.min(max, x.amount) }))}>
+                <Text color={v.unit === u ? c.picked : c.unpicked} bold>{v.unit === u ? '● ' : '○ '}</Text>
+                <Text color={v.unit === u ? c.picked : c.label} bold={v.unit === u}>{label}</Text>
+              </Button>
+            ))}
+          </Box>
+          <Box key="rv-defer-acts" flexDirection="row" columnGap={3}>
+            {btn('rv-defer-ok', `${v.amount}${unit[1]} 미루기`, async () => {
+              const now = await read($, reviewView)
+              if (!now) return
+              const r = await reviewRun($, ['defer', String(now.amount), now.unit, '--sid', sid])
+              const label = REVIEW_UNITS.find(u => u[0] === now.unit)?.[1] ?? ''
+              if (r.code === 0) await finish(`피드백 검토를 ${now.amount}${label} 미뤘습니다${r.status ? `(다음 물음 ${r.status.dueLocal})` : ''}.`)
+              else if (r.code === 3) await finish(REVIEW_LOST)
+              else toast('미루지 못했습니다(수량을 확인하십시오).')
+            })}
+            {btn('rv-back', '뒤로', () => set(x => ({ ...x, mode: 'main' })))}
+          </Box>
+        </Box>
+      )
+    } else {
+      body = (
+        <Box key="rv-acts" flexDirection="row" flexWrap="wrap" columnGap={3}>
+          {btn('rv-now', '지금 이 세션에서 진행', async () => {
+            const r = await reviewRun($, ['start', sid])
+            if (r.code !== 0) {
+              await finish(r.code === 3 ? REVIEW_LOST : '이 세션이 물음을 맡고 있지 않아 시작하지 않았습니다.')
+
+              return
+            }
+            await update($, reviewView, () => null)
+            await $.ui.close({ id: REVIEW_PANE })
+            await $.prompt.submit({ text: REVIEW_NOW_TEXT })
+          })}
+          {btn('rv-other', '다른 세션에서 진행', async () => {
+            const sessions = (await reviewSessions($)) ?? []
+            await set(x => ({ ...x, mode: 'other', sessions }))
+          })}
+          {btn('rv-defer', '미룸', () => set(x => ({ ...x, mode: 'defer' })))}
+        </Box>
+      )
+    }
+
+    return (
+      <Box flexDirection="column">
+        <Box flexDirection="row">
+          <Text color={c.id} bold>피드백 검토  </Text>
+          <Text color={c.title} bold>월간 피드백 검토 시점입니다</Text>
+        </Box>
+        <Text color={c.problem}>{`예정 시각 ${v.status.dueLocal}${v.status.timezone ? ` (${v.status.timezone})` : ''} · 마지막 검토 ${v.status.lastLocal}`}</Text>
+        <Text> </Text>
+        <Text color={c.title} bold>쌓인 대기 후보</Text>
+        {reviewCountLines(v.status.pending, v.status.families).map((l, k) => <Text key={`rv-count-${k}`} color={c.label}>{`  ${l}`}</Text>)}
+        <Text> </Text>
+        {body}
+        <Text color={c.detail}>{`Esc 로 닫으면 맡김을 풀고 ${reviewWait(v.status.retrySeconds)} 뒤에 다시 묻습니다`}</Text>
       </Box>
     )
   })

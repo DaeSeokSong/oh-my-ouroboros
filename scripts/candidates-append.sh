@@ -47,11 +47,16 @@
 #       (누군가 검토 중이라는 뜻). 보호 대상은 사람 판정·`commit=` 등 그 밖의 비고뿐이고, 기계가 쓴 비고
 #       (`kw=` 로 시작하는 T12 교정 키워드, `effect:` 로 시작하는 T41 효과 기록)는 보호하지 않는다 — 기계 비고가
 #       붙었다고 영원히 안 닫히면 안 되기 때문이다(2026-10-17). 단 `effect:recurred` 로 시작하는 행(재발 신호)은 판정 전에
-#       사라지지 않게 만료하지 않는다(quiet 은 만료). 자동 만료는 «분석» 이 아니므로 reviewed-last 를 touch 하지 않는다(touch 하면 30일 미판정 경보가
-#       영원히 안 울린다). 잠금은 `flock -w 1`, 못 잡으면 대장을 건드리지 않고 exit 3 «잠금 실패»(SessionStart 가 대기로 죽지 않게).
-#       `expired` 는 미결 3종(pending·pending-bench·pending-approval)에 들지 않아 CANDIDATES_PENDING 집계에서 빠진다.
-#       중복 차단은 expired 행을 **생성일 37일(만료 7일 + 30일) 이내일 때만** 중복으로 본다 — 그보다 오래된 expired 후보가 재발하면 새 행(새 id)으로 다시 들어온다.
-#       37일 이내 expired 까지 풀면 correction-detect.sh 가 마지막 400줄의 옛 교정을 만료 직후 오늘 날짜 pending 으로 되살린다(2026-10-17 Codex 2차). 미결·accepted·rejected 는 계속 중복.
+#       사라지지 않게 만료하지 않는다(quiet 은 만료). 자동 만료는 «분석» 이 아니므로 reviewed-last 를 touch 하지 않는다(사람 판정 시각 표지라서다.
+#       그 마커를 보던 30일 미판정 경보는 2026-12-08 개정 1 로 없앴다). 잠금은 `flock -w 1`, 못 잡으면 대장을 건드리지 않고 exit 3 «잠금 실패»(SessionStart 가 대기로 죽지 않게).
+#       `expired` 는 미결 3종(pending·pending-bench·pending-approval)에 들지 않아 미결 집계(월간 보고 · scripts/feedback_review.py count_pending)에서 빠진다.
+#       이번 달의 월별 집계 행(요약이 `: 자동 집계 <이번 달> ×N` 으로 끝남)은 N 과 무관하게 만료하지 않는다(그 달 안에 닫히면 같은 달 줄이 둘로 갈린다, 2026-12-08).
+#       중복 차단은 expired 행을 **생성일 60일(만료 30일 + 30일) 이내일 때만** 중복으로 본다 — 그보다 오래된 expired 후보가 재발하면 새 행(새 id)으로 다시 들어온다.
+#       만료 직후의 expired 까지 풀면 correction-detect.sh 가 마지막 400줄의 옛 교정을 오늘 날짜 pending 으로 되살린다(2026-10-17 Codex 2차). 미결·accepted·rejected 는 계속 중복.
+#       WHY: 만료 기한이 7일→30일(2026-12-08 사용자 결정)이라 «만료 + 30일» 창도 37→60일로 옮겼다. 37일로 두면 만료 뒤 6일 만에 되살아난다.
+#   count-monthly <source> "<축>"         (2026-12-08) 훅 자동 기록 전용. 요약 `<축>: 자동 집계 YYYY-MM ×N` 행을 같은 source·축·달에 미결 하나만 두고 부를 때마다 N 을 1 늘린다.
+#       그 달의 미결 행이 없으면(처음이거나 판정으로 닫힘) 새 행을 ×1 로 붙인다. 중복 판정 키는 끝의 ` ×N` 을 뗀 요약이라 N 이 바뀌어도 키는 그대로다(T40 과 같은 규칙).
+#       비고(note)는 건드리지 않는다(사람 비고·commit= 보호 규칙 그대로). 잠금은 append 와 같은 `flock -w 5`. 종료 0=추가·갱신(stdout 에 id) · 1=사용법 · 3=잠금 실패/불가 · 5=저장 실패.
 #   dedupe-legacy [--dry-run]            T40 행 요약 끝의 ` ×N` 을 한 번 떼어 쓴다(1회 정리용. 행 삭제 없음, 중복 키는 이미 append 가 무시).
 #   oldest-pending [--limit N] [--skip N] [--t41-axes "role/dim,role/dim"]
 #       미결 3종 중 digest 용 상위 N건(기본 3)을 `id<TAB>type<TAB>요약(60자)` 로 출력. 정렬(2026-11-12): 급이 1차 키 →
@@ -126,7 +131,7 @@ set_status() {
     local cur
     cur=$(ID="$1" awk -F'\t' '$1!="id" && $1==ENVIRON["ID"] {print $5; exit}' "$CAND")
     # WHY: 예외(2026-10-17 Grok 4차): 훅·자동 경로(--machine)가 반영 커밋의 해시(`commit=<16진 7자 이상>`)와 함께 accepted 로 보내면 expired 에서도 전이한다.
-    # 7일 넘은 pending 을 반영 커밋으로 닫는 순간 다른 세션의 expire 가 먼저 expired 로 바꾸면 연결이 조용히 사라지기 때문이다(반영 커밋이 채택의 증거).
+    # 만료 기한을 넘긴 pending 을 반영 커밋으로 닫는 순간 다른 세션의 expire 가 먼저 expired 로 바꾸면 연결이 조용히 사라지기 때문이다(반영 커밋이 채택의 증거).
     # rejected 와 accepted 는 여전히 거부한다.
     case "$cur" in
         pending|pending-bench|pending-approval) ;;
@@ -236,7 +241,7 @@ expire_rows() {
     local cut ids n t41_pend edir
     cut=$(date -d "-$1 days" +%Y-%m-%d 2>/dev/null) || { echo "candidates-append: 만료 보류(날짜 계산 실패) — 대장은 건드리지 않음" >&2; return 4; }   # WHY: 입력 오류가 아니라 환경 실패라 종료 코드 표의 4=보류
     # WHY: 효과 기록 전 보류(2026-10-17 Codex 4차): 미결 T41 이 있는데 오늘의 효과 기록 완료 표지(`_usage/t41-effect-<날짜>.d/done`)가 없으면 만료하지 않는다 — exit 4.
-    # 8일 된 quiet 행이 재발을 기록받기 전에 expired 가 되는 것을 막는다. --force·--dry-run·선점 디렉터리가 10분 넘게 done 없이 있는 경우(기록 세션 중단)는 이 보류를 건너뛴다.
+    # 만료 기한을 넘긴 quiet 행이 재발을 기록받기 전에 expired 가 되는 것을 막는다. --force·--dry-run·선점 디렉터리가 10분 넘게 done 없이 있는 경우(기록 세션 중단)는 이 보류를 건너뛴다.
     # 미리보기(--dry-run)는 파일을 바꾸지 않으므로 이 미결 T41 집계 전 보류는 적용하지 않는다(만료 대상 집계 실패 보류는 아래에서 --dry-run 도 적용).
     if [ "$2" != 1 ] && [ "${4:-0}" != 1 ]; then
         t41_pend=$(awk -F'\t' '$1!="id" && $2=="T41" && ($5=="pending" || $5=="pending-bench" || $5=="pending-approval") {n++} END {print n+0}' "$CAND" 2>/dev/null) || {
@@ -254,9 +259,12 @@ expire_rows() {
     fi
     # NEVER: 생성일이 YYYY-MM-DD 모양이 아닌 행을 비교하지 않는다. '-' 같은 값은 문자열 비교에서 항상 «오래됨»으로 읽힌다.
     # 보호 note($7)가 있는 행은 검토 중이라 만료하지 않는다. 빈 note 와 기계 비고(kw=·effect: 시작)는 보호하지 않되,
-    # effect:recurred(재발 신호)는 판정 전에 사라지면 안 되므로 만료하지 않는다.
-    ids=$(SKIP_IDS="${3:-}" awk -F'\t' -v c="$cut" 'BEGIN { n = split(ENVIRON["SKIP_IDS"], a, ","); for (i = 1; i <= n; i++) if (a[i] != "") skip[a[i]] = 1 }
-        $1!="id" && !($1 in skip) && $5=="pending" && ($7=="" || $7 ~ /^kw=/ || $7 ~ /^effect:/) && $7 !~ /^effect:recurred/ && length($3)==10 && $3<c {print $1}' "$CAND" 2>/dev/null) || {
+    # effect:recurred(재발 신호)는 판정 전에 사라지면 안 되므로 만료하지 않는다. 이번 달 월별 집계 행도 만료하지 않는다(머리 주석 expire).
+    local mon
+    mon=$(date +%Y-%m)
+    ids=$(SKIP_IDS="${3:-}" awk -F'\t' -v c="$cut" -v m="$mon" 'BEGIN { n = split(ENVIRON["SKIP_IDS"], a, ","); for (i = 1; i <= n; i++) if (a[i] != "") skip[a[i]] = 1 }
+        $1!="id" && !($1 in skip) && $5=="pending" && ($7=="" || $7 ~ /^kw=/ || $7 ~ /^effect:/) && $7 !~ /^effect:recurred/ && length($3)==10 && $3<c \
+        && !(index($6, ": 자동 집계 " m " ×") && $6 ~ / ×[0-9]+$/) {print $1}' "$CAND" 2>/dev/null) || {
         # NEVER: 대상 집계 awk 실패를 «expire: 0건» 으로 끝내지 않는다(--dry-run 포함, 대장 불변): 보류(exit 4)
         echo "candidates-append: 만료 대상 집계 실패 (대장을 읽지 못함: $CAND) — 대장은 건드리지 않음" >&2
         return 4
@@ -269,8 +277,9 @@ expire_rows() {
     fi
     if [ "$n" -gt 0 ]; then
         ensure_header || return 5
-        SKIP_IDS="${3:-}" awk -F'\t' -v OFS='\t' -v c="$cut" 'BEGIN { n = split(ENVIRON["SKIP_IDS"], a, ","); for (i = 1; i <= n; i++) if (a[i] != "") skip[a[i]] = 1 }
-            $1!="id" && !($1 in skip) && $5=="pending" && ($7=="" || $7 ~ /^kw=/ || $7 ~ /^effect:/) && $7 !~ /^effect:recurred/ && length($3)==10 && $3<c {$5="expired"} {print}' "$CAND" > "$CAND.tmp.$$"; swap_cand $? || return 5
+        SKIP_IDS="${3:-}" awk -F'\t' -v OFS='\t' -v c="$cut" -v m="$mon" 'BEGIN { n = split(ENVIRON["SKIP_IDS"], a, ","); for (i = 1; i <= n; i++) if (a[i] != "") skip[a[i]] = 1 }
+            $1!="id" && !($1 in skip) && $5=="pending" && ($7=="" || $7 ~ /^kw=/ || $7 ~ /^effect:/) && $7 !~ /^effect:recurred/ && length($3)==10 && $3<c \
+            && !(index($6, ": 자동 집계 " m " ×") && $6 ~ / ×[0-9]+$/) {$5="expired"} {print}' "$CAND" > "$CAND.tmp.$$"; swap_cand $? || return 5
     fi
     echo "expire: ${n}건을 expired 로 바꿈 (pending·보호 note·effect:recurred 없음·생성일 < ${cut})"
 }
@@ -342,7 +351,40 @@ run_locked() {
         return 3
     fi
 }
+count_monthly() {  # NEVER: 잠금 밖에서 부르지 않는다
+    local base id stamp seq
+    base="$2: 자동 집계 $(date +%Y-%m)"
+    if [ ! -f "$CAND" ]; then printf '%s\n' "$HEADER" > "$CAND" || return 5
+    else ensure_header || return 5
+    fi
+    id=$(SRC="$1" BASE="$base" awk -F'\t' '$1!="id" && $2==ENVIRON["SRC"] && ($5=="pending" || $5=="pending-bench" || $5=="pending-approval") {
+        s = $6; sub(/ ×[0-9]+$/, "", s); if (s == ENVIRON["BASE"]) { print $1; exit } }' "$CAND")
+    if [ -n "$id" ]; then
+        # NEVER: match()/RSTART 로 ` ×` 뒤를 자르지 않는다. mawk 는 바이트, gawk 는 문자 단위라 자리가 갈린다
+        ID="$id" awk -F'\t' -v OFS='\t' '$1!="id" && $1==ENVIRON["ID"] {
+            t = $6; n = (sub(/.* ×/, "", t) && t ~ /^[0-9]+$/) ? t + 0 : 0
+            b = $6; sub(/ ×[0-9]+$/, "", b); $6 = b " ×" (n + 1) } {print}' "$CAND" > "$CAND.tmp.$$"; swap_cand $? || return 5
+        printf '%s\n' "$id"
+        return 0
+    fi
+    stamp=$(date +%Y%m%d)
+    seq=$(awk -F'\t' -v p="$1-$stamp-" 'index($1,p)==1 {v=substr($1,length(p)+1)+0; if (v>m) m=v} END {print m+0}' "$CAND")
+    id=$(printf '%s-%s-%02d' "$1" "$stamp" "$((seq + 1))")
+    printf '%s\t%s\t%s\t-\tpending\t%s\t\n' "$id" "$1" "$(date +%Y-%m-%d)" "$base ×1" >> "$CAND" || return 5
+    printf '%s\n' "$id"
+}
 case "${1:-}" in
+    count-monthly)
+        [ $# -eq 3 ] || { echo "candidates-append: 사용법 count-monthly <source> \"<축>\"" >&2; exit 1; }
+        CM_SRC=$(printf '%s' "$2" | strip_ctrl | sed 's/ *$//')
+        CM_AX=$(printf '%s' "$3" | strip_ctrl | sed 's/^ *//; s/ *$//')
+        CM_AX="${CM_AX//\[note:/}"
+        { [ -n "$CM_SRC" ] && [ -n "$CM_AX" ]; } || { echo "candidates-append: source·축은 빈 값일 수 없습니다" >&2; exit 1; }
+        mkdir -p "$EVOLVE_DIR" 2>/dev/null || { echo "candidates-append: $EVOLVE_DIR 생성 실패" >&2; exit 1; }
+        command -v flock >/dev/null 2>&1 || { echo "candidates-append: 잠금 불가 (flock 없음) — 대장은 건드리지 않음" >&2; exit 3; }
+        exec 9>"$LOCK" || { echo "candidates-append: 잠금 파일 열기 실패 ($LOCK)" >&2; exit 1; }
+        flock -w 5 9 || { echo "candidates-append: 잠금 실패 ($LOCK) — 대장은 건드리지 않음" >&2; exit 3; }
+        count_monthly "$CM_SRC" "$CM_AX"; exit $? ;;
     set)
         shift
         if [ $# -ge 2 ]; then
@@ -476,13 +518,13 @@ append_row() {
     else
         ensure_header || return 5
     fi
-    # WHY: 중복 차단: expired 행은 생성일이 37일(만료 7일 + 30일) 이내면 여전히 중복, 그보다 오래되면 재진입 허용(새 행). 미결·accepted·rejected 행과는 계속 중복.
+    # WHY: 중복 차단: expired 행은 생성일이 60일(만료 30일 + 30일) 이내면 여전히 중복, 그보다 오래되면 재진입 허용(새 행). 미결·accepted·rejected 행과는 계속 중복.
     # T40 요약 끝의 « ×횟수» 는 키에서 뺀다 — 횟수가 바뀔 때마다 같은 패턴이 새 후보가 되던 결함(2026-10-01 감사 P6).
-    local cut37
-    cut37=$(date -d '-37 days' +%Y-%m-%d 2>/dev/null) || cut37=""
-    SUMMARY="$SUMMARY" SRC="$SRC" CUT37="$cut37" awk -F'\t' 'function strip(x) { sub(/ ×[0-9]+$/, "", x); return x }
-        BEGIN { s = ENVIRON["SUMMARY"]; src = ENVIRON["SRC"]; c37 = ENVIRON["CUT37"] }
-        { a=$6; b=s; if ($2=="T40" && src=="T40") { a=strip(a); b=strip(b) } if (a==b && ($5!="expired" || c37=="" || $3>=c37)) f=1 } END {exit f?0:1}' "$CAND" && return 3
+    local cut60
+    cut60=$(date -d '-60 days' +%Y-%m-%d 2>/dev/null) || cut60=""
+    SUMMARY="$SUMMARY" SRC="$SRC" CUT60="$cut60" awk -F'\t' 'function strip(x) { sub(/ ×[0-9]+$/, "", x); return x }
+        BEGIN { s = ENVIRON["SUMMARY"]; src = ENVIRON["SRC"]; c60 = ENVIRON["CUT60"] }
+        { a=$6; b=s; if ($2=="T40" && src=="T40") { a=strip(a); b=strip(b) } if (a==b && ($5!="expired" || c60=="" || $3>=c60)) f=1 } END {exit f?0:1}' "$CAND" && return 3
     local stamp seq id
     stamp=$(date +%Y%m%d)
     # NEVER: id 연번을 행 수로 세지 않는다(같은 날 같은 source 의 **최대 연번 +1**). 행 수를 세면 중간 행을 지운 뒤 id 가 겹친다.

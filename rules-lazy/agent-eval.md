@@ -25,7 +25,7 @@
 
 > 신호 발생 시(**실패 시에만**) main이 mem0 **T41**에 약점 1건 저장. 성공은 기록 안 함. 별도 평가 단계·매번 judge 없음 = 토큰 0 판정.
 
-> **파일 기록은 기계가 한다 (2026-09-14)**: T41 파일 기록은 `scripts/agent-spawn-log.sh` post(**동기 소집 결과**)와 `scripts/t41-subagent-stop.sh`(**비동기 소집 결과** — SubagentStop 훅이 서브에이전트의 마지막 답을 읽는다)가 훅에서 자동으로 남기고, main 은 훅이 못 본 신호(사용자 재작업 지시·T12 교정·과잉 위임)만 보탠다. 두 훅은 행 앞에 고정된 강형 표기(`RESULT: FAIL`·`STATUS: BLOCKED`·행 첫 `NEEDS_CONTEXT` 등)만 신호로 본다. 느슨한 «실패·재작업·반려»는 «실패 스위트: 0» 같은 성공 문장에도 맞아 제외했고, 비동기 소집의 즉시 응답(«Async agent launched …», 보낸 프롬프트 원문 포함)은 결과가 아니므로 판정에서 건너뛴다(같은 날 실사고: 검수용 qa 소집이 자기 프롬프트의 «RESULT: FAIL» 문구로 T41 을 낳았다).
+> **파일 기록은 기계가 한다 (2026-09-14)**: T41 파일 기록은 `scripts/agent-spawn-log.sh` post(**동기 소집 결과**)와 `scripts/t41-subagent-stop.sh`(**비동기 소집 결과** — SubagentStop 훅이 서브에이전트의 마지막 답을 읽는다)가 훅에서 자동으로 남기고, main 은 훅이 못 본 신호(사용자 재작업 지시·T12 교정·과잉 위임)만 보탠다. 두 훅은 행 앞에 고정된 강형 표기(`RESULT: FAIL`·`STATUS: BLOCKED`·행 첫 `NEEDS_CONTEXT` 등)만 신호로 본다. 접두 없는 행 첫 `FAIL`·`BLOCKED`·`NEEDS_CONTEXT` 바로 뒤에 조사(«이»·«로»·«를»·«이면» 등)가 붙은 서술 줄은 신호가 아니다(«FAIL 이 있으면 …», 2026-12-08. «BLOCKED 권한 부족» 같은 판정 줄은 그대로 신호다). 느슨한 «실패·재작업·반려»는 «실패 스위트: 0» 같은 성공 문장에도 맞아 제외했고, 비동기 소집의 즉시 응답(«Async agent launched …», 보낸 프롬프트 원문 포함)은 결과가 아니므로 판정에서 건너뛴다(같은 날 실사고: 검수용 qa 소집이 자기 프롬프트의 «RESULT: FAIL» 문구로 T41 을 낳았다).
 
 > **역할 별칭 표(접두 기준, 정본 `scripts/role-alias.sh`, 2026-10-17)**: `sec|security`→security · `qa` · `coder` · `scout` · `searcher` · `planner` · `researcher` · `reviewer` · `docs` · `gitops` · `tutor` · `citation`→citation-verifier.
 > 접두 뒤는 끝이거나 `-`·`_`·숫자일 때만 인정하고(`sec-g1`→security, `qa-2`→qa), 표에 없는 이름(`foo`·`dfs-2`)은 그대로 둔다.
@@ -64,7 +64,7 @@
 ## §3 프로세스 (평가 → 축적 → 개선)
 
 1. **판정**: 작업 종료 시 §1 신호 발생 여부 확인 (실패 시에만)
-2. **축적**: mem0 T41 저장 (`agent_role` + `weakness_dim` + 신호) + `_audit/history.md`에 `T41: {role}/{dim}` 1줄 append — mem0 외부 저장만으로는 파일 기반 감사가 실행 흔적을 확인할 수 없다 (2026-08-15 감사 사각 교정). 파일 기록은 `bash ~/.claude/scripts/t41-append.sh <role> <dim> "<signal>"` 스크립트로 남기고(훅이 자동 호출하며 같은 스크립트가 `_evolve/candidates.tsv` 에 후보 1행도 적는다) 계수는 `grep -c 'T41:' _audit/history.md` 명령으로 한다.
+2. **축적**: mem0 T41 저장 (`agent_role` + `weakness_dim` + 신호) + `_audit/history.md`에 `T41: {role}/{dim}` 1줄 append — mem0 외부 저장만으로는 파일 기반 감사가 실행 흔적을 확인할 수 없다 (2026-08-15 감사 사각 교정). 파일 기록은 `bash ~/.claude/scripts/t41-append.sh <role> <dim> "<signal>"` 스크립트로 남기고(훅이 자동 호출하며 같은 스크립트가 `_evolve/candidates.tsv` 에 후보도 적는다. 수기 3인자 기록은 건마다 1행, 훅의 `--from` 자동 기록은 «역할/축 · 달» 1행 `<역할>/<축>: 자동 집계 YYYY-MM ×N` 의 N 을 올린다. 그 달 행이 판정으로 닫혔으면 새 행이 ×1 부터 센다, 2026-12-08) 계수는 `grep -c 'T41:' _audit/history.md` 명령으로 한다.
    - **짧은 id 대장 (2026-11-16)**: 같은 스크립트가 T41 줄의 ` — ` 바로 뒤에 `[t41id:<16진 8자>]` 를 붙이고, id → 세션 · 보고 에이전트 · 행위자 소집 · 행위자 transcript 를 추적 제외 대장 `_evolve/t41-ledger.jsonl`(권한 0600)에 적는다. history 에는 경로 · 세션 id 를 적지 않으며, 쓰기 · 조회 · 경로 검사 · 집계는 `scripts/t41-ledger.sh`(add · get · transcript · find-actor · stats, 종료 코드 뜻은 그 헤더) 한 곳이다.
 3. **분석**: `agent_role`별 동일 약점 **3회+** — 검출은 세션 시작의 `T41_REPEAT: <role>/<dim> ×N` 경보(로그 계수, 최근 30일 창, `scripts/harness-usage-check.sh`)가 하고, 채택 판정은 `scripts/agent-crosscheck.sh`로 transcript 대조 후 main이 낸다(§1.5)
 4. **개선 제안**: 해당 `agents/{name}.md`에 회피 가이드 추가 제안 (`learner.md § 반복 패턴 → 산출물 3택`)
@@ -72,7 +72,7 @@
    - **에이전트를 늘리는 제안은 기준을 거친다**: 역할 분리·에이전트 분할 제안은 `rules-lazy/agent-routing-mcp.md` § 에이전트를 따로 두는 기준 의 네 가지 가운데 어느 것에 해당하는지 적는다. 해당이 없으면 스킬로 만든다.
 5. **게이트**: harness-bench Tier-1 → (Tier-2 blind A/B은 QUARANTINED·P2 미활성 — 현재 Tier-1 통과 후 사용자 승인, `rules-lazy/learner.md` § 제안 흐름)
 6. **반영**: 사용자 승인 시 agent.md Edit
-7. **재평가**: 반영 커밋 해시는 대장 note 에 남긴다(커밋 메시지의 `Candidate: <id>` 트레일러가 post-commit 으로 `commit=<해시>` 를 적거나, 스킬이 `candidates-append.sh set <id> accepted --note commit=<해시>`). 미결 T41 후보가 있으면 usage-check 가 하루 1회(`T41_REPEAT` 여부와 무관) 그 후보 note 에 `effect:quiet n_spawn=X` 또는 `effect:recurred k=Y` 를 사실로 적는다(시계는 learner.md 만료 시계 표). `effect:recurred` 비고 행은 7일 만료에서 제외되고, 이미 만료된 후보가 재발하면 생성일이 37일(만료 7일 + 30일) 지난 뒤에 새 행으로 다시 들어온다(2026-10-17 개정 4). accepted 뒤에는 effect 비고를 쓰지 않고 감사의 hit 정의(`skills/harness-audit`)로 넘어간다. **종결은 침묵이 아니라 사람이 남긴 note 기록**이다. 판정은 `/learn-from-feedback` 에서 사람이 하고, 훅은 상태를 바꾸지 않는다(14일 `T41_REPEAT` 무발화여도 자동 종결 없음). `effect:recurred` 면 구조 전환 게이트(4단계)로 올린다. 반영했는데 계속 울리는 축은 «문구를 고쳐 될 일이 아니었다»는 실측 증거다
+7. **재평가**: 반영 커밋 해시는 대장 note 에 남긴다(커밋 메시지의 `Candidate: <id>` 트레일러가 post-commit 으로 `commit=<해시>` 를 적거나, 스킬이 `candidates-append.sh set <id> accepted --note commit=<해시>`). 미결 T41 후보가 있으면 usage-check 가 하루 1회(`T41_REPEAT` 여부와 무관) 그 후보 note 에 `effect:quiet n_spawn=X` 또는 `effect:recurred k=Y` 를 사실로 적는다(시계는 learner.md 만료 시계 표). 월별 집계 행에는 effect 비고를 쓰지 않는다(요약의 `×N` 이 곧 재발 횟수다). `effect:recurred` 비고 행은 30일 만료에서 제외되고, 이미 만료된 후보가 재발하면 생성일이 60일(만료 30일 + 30일) 지난 뒤에 새 행으로 다시 들어온다(2026-10-17 개정 4, 기한은 2026-12-08 개정). accepted 뒤에는 effect 비고를 쓰지 않고 감사의 hit 정의(`skills/harness-audit`)로 넘어간다. **종결은 침묵이 아니라 사람이 남긴 note 기록**이다. 판정은 `/learn-from-feedback` 에서 사람이 하고, 훅은 상태를 바꾸지 않는다(14일 `T41_REPEAT` 무발화여도 자동 종결 없음). `effect:recurred` 면 구조 전환 게이트(4단계)로 올린다. 반영했는데 계속 울리는 축은 «문구를 고쳐 될 일이 아니었다»는 실측 증거다
 
 ## §4 안전장치
 - 자동 Edit ❌ — 항상 사용자 승인.

@@ -137,6 +137,22 @@ def test_report_ignores_quotes_code_and_clean_text():
     assert hook("작업 작업 은 경고 대상이라 보고 훅은 보지 않습니다.") is None
 
 
+def test_blocks_self_closing_paragraph_does_not_swallow_next_blocks():
+    # REF: 2026-11-28 exp 2.0.0 세션 실측. 자기 닫힘 `<p />` 가 열린 문단으로 읽혀 다음 `</p>` 까지 한 덩어리로 묶이던 결함.
+    html = "<p />" "<ul><li><p>가</p></li></ul>" "<p>나</p>"
+    assert [(t, ksc._text(i)) for t, i in ksc._blocks(html)] == [("li", "가"), ("p", "나")]
+
+
+def test_blocks_does_not_read_pre_or_param_as_paragraph():
+    html = '<pre>코드 — 대시</pre><ac:parameter ac:name="x">v</ac:parameter><p>본문</p>'
+    assert [ksc._text(i) for t, i in ksc._blocks(html)] == ["본문"]
+
+
+def test_blocks_keeps_paragraph_with_attributes():
+    html = '<p style="a">속성</p><li class="b">항목</li>'
+    assert [(t, ksc._text(i)) for t, i in ksc._blocks(html)] == [("p", "속성"), ("li", "항목")]
+
+
 def test_report_check_fails_open_when_typo_check_breaks(monkeypatch):
     monkeypatch.setattr(krc, "find_typo_pairs", lambda t: 1 / 0)
     assert krc.find_english("정상입니다.")[0] == []

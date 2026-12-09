@@ -429,6 +429,16 @@ def test_deep_tool_input_and_non_string_fields(tmp_path, capsys):
     assert r["M7 [SKILL_DEPTH 포함"][1:3] == ["0", "1"] and "assistant 텍스트 블록 0" in r["M3 원문자 (100턴당)"][3]
 
 
+def test_form_tool_counted_in_m2(tmp_path, capsys):
+    # REF: 양식 화면 도구(2026-12-08, intent/2026-12-08-decision-popup-tabs-form-screen.md)도 M2 에 센다
+    h = bare_home(tmp_path, [user("a", "q", ts="2026-11-20T00:00:00.000Z"),
+                             asst("b", tool("t1", rrm.FORM, {"title": "설정", "buttons": ["추천안으로"]}), tool("t2", rrm.FORM, {"title": "계획"}))])
+    rc, out, err = run(capsys, "--since", SINCE, "--until", UNTIL, "--home", str(h))
+    assert rc == 0, err
+    assert rows(out)["M2 양식 팝업 추천 혼입"][:3] == ["50.0%", "1", "2"]
+    assert "| 1/2 |" in out
+
+
 def test_usage_values_must_be_int(tmp_path, capsys):
     h = tmp_path / "uh"
     (h / "projects").mkdir(parents=True)

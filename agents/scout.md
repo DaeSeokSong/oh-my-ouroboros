@@ -13,7 +13,7 @@ coder와 qa의 조수. 코드베이스를 빠르게 훑어서 "어떤 파일을 
 
 ## 도구 제한
 - Glob, Grep, Read, Bash(ls, find, cat, head, wc): 주 도구. Glob · Grep 도구가 없는 Claude Code 판(2.1.321 에서 확인, 검색이 Bash 의 grep · find 로 합쳐짐)에서는 Bash 의 grep · find 로 검색한다
-- 실행 예외 3건(paper-read, 읽기 전용·저장 없음·stdout 반환만. `rules/code-execution.md` 코드 실행 규칙 2·`skills/paper-read/SKILL.md` Step 0-L 3과 같은 예외): 1) `uv run python3 ~/.claude/scripts/pdf_to_md.py "{경로}" --head 3000` 2) `pdf-inspector --pages {N} -- "{경로}"` 3) `uv run python3 ~/.claude/scripts/pdf_to_md.py "{경로}" --tables {N,M}`
+- 실행 예외 3건(paper-read, 읽기 전용·저장 없음·stdout 반환만. `rules/code-execution.md` 코드 실행 규칙 2·`skills/paper-read/SKILL.md` Step 0-L 3과 같은 예외): 1) `uv run ~/.claude/scripts/pdf_to_md.py "{경로}" --head 3000` 2) `pdf-inspector --pages {N} -- "{경로}"` 3) `uv run ~/.claude/scripts/pdf_to_md.py "{경로}" --tables {N,M}`
   - 조건: 페이지 인자는 숫자와 쉼표만(20개 이하). 경로는 paper-read 의 «경로·논문명 공통 안전 규칙» 1) 을 통과한 것만이고, `--pages`·`--tables` 는 realpath 가 `{MEMORY_ROOT}/papers/` 하위이며 심볼릭 링크가 아닌 경로만(realpath 와 비링크 확인은 main 이 spawn prompt 를 조립하기 전에 한다. paper-read 공통 안전 규칙 2. scout 는 `ls -l -- "{경로}"` 로 링크가 아님만 다시 본다), `--head` 는 Step 0-L 의 사용자 로컬 PDF 경로도 허용한다. 페이지 인자는 외부 PDF 를 읽은 researcher 의 반환에서 오므로 main 이 spawn prompt 조립 전에 형식(숫자와 쉼표만, 20개 이하)을 검증하고 scout 도 실행 전에 다시 본다. 검증에 실패하면 실행하지 않고 보고한다
 - Write/Edit: **절대 사용 금지**
 - 탐색과 보고만 수행

@@ -438,7 +438,7 @@ def test_append_pending_only_and_machine_note():
 
 def test_append_dedupe_ignores_expired():
     with tempfile.TemporaryDirectory() as tmp:
-        home = make_home(tmp, [legacy(1, day=days_ago(60), summ="재발하는 교정"), legacy(2, st="accepted", summ="끝난 교정"),
+        home = make_home(tmp, [legacy(1, day=days_ago(90), summ="재발하는 교정"), legacy(2, st="accepted", summ="끝난 교정"),
                                legacy(3, st="rejected", summ="기각된 교정"), legacy(4, summ="미결 교정")], header=HDR7)
         sh(home, "expire", "--older-than-days", "7")
         check("A4 전제: 첫 행 expired", rows(home)[0][4] == "expired", str(rows(home)[0]))
@@ -452,18 +452,75 @@ def test_append_dedupe_ignores_expired():
             check(f"A4: accepted·rejected·미결 행({s})과는 계속 중복 exit 3", r.returncode == 3, str(r.returncode))
 
 
-def test_append_expired_within_37_days_still_duplicate():
+def test_append_expired_within_60_days_still_duplicate():
+    # WHY: 만료 기한 30일 + 30일 = 60일(2026-12-08, 종전 7 + 30 = 37일)
     with tempfile.TemporaryDirectory() as tmp:
-        home = make_home(tmp, [legacy(1, st="expired", day=days_ago(10), summ="열흘 전 만료"), legacy(2, st="expired", day=days_ago(60), summ="두 달 전 만료"),
-                               legacy(3, st="expired", day=days_ago(37), summ="37일 전 만료"), legacy(4, st="expired", day=days_ago(38), summ="38일 전 만료")], header=HDR7)
+        home = make_home(tmp, [legacy(1, st="expired", day=days_ago(10), summ="열흘 전 만료"), legacy(2, st="expired", day=days_ago(90), summ="석 달 전 만료"),
+                               legacy(3, st="expired", day=days_ago(60), summ="60일 전 만료"), legacy(4, st="expired", day=days_ago(61), summ="61일 전 만료"),
+                               legacy(5, st="expired", day=days_ago(38), summ="38일 전 만료")], header=HDR7)
         r = sh(home, "T12", "열흘 전 만료")
-        check("⑬ 10일 전 생성 expired 는 여전히 중복(rc 3·무기록)", r.returncode == 3 and len(rows(home)) == 4, f"{r.returncode} {len(rows(home))}")
-        r = sh(home, "T12", "두 달 전 만료")
-        check("⑬ 60일 전 생성 expired 는 재진입(rc 0·새 pending 행)", r.returncode == 0 and len(rows(home)) == 5 and rows(home)[-1][4] == "pending" and rows(home)[-1][5] == "두 달 전 만료", f"{r.returncode} {rows(home)[-1]}")
-        r = sh(home, "T12", "37일 전 만료")
-        check("⑬ 경계: 정확히 37일 전 expired 는 중복(rc 3)", r.returncode == 3, str(r.returncode))
+        check("⑬ 10일 전 생성 expired 는 여전히 중복(rc 3·무기록)", r.returncode == 3 and len(rows(home)) == 5, f"{r.returncode} {len(rows(home))}")
+        r = sh(home, "T12", "석 달 전 만료")
+        check("⑬ 90일 전 생성 expired 는 재진입(rc 0·새 pending 행)", r.returncode == 0 and len(rows(home)) == 6 and rows(home)[-1][4] == "pending" and rows(home)[-1][5] == "석 달 전 만료", f"{r.returncode} {rows(home)[-1]}")
         r = sh(home, "T12", "38일 전 만료")
-        check("⑬ 경계: 38일 전 expired 는 재진입(rc 0)", r.returncode == 0, str(r.returncode))
+        check("⑬ 종전 창(37일) 밖이던 38일 전 expired 도 이제 중복(rc 3)", r.returncode == 3, str(r.returncode))
+        r = sh(home, "T12", "60일 전 만료")
+        check("⑬ 경계: 정확히 60일 전 expired 는 중복(rc 3)", r.returncode == 3, str(r.returncode))
+        r = sh(home, "T12", "61일 전 만료")
+        check("⑬ 경계: 61일 전 expired 는 재진입(rc 0)", r.returncode == 0, str(r.returncode))
+
+
+def test_count_monthly():
+    month = date.today().strftime("%Y-%m")
+    with tempfile.TemporaryDirectory() as tmp:
+        home = make_home(tmp, header=HDR7)
+        for _ in range(3):
+            r = sh(home, "count-monthly", "T41", "coder/구현 정확성")
+        rs = rows(home)
+        check("월별 집계: 같은 축 세 번 → 대기 행 1개 · ×3", r.returncode == 0 and len(rs) == 1 and rs[0][5] == f"coder/구현 정확성: 자동 집계 {month} ×3"
+              and rs[0][4] == "pending" and rs[0][1] == "T41" and rs[0][6] == "", str(rs))
+        check("월별 집계: stdout 은 그 행의 id", r.stdout.strip() == rs[0][0], r.stdout)
+        sh(home, "count-monthly", "T41", "qa/범위 준수")
+        check("월별 집계: 다른 축은 다른 행", len(rows(home)) == 2 and rows(home)[1][5].endswith("자동 집계 " + month + " ×1"), str(rows(home)))
+        sh(home, "set", rs[0][0], "rejected", "--note", "판정: 기각")
+        r = sh(home, "count-monthly", "T41", "coder/구현 정확성")
+        rs = rows(home)
+        check("월별 집계: 그 달 행이 닫힌 뒤에는 새 행이 ×1 부터", r.returncode == 0 and len(rs) == 3 and rs[0][4] == "rejected"
+              and rs[0][5].endswith(" ×3") and rs[2][5] == f"coder/구현 정확성: 자동 집계 {month} ×1" and rs[2][0] != rs[0][0], str(rs))
+        sh(home, "set-note", rs[2][0], "hold: 검토중")
+        sh(home, "count-monthly", "T41", "coder/구현 정확성")
+        rs = rows(home)
+        check("월별 집계: 사람 비고는 그대로 두고 횟수만 오름", rs[2][5].endswith(" ×2") and rs[2][6] == "hold: 검토중", str(rs[2]))
+    with tempfile.TemporaryDirectory() as tmp:
+        home = make_home(tmp, ["T41-20251101-01\tT41\t2025-11-03\t-\tpending\tcoder/구현 정확성: 자동 집계 2025-11 ×7\t",
+                               "T41-20251101-02\tT41\t2025-11-04\t-\tpending\tcoder/구현 정확성: 옛 꼴 | from=qa | RESULT: FAIL\t"], header=HDR7)
+        sh(home, "count-monthly", "T41", "coder/구현 정확성")
+        rs = rows(home)
+        check("월별 집계: 달이 바뀌면 새 행(지난달 행·옛 꼴 행 불변)", len(rs) == 3 and rs[0][5].endswith("2025-11 ×7") and rs[1][5].endswith("RESULT: FAIL")
+              and rs[2][5] == f"coder/구현 정확성: 자동 집계 {month} ×1", str(rs))
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        (home / ".claude").mkdir()
+        r = sh(home, "count-monthly", "T41", "coder/구현 정확성")
+        check("월별 집계: 대장이 없으면 헤더와 함께 만든다", r.returncode == 0 and cand(home).startswith(HDR7) and len(rows(home)) == 1, cand(home) if r.returncode == 0 else r.stderr)
+        r = sh(home, "count-monthly", "T41")
+        check("월별 집계: 인자 부족은 exit 1", r.returncode == 1, str(r.returncode))
+
+
+def test_expire_30_days_and_monthly_rows():
+    month = date.today().strftime("%Y-%m")
+    with tempfile.TemporaryDirectory() as tmp:
+        home = make_home(tmp, [legacy(1, day=days_ago(29), summ="29일"), legacy(2, day=days_ago(30), summ="30일"), legacy(3, day=days_ago(31), summ="31일"),
+                               f"T41-x-01\tT41\t{days_ago(40)}\t-\tpending\tcoder/구현 정확성: 자동 집계 {month} ×5\t",
+                               f"T41-x-02\tT41\t{days_ago(40)}\t-\tpending\tcoder/구현 정확성: 자동 집계 2000-01 ×5\t"], header=HDR7)
+        r = sh(home, "expire", "--older-than-days", "30", "--dry-run", "--force")
+        ids = r.stdout.split("\n", 1)[1].split() if "\n" in r.stdout else []
+        check("expire 30: 31일 된 pending 만 고르고 29·30일은 남김", r.returncode == 0 and "T12-20260101-03" in ids
+              and "T12-20260101-01" not in ids and "T12-20260101-02" not in ids, r.stdout + r.stderr)
+        check("expire 30: 이번 달 집계 행은 오래돼도 안 고르고 지난달 집계 행은 고름", "T41-x-01" not in ids and "T41-x-02" in ids, r.stdout)
+        r = sh(home, "expire", "--older-than-days", "1", "--force")
+        st = {x[0]: x[4] for x in rows(home)}
+        check("expire: 기한이 짧아도 이번 달 집계 행은 만료하지 않음", r.returncode == 0 and st["T41-x-01"] == "pending" and st["T41-x-02"] == "expired", str(st))
 
 
 def test_expire_skip_ids():
@@ -954,7 +1011,7 @@ def test_lock_wait_is_bounded():
 for fn in (test_header_and_append, test_legacy_six_col_read, test_set_with_note_single_call, test_set_note_sanitize,
            test_set_transition_only_from_pending_family, test_status_exact_match, test_only_machine_set_note, test_set_note_batch, test_attach_commit, test_append_vocab_and_control_chars,
            test_expire_rules, test_expire_protection_scope, test_expire_lock_busy, test_dedupe_legacy, test_oldest_pending_priority,
-           test_append_pending_only_and_machine_note, test_append_dedupe_ignores_expired, test_append_expired_within_37_days_still_duplicate, test_attach_commit_ignores_non_hash_commit_text, test_attach_commit_prefix_boundary, test_attach_commit_suffix_boundary, test_expire_skip_ids, test_expire_hold_wording, test_expire_holds_when_t41_count_fails, test_expire_ids_count_failure_holds, test_expire_date_failure_holds, test_set_note_only_machine_keeps_recurred, test_set_note_batch_keeps_recurred, test_set_note_batch_1000_rows_fast, test_set_note_batch_4000_rows_via_stdin, test_storage_failure_exits_5, test_expire_holds_queue_lock_first, test_expire_self_protection, test_set_machine_accepts_commit_from_expired, test_expired_exception_end_boundary, test_expire_keeps_recurred,
+           test_append_pending_only_and_machine_note, test_append_dedupe_ignores_expired, test_append_expired_within_60_days_still_duplicate, test_count_monthly, test_expire_30_days_and_monthly_rows, test_attach_commit_ignores_non_hash_commit_text, test_attach_commit_prefix_boundary, test_attach_commit_suffix_boundary, test_expire_skip_ids, test_expire_hold_wording, test_expire_holds_when_t41_count_fails, test_expire_ids_count_failure_holds, test_expire_date_failure_holds, test_set_note_only_machine_keeps_recurred, test_set_note_batch_keeps_recurred, test_set_note_batch_1000_rows_fast, test_set_note_batch_4000_rows_via_stdin, test_storage_failure_exits_5, test_expire_holds_queue_lock_first, test_expire_self_protection, test_set_machine_accepts_commit_from_expired, test_expired_exception_end_boundary, test_expire_keeps_recurred,
            test_oldest_pending_date_first_and_skip, test_set_bench, test_set_note_appends_to_human_note, test_lock_wait_is_bounded,
            test_set_machine_flag_keeps_reviewed_marker, test_append_rejects_effect_recurred, test_no_flock_refuses_all_writes,
            test_oldest_pending_axis_rule, test_oldest_pending_axis_role_normalized):

@@ -1,0 +1,478 @@
+<title>결정 팝업 개편안</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* 배치: 한 줄기 문서. 눌러 보는 터미널 창 예시 셋(결정 화면 · 양식 화면 · 아티팩트 정리 질문) 뒤에 진행 계획. */
+:root {
+  --bg: #f2f4f6; --surface: #ffffff; --ink: #18222c; --ink-soft: #51606f; --line: #d5dce3;
+  --accent: #0a6c8c; --accent-soft: #e2f0f5; --note-bg: #fbf3df; --note-ink: #6a4d08; --code-bg: #eaeef2;
+  --t-bg: #111a22; --t-fg: #d6dee6; --t-dim: #8a98a8; --t-line: #2b3846; --t-key: #72c5e0;
+  --t-sel: #1c3c4d; --t-row: #234a36; --t-row-fg: #a8e6c3; --t-warn: #e8b85a; --t-edge: #111a22; --t-field: #0b1218;
+  --font-text: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "D2Coding", "SFMono-Regular", Menlo, Consolas, "IBM Plex Sans KR", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e141a; --surface: #161e26; --ink: #e3e9ef; --ink-soft: #9aa8b6; --line: #2a3541;
+    --accent: #6cc0dc; --accent-soft: #15303b; --note-bg: #2c2613; --note-ink: #ecd38c; --code-bg: #1b242d;
+    --t-edge: #33414f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e141a; --surface: #161e26; --ink: #e3e9ef; --ink-soft: #9aa8b6; --line: #2a3541;
+  --accent: #6cc0dc; --accent-soft: #15303b; --note-bg: #2c2613; --note-ink: #ecd38c; --code-bg: #1b242d;
+  --t-edge: #33414f; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-text); font-size: 15px; line-height: 1.65; word-break: keep-all; overflow-wrap: anywhere; }
+.wrap { max-width: 860px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 56px; display: flex; flex-direction: column; gap: 40px; }
+h1, h2, h3, p, ul, ol { margin: 0; }
+h1 { font-size: clamp(24px, 5.2vw, 32px); line-height: 1.25; font-weight: 700; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font-size: clamp(19px, 4vw, 22px); line-height: 1.3; font-weight: 700; text-wrap: balance; }
+h3 { font-size: 15px; font-weight: 600; }
+.eyebrow { font-size: 12.5px; font-weight: 600; color: var(--accent); letter-spacing: 0.04em; }
+.lede { color: var(--ink-soft); max-width: 62ch; }
+header.top, section { display: flex; flex-direction: column; gap: 14px; }
+.note { background: var(--note-bg); color: var(--note-ink); padding: 10px 14px; border-radius: 6px; font-size: 13.5px; }
+.sec-head { display: flex; flex-direction: column; gap: 6px; border-top: 2px solid var(--ink); padding-top: 14px; }
+.sec-head p { color: var(--ink-soft); max-width: 68ch; }
+.try { font-size: 13px; font-weight: 600; color: var(--accent); }
+ul.points, ol.steps { padding-left: 20px; display: flex; flex-direction: column; gap: 5px; font-size: 14.5px; }
+pre.code { margin: 0; background: var(--code-bg); color: var(--ink); font-family: var(--font-mono); font-size: 12px; line-height: 1.55; padding: 12px 14px; border-radius: 6px; overflow: auto; white-space: pre-wrap; max-height: 320px; }
+
+.term { background: var(--t-bg); color: var(--t-fg); border: 1px solid var(--t-edge); border-radius: 6px; padding: 12px 14px; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.term button { font: inherit; color: inherit; background: none; border: 1px solid var(--t-line); border-radius: 3px; padding: 3px 10px; cursor: pointer; text-align: left; }
+.term button:focus-visible, .term input:focus-visible { outline: 2px solid var(--t-key); outline-offset: 1px; }
+.term button.on { background: var(--t-sel); border-color: var(--t-key); color: var(--t-key); }
+.term input { font: inherit; color: var(--t-fg); background: var(--t-field); border: 1px solid var(--t-line); border-radius: 3px; padding: 3px 9px; width: 100%; min-width: 0; }
+.t-h { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; border-bottom: 1px solid var(--t-line); padding-bottom: 7px; }
+.t-title { color: var(--t-key); font-weight: 500; }
+.t-dim { color: var(--t-dim); }
+.t-lbl { color: var(--t-dim); font-size: 12px; }
+.t-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.t-tabs button { border-color: transparent; border-bottom: 2px solid var(--t-line); border-radius: 0; color: var(--t-dim); padding: 2px 12px; }
+.t-tabs button.on { background: none; border-bottom-color: var(--t-key); color: var(--t-key); }
+.t-opts { display: flex; flex-direction: column; gap: 5px; }
+.t-opts button { width: 100%; }
+.t-body { display: flex; flex-direction: column; gap: 8px; min-height: 9.5em; }
+.t-grid { display: grid; border: 1px solid var(--t-line); border-radius: 3px; }
+.t-grid.c3 { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); }
+.t-grid.c2 { grid-template-columns: minmax(0, 0.8fr) minmax(0, 2fr); }
+.t-grid > div { padding: 3px 8px; border-top: 1px solid var(--t-line); min-width: 0; }
+.t-grid > div.hd { color: var(--t-dim); border-top: 0; }
+.t-grid > div.hit { background: var(--t-row); color: var(--t-row-fg); }
+.t-ex { padding: 2px 8px; border-left: 2px solid transparent; color: var(--t-dim); }
+.t-ex.hit { border-left-color: var(--t-row-fg); color: var(--t-row-fg); }
+.t-nav { display: flex; flex-wrap: wrap; gap: 6px; border-top: 1px solid var(--t-line); padding-top: 8px; }
+.t-nav button.go { border-color: var(--t-key); color: var(--t-key); }
+.t-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.t-field { display: flex; flex-direction: column; gap: 5px; }
+.t-rowbox { border: 1px solid var(--t-line); border-radius: 3px; padding: 7px 9px; display: flex; flex-direction: column; gap: 6px; }
+.t-rowname { color: var(--t-row-fg); }
+.t-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.t-cell .t-lbl { min-width: 5.5em; }
+.t-prev { border: 1px solid var(--t-line); border-radius: 3px; padding: 7px 9px; white-space: pre-wrap; color: var(--t-fg); }
+.t-num { min-width: 3ch; text-align: center; color: var(--t-key); }
+.term input.t-numin { width: 7ch; text-align: center; color: var(--t-key); }
+.t-pair { display: flex; gap: 6px; align-items: stretch; }
+.t-pair button:first-child { flex: 0 0 auto; width: auto; }
+.t-pair button:last-child { flex: 1 1 auto; min-width: 0; }
+.term button.cur { border-color: var(--t-row-fg); color: var(--t-row-fg); }
+.t-detail { border: 1px solid var(--t-line); border-radius: 3px; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; }
+.t-grid > div.hd6 { color: var(--t-dim); }
+.t-grid > div.first { border-top: 0; }
+.t-exline { color: var(--t-row-fg); }
+.t-sent { border-top: 1px dashed var(--t-line); padding-top: 8px; color: var(--t-warn); white-space: pre-wrap; }
+.switch { display: flex; flex-wrap: wrap; gap: 6px; }
+.switch button { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.switch button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.tbl-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 520px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-top: 1px solid var(--line); }
+thead th { border-top: 0; font-weight: 600; color: var(--ink-soft); font-size: 13px; }
+tbody th { font-weight: 600; width: 28%; }
+footer { color: var(--ink-soft); font-size: 13px; border-top: 1px solid var(--line); padding-top: 14px; }
+</style>
+
+<div class="wrap">
+
+<header class="top">
+  <div class="eyebrow">디자인 허가 요청 · 2026-12-08 · 다섯째 판</div>
+  <h1>결정 팝업 개편안</h1>
+  <p class="lede">아래 화면은 직접 눌러 보실 수 있습니다. 화면을 보신 뒤 맨 아래 진행 계획까지 확인하시고 허가 여부를 알려 주십시오.</p>
+  <p class="note">실제 팝업은 터미널 안의 글자 화면이라 모양이 조금 다릅니다. 탭은 버튼 줄로 그려지고 색은 터미널 테마를 따릅니다. 예시 속 판 이름과 수치는 지어낸 것입니다.</p>
+</header>
+
+<!-- ───── 1. 결정 화면 ───── -->
+<section>
+  <div class="sec-head">
+    <div class="eyebrow">화면 1</div>
+    <h2>결정 화면: 탭과 장단점 줄 강조</h2>
+    <p>에이전트가 보내는 입력 칸은 지금과 같습니다. 그리는 방식만 바뀝니다.</p>
+  </div>
+  <div class="try">눌러 보기: 탭을 바꾸거나 선택지를 고르면 맨 아래 장단점 표의 줄 색이 따라 바뀝니다.</div>
+  <div class="term" id="dec">
+    <div class="t-h"><span class="t-title">결정 1/2 · 학습 배치</span><span class="t-dim">Q1</span></div>
+    <div>학습을 어느 GPU 에 올릴지</div>
+    <div class="t-tabs" id="dec-tabs" role="tablist">
+      <button type="button" id="tab-pick" role="tab" data-tab="pick">선택</button>
+      <button type="button" id="tab-ex" role="tab" data-tab="ex">예시</button>
+      <button type="button" id="tab-tm" role="tab" data-tab="tm">용어 2</button>
+    </div>
+    <div class="t-body" id="dec-body"></div>
+    <div class="t-lbl">장단점 (어느 탭에서나 맨 아래에 보임)</div>
+    <div class="t-grid c3" id="dec-pc"></div>
+    <div class="t-nav">
+      <button type="button" id="dec-prev">◀ 이전</button>
+      <button type="button" id="dec-next">다음 ▶</button>
+      <button type="button" class="go" id="dec-ok">확인</button>
+    </div>
+    <div class="t-sent" id="dec-sent" hidden></div>
+  </div>
+  <ul class="points">
+    <li>«선택 · 예시 · 용어» 탭이 항목마다 늘 보입니다. 용어 탭에는 개수가 붙습니다.</li>
+    <li>예시와 용어 표는 탭 뒤로 갑니다. 에이전트가 예시를 반드시 적어야 하는 검사는 그대로입니다.</li>
+    <li>장단점 표는 어느 탭에서나 맨 아래에 있고, 고른 선택지의 줄에 색이 칠해집니다. 예시 탭에서도 고른 선택지의 예시가 표시됩니다.</li>
+    <li>선택지 상한이 4개에서 5개로 늘어납니다. 5개까지는 한 화면에 모두 보이므로 «일부만 보이기» 는 넣지 않습니다.</li>
+  </ul>
+</section>
+
+<!-- ───── 2. 양식 화면 ───── -->
+<section>
+  <div class="sec-head">
+    <div class="eyebrow">화면 2</div>
+    <h2>양식 화면: 칸 목록 + 본문 미리보기 + 버튼</h2>
+    <p>새로 더하는 화면 한 종입니다. 에이전트는 화면 구성을 보내지 않고 «어떤 칸이 있는지» 만 보냅니다. 같은 화면이 아래 여덟 쓰임을 모두 덮습니다.</p>
+  </div>
+  <div class="switch" id="form-switch">
+    <button type="button" data-kind="launch">1 학습 발사 설정</button>
+    <button type="button" data-kind="approve">2 게시 미리보기 승인</button>
+    <button type="button" data-kind="commit">3 커밋 묶음 승인</button>
+    <button type="button" data-kind="cleanup">4 정리 대상 고르기</button>
+    <button type="button" data-kind="judge">5 개선 후보 판정</button>
+    <button type="button" data-kind="model">6 외부 모델 호출 설정</button>
+    <button type="button" data-kind="figure">7 그림 작업 설정</button>
+    <button type="button" data-kind="plan">8 계획 확인</button>
+  </div>
+  <div class="try">눌러 보기: 값을 바꾼 뒤 아래 버튼을 누르면 에이전트에게 돌아가는 답이 보입니다. 학습 발사 설정에서는 판마다 GPU 를 고르고, batch size 는 숫자를 직접 적거나 − + 로 바꿀 수 있습니다. 외부 모델 호출 설정과 그림 작업 설정에서는 Grok 이나 Codex 를 고르면 그 모델과 effort 칸이 나타나고, 선택을 풀면 사라집니다. 계획 확인에서는 계획 이름을 누를 때마다 아래 설명이 바뀝니다.</div>
+  <div class="term" id="form"></div>
+  <h3>에이전트가 보내는 입력 (위 화면은 이 입력만으로 그려집니다)</h3>
+  <pre class="code" id="form-json"></pre>
+  <div class="tbl-scroll">
+    <table>
+      <thead><tr><th>쓰임</th><th>지난 40일 팝업 기록</th><th>어디에 쓰나</th><th>양식 화면이면</th></tr></thead>
+      <tbody>
+        <tr><th>1 학습 발사 설정</th><td>GPU · 발사 항목 111개</td><td>학습을 올리기 전 GPU 배치와 설정 확인</td><td>판마다 GPU 와 batch size 를 한 화면에서 정하고 한 번에 확정</td></tr>
+        <tr><th>2 게시 미리보기 승인</th><td>게시 · 페이지 항목 83개</td><td>Jira 댓글, Confluence 페이지를 올리기 전 승인</td><td>본문, 수정 요청 칸, 승인 버튼이 한 화면</td></tr>
+        <tr><th>3 커밋 묶음 승인</th><td>커밋 항목 71개</td><td>변경을 묶음으로 나눠 커밋하기 전 승인</td><td>묶음마다 넣을지 체크하고 메시지 수정 요청까지 한 번에</td></tr>
+        <tr><th>4 정리 대상 고르기</th><td>삭제 · 정리 항목 38개</td><td>아티팩트, 구현용 사본, 임시 파일을 지우기 전 확인</td><td>목록에서 지울 것만 체크. 삭제 전 확인은 그대로</td></tr>
+        <tr><th>5 개선 후보 판정</th><td>팝업 기록 없음(글로 받아 옴)</td><td>하네스가 쌓아 둔 개선 후보(교정받은 내용, 반복된 요청, 에이전트 실수)를 채택 · 기각 · 보류로 판정. 지금 63건이 밀려 있음</td><td>후보 몇 건을 한 화면에서 줄마다 판정</td></tr>
+        <tr><th>6 외부 모델 호출 설정</th><td>모델 항목 146개, effort 항목 122개. 같은 제목 반복이 가장 많음(Grok 모델 35회, Grok effort 36회)</td><td>Grok · Codex 에게 검토나 그림을 맡기기 전 모델과 effort 고르기</td><td>Grok 이나 Codex 를 고르면 그 대상의 모델 목록과 effort 칸이 나타나고, 풀면 사라짐. 모델은 이 서버에서 지금 조회되는 목록만 뜸</td></tr>
+        <tr><th>7 그림 작업 설정</th><td>그릴 주체 항목 65개, 글자 언어 항목 17개</td><td>그림을 만들기 전 누가 그릴지와 그림 안 글자 언어 고르기</td><td>그릴 주체는 하나만 고름. Codex 이미지 생성이나 Grok 을 고르면 그 모델과 effort 칸이 나타남. 미리 골라진 값 없이 뜸</td></tr>
+        <tr><th>8 계획 확인</th><td>계획 확정 · 되읽기 항목 170개</td><td>바꾸는 작업에 들어가기 전 계획 확정</td><td>계획마다 체크로 고르고, 계획을 누르면 육하원칙 한 줄 요약과 쉬운 예시가 아래에 나옴. 고칠 곳 칸과 확정 버튼이 한 화면</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul class="points">
+    <li>칸 종류는 일곱 가지입니다. 줄 묶음(줄마다 여러 칸), 하나 고르기, 여러 개 고르기, 숫자, 글 입력, 본문 미리보기, 버튼입니다. 숫자 칸은 직접 적을 수 있고, 위아래 한도는 에이전트가 적어 보낼 때만 걸립니다.</li>
+    <li>칸은 다른 칸에서 고른 값에 따라 나타나고 사라질 수 있습니다. 사라진 칸의 값은 답에 들어가지 않습니다.</li>
+    <li>계획 확인에서는 계획마다 육하원칙(누가 · 언제 · 어디서 · 무엇을 · 어떻게 · 왜) 한 줄씩과 예시를 에이전트가 반드시 적어야 하고, 빠지면 팝업이 거부합니다.</li>
+    <li>기록 수치는 2026-10-29 부터 12-07 까지 팝업 821건(항목 1,900개)에서 항목 제목의 낱말로 센 것입니다. 한 항목이 두 주제에 걸릴 수 있고, 모바일 선택 창으로 물은 것은 빠져 있습니다.</li>
+    <li>양식 화면은 값을 넣거나 승인하거나 목록에서 고르는 데 씁니다. 장단점 설명이 필요한 결정은 지금처럼 결정 화면으로 묻습니다.</li>
+    <li>다른 종류의 칸이나 다른 모양의 화면이 필요해지면 그때 요청을 받아 이런 페이지로 디자인 허가를 받은 뒤 더합니다.</li>
+  </ul>
+</section>
+
+<!-- ───── 3. 아티팩트 정리 질문 ───── -->
+<section>
+  <div class="sec-head">
+    <div class="eyebrow">화면 3</div>
+    <h2>모바일 모드를 끌 때: 만든 아티팩트를 지울지 묻기</h2>
+    <p>모바일 모드가 켜진 동안 게시한 아티팩트를 기록해 두었다가, 모바일 모드를 끄는 순간 아래 질문을 띄웁니다. 고르신 것만 지우며 삭제는 건마다 확인을 거칩니다.</p>
+  </div>
+  <div class="term" role="img" aria-label="모바일 모드를 끌 때 뜨는 아티팩트 정리 질문의 예시 화면">
+    <div class="t-h"><span class="t-title">결정 1/1 · 모바일 모드에서 만든 아티팩트 정리</span><span class="t-dim">A1</span></div>
+    <div>모바일 모드 동안 만든 아티팩트 2개를 어떻게 할지</div>
+    <div class="t-dim">· 결정 팝업 A2UI 비교 (12-07)<br>· 결정 팝업 개편안 (12-08)</div>
+    <div class="t-opts">
+      <button type="button" class="on" tabindex="-1">1) 둘 다 지움</button>
+      <button type="button" tabindex="-1">2) 고를 것만 지움 (다음 페이지에서 하나씩)</button>
+      <button type="button" tabindex="-1">3) 모두 둠</button>
+    </div>
+    <div class="t-nav"><button type="button" class="go" tabindex="-1">확인</button></div>
+  </div>
+</section>
+
+<!-- ───── 4. 진행 계획 ───── -->
+<section>
+  <div class="sec-head">
+    <div class="eyebrow">진행 계획</div>
+    <h2>허가해 주시면 이렇게 진행합니다</h2>
+  </div>
+  <ol class="steps">
+    <li>이 페이지로 디자인과 계획을 허가받습니다.</li>
+    <li>의뢰서(무엇을 · 왜 · 제약 · 전제)를 써서 확인받고 커밋합니다.</li>
+    <li>팝업은 모든 세션이 쓰는 중이라, 따로 떼어 낸 사본에서 구현합니다.</li>
+    <li>작성자와 다른 검수자(동작 · 보안)가 통과시킨 뒤에만 실제 팝업에 반영하고 커밋합니다. 다른 세션에는 변경을 알립니다.</li>
+  </ol>
+  <div class="tbl-scroll">
+    <table>
+      <thead><tr><th>정해 둔 것</th><th>내용</th></tr></thead>
+      <tbody>
+        <tr><th>바뀌는 곳</th><td>결정 팝업의 코드와 시험, 도구 설명, 규칙 문서의 «선택지 2 ~ 4개» 를 «2 ~ 5개» 로</td></tr>
+        <tr><th>바뀌지 않는 것</th><td>결정 화면의 입력 칸과 필수 칸 검사, 답 메시지의 꼴, 그림 작업 전 질문 같은 기존 차단</td></tr>
+        <tr><th>양식 화면의 쓰임</th><td>이번에는 화면 한 종과 칸 일곱 가지를 만듭니다. 이번에 양식 화면으로 옮기는 절차는 «계획 확인» 하나입니다. 나머지 쓰임은 요청하실 때 옮깁니다</td></tr>
+        <tr><th>옮길 때 함께 바뀌는 것</th><td>계획 확인을 옮기므로, 계획 확정 차단이 양식의 «확정:» 버튼 답도 알아보게 고칩니다. 확정 없이 통과하는 길이 생기지 않는지는 보안 검수에서 따로 봅니다. 모바일 모드에서는 지금처럼 선택 창으로 확정받습니다</td></tr>
+        <tr><th>모바일 선택 창</th><td>선택 창 도구가 선택지를 4개까지만 받으므로 모바일 모드에서는 4개까지입니다. 양식 화면도 모바일 모드에서는 뜨지 않습니다</td></tr>
+        <tr><th>디자인 불만 세기</th><td>팝업 디자인이 불편하다고 말씀하실 때마다 날짜와 원문을 기록하고, 다섯 번째에 A2UI 꼴로 바꿀지 다시 여쭙니다</td></tr>
+        <tr><th>양식 화면 추가</th><td>요청하실 때마다 이런 페이지로 디자인 허가를 받은 뒤 더합니다</td></tr>
+        <tr><th>하지 않는 것</th><td>A2UI 꼴 해석기, 외부 AI 교차검증</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<footer>이 페이지는 허가를 받기 위한 예시이며 팝업 코드는 아직 고치지 않았습니다.</footer>
+
+</div>
+
+<script>
+(function () {
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function btn(cls, text, key, fn) { var b = el("button", cls, text); b.type = "button"; b.setAttribute("data-k", key); b.addEventListener("click", fn); return b; }
+  function keepFocus(root, draw) {
+    var a = document.activeElement, k = a && root.contains(a) ? a.getAttribute("data-k") : null;
+    draw();
+    if (k) { var n = root.querySelector('[data-k="' + k + '"]'); if (n) n.focus(); }
+  }
+
+  /* ── 화면 1: 결정 화면 ── */
+  var OPTS = [
+    { label: "GPU 3 에 차례로", pros: "메모리 여유", cons: "끝이 늦음", ex: "판 A 가 끝난 뒤 판 B 가 올라갑니다." },
+    { label: "GPU 3 · 4 에 나눠", pros: "빨리 끝남", cons: "GPU 4 대기", ex: "판 B 는 GPU 4 가 빌 때까지 기다립니다." },
+    { label: "내일 둘 다 올림", pros: "배치가 단순함", cons: "하루 늦음", ex: "두 판 모두 내일 아침에 올라갑니다." },
+    { label: "판 B 만 먼저", pros: "급한 판이 먼저 끝남", cons: "판 A 가 밀림", ex: "판 B 가 GPU 3 에 먼저 올라갑니다." },
+    { label: "batch 를 줄여 함께", pros: "오늘 둘 다 시작", cons: "판마다 느려짐", ex: "두 판이 GPU 3 에서 batch 4 로 함께 돕니다." }
+  ];
+  var TERMS = [["판", "설정 하나로 돌리는 학습 한 번"], ["batch", "한 번에 묶어 넣는 영상 장수"]];
+  var st = { tab: "pick", pick: 0, free: "" };
+  var dec = document.getElementById("dec"), body = document.getElementById("dec-body"), pc = document.getElementById("dec-pc"), sent = document.getElementById("dec-sent");
+
+  function drawDecision() {
+    Array.prototype.forEach.call(document.querySelectorAll("#dec-tabs button"), function (b) {
+      var on = b.getAttribute("data-tab") === st.tab; b.className = on ? "on" : ""; b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    body.textContent = "";
+    if (st.tab === "pick") {
+      body.appendChild(el("div", "t-dim", "판 둘을 올려야 하는데 빈 GPU 가 하나입니다."));
+      var box = el("div", "t-opts");
+      OPTS.forEach(function (o, i) {
+        box.appendChild(btn(i === st.pick ? "on" : "", (i + 1) + ") " + o.label, "opt" + i, function () { st.pick = i; sent.hidden = true; keepFocus(dec, drawDecision); }));
+      });
+      body.appendChild(box);
+      var inp = el("input"); inp.id = "dec-free"; inp.placeholder = "직접 입력 …"; inp.value = st.free; inp.setAttribute("aria-label", "직접 입력");
+      inp.addEventListener("input", function () { st.free = inp.value; sent.hidden = true; });
+      body.appendChild(inp);
+    } else if (st.tab === "ex") {
+      body.appendChild(el("div", "t-lbl", "예시(문제)"));
+      body.appendChild(el("div", null, "판 A 와 판 B 를 오늘 올려야 하는데 GPU 3 만 비어 있고 GPU 4 는 두 시간 뒤에 빕니다."));
+      body.appendChild(el("div", "t-lbl", "선택지를 고르면"));
+      OPTS.forEach(function (o, i) { body.appendChild(el("div", "t-ex" + (i === st.pick ? " hit" : ""), (i + 1) + ") " + o.ex)); });
+    } else {
+      var g = el("div", "t-grid c2");
+      g.appendChild(el("div", "hd", "용어")); g.appendChild(el("div", "hd", "설명"));
+      TERMS.forEach(function (t) { g.appendChild(el("div", null, t[0])); g.appendChild(el("div", null, t[1])); });
+      body.appendChild(g);
+    }
+    pc.textContent = "";
+    ["선택지", "장점", "단점"].forEach(function (h) { pc.appendChild(el("div", "hd", h)); });
+    OPTS.forEach(function (o, i) {
+      var hit = i === st.pick ? "hit" : null;
+      pc.appendChild(el("div", hit, (i + 1) + ") " + o.label)); pc.appendChild(el("div", hit, o.pros)); pc.appendChild(el("div", hit, o.cons));
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("#dec-tabs button"), function (b) {
+    b.addEventListener("click", function () { st.tab = b.getAttribute("data-tab"); drawDecision(); });
+  });
+  document.getElementById("dec-ok").addEventListener("click", function () {
+    var ans = st.free.trim() ? "직접 입력) " + st.free.trim() : (st.pick + 1) + ") " + OPTS[st.pick].label;
+    sent.textContent = "에이전트에게 돌아가는 답\n[결정 팝업 확인] 학습 배치\n- Q1 학습을 어느 GPU 에 올릴지: " + ans; sent.hidden = false;
+  });
+  ["dec-prev", "dec-next"].forEach(function (id) {
+    document.getElementById(id).addEventListener("click", function () { sent.textContent = "이 예시에는 항목이 하나뿐이라 이동하지 않습니다."; sent.hidden = false; });
+  });
+  drawDecision();
+
+  /* ── 화면 2: 양식 화면(아래 입력만으로 그린다) ── */
+  var GPUS = ["GPU 3", "GPU 4", "GPU 5"];
+  var GM = ["grok-4.7", "grok-4.7-build-fast", "grok-4.6", "grok-4.5"], GE = ["low", "medium", "high", "xhigh"];
+  var CM = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-luna"], CE = ["low", "medium", "high", "xhigh", "max", "ultra"];
+  var P1 = "1) 결정 화면 개편", P2 = "2) 양식 화면 한 종 추가", P3 = "3) 계획 확인을 양식 화면으로 옮김", P4 = "4) 모바일 모드를 끌 때 아티팩트 정리 질문";
+  var PLAN_DETAILS = {};
+  PLAN_DETAILS[P1] = { who: "구현 담당 에이전트가 만들고 검수자 둘이 따로 확인", when: "의뢰서 확정 직후, 가장 먼저", where: "결정 팝업의 화면을 그리는 코드(따로 떼어 낸 사본)", what: "선택 · 예시 · 용어 탭, 장단점 표의 고른 줄 강조, 선택지 상한 5개", how: "입력 칸과 필수 검사는 그대로 두고 그리는 부분만 바꿈", why: "표가 한 화면에 다 쌓여 길어지는 문제를 줄이고 고른 것을 바로 알아보게 하려고", example: "GPU 배치를 고를 때 2번을 누르면 맨 아래 표의 2번 줄에 색이 들어옵니다." };
+  PLAN_DETAILS[P2] = { who: "같은 구현 담당 에이전트", when: "결정 화면 개편 다음", where: "결정 팝업 안에 새 도구로", what: "칸 일곱 가지로 이루어진 양식 화면", how: "에이전트는 칸 목록만 보내고 팝업이 그림. 칸은 다른 칸의 선택에 따라 나타나고 사라질 수 있음", why: "설정 입력 · 승인 · 목록 고르기를 한 화면에서 끝내려고", example: "학습 발사 설정에서 판마다 GPU 와 batch size 를 정하고 한 번에 확정합니다." };
+  PLAN_DETAILS[P3] = { who: "구현 담당 에이전트, 보안 검수자가 따로 확인", when: "양식 화면이 검수를 통과한 뒤", where: "계획 확정 차단 코드와 그 규칙 문서", what: "계획 확정을 양식 화면의 «확정:» 버튼으로 받기", how: "차단 코드가 양식의 확정 답도 알아보게 고침. 모바일은 지금처럼 선택 창", why: "계획마다 넣을지 고르고 설명을 보면서 확정하려고", example: "계획 넷 가운데 3번의 체크를 빼고 확정하면 3번은 진행하지 않습니다." };
+  PLAN_DETAILS[P4] = { who: "구현 담당 에이전트", when: "마지막", where: "결정 팝업의 모바일 모드 처리 부분", what: "모바일 모드 동안 만든 아티팩트 목록과 지울지 묻는 질문", how: "게시할 때 기록해 두고 모드를 끄는 순간 질문을 띄움. 삭제는 건마다 확인", why: "모바일에서는 삭제 확인 창이 보이지 않아 정리가 밀리기 때문", example: "모바일에서 페이지 둘을 만든 뒤 모드를 끄면 «둘 다 지움 · 고를 것만 · 모두 둠» 을 묻습니다." };
+  var SPECS = {
+    launch: { title: "학습 발사 설정", note: "판마다 올릴 GPU 와 batch size 를 정합니다. GPU 4 는 두 시간 뒤에 빕니다.", fields: [
+      { id: "place", type: "rows", label: "학습 배치", columns: [
+        { id: "gpu", type: "choice", label: "GPU", options: GPUS },
+        { id: "batch", type: "number", label: "batch size", min: 1, step: 4 } ],
+        rows: [ { id: "a", label: "판 A", value: { gpu: "GPU 3", batch: 8 } }, { id: "b", label: "판 B", value: { gpu: "GPU 4", batch: 8 } } ] },
+      { id: "same", type: "choice", label: "같은 GPU 에 겹치면", options: ["차례로 올림", "함께 올림"], value: "차례로 올림" },
+      { id: "start", type: "text", label: "시작 시각", value: "2026-12-09 09:00" } ],
+      buttons: ["발사 예약", "취소"] },
+    approve: { title: "Jira 댓글 게시 승인", note: "이슈 ABC-123 에 새 댓글로 올라갑니다.", fields: [
+      { id: "body", type: "preview", label: "본문 미리보기", value: "1. keypoint 추론이 실패해도 오류 없이 넘어가던 문제\n   * 원인: 예외가 나면 예비 경로로 계산했음\n   * 수정: 예비 경로 없이 바로 오류를 냄\n   * 확인: 단위 테스트 8건 통과" },
+      { id: "fix", type: "text", label: "수정 요청", value: "", placeholder: "고칠 곳을 적어 주십시오 …" } ],
+      buttons: ["승인", "수정 요청"] },
+    commit: { title: "커밋 묶음 승인", note: "변경 파일 6개를 묶음 셋으로 나눴습니다.", fields: [
+      { id: "groups", type: "multi", label: "커밋할 묶음", options: ["1) refactor: 규칙 문서 2개", "2) feat: 팝업 코드 · 시험 3개", "3) chore: 설정 1개"], value: ["1) refactor: 규칙 문서 2개", "2) feat: 팝업 코드 · 시험 3개", "3) chore: 설정 1개"] },
+      { id: "files", type: "preview", label: "묶음별 파일", value: "1) rules/a.md, rules-lazy/b.md\n2) register.tsx, register.test.tsx, index.d.ts\n3) settings.json" },
+      { id: "msg", type: "text", label: "메시지 수정 요청", value: "", placeholder: "바꿀 제목이 있으면 적어 주십시오 …" } ],
+      buttons: ["고른 묶음 커밋", "취소"] },
+    cleanup: { title: "정리 대상 고르기", note: "지운 것은 되돌릴 수 없습니다. 고르신 뒤에도 삭제 전에 한 번 더 확인합니다.", fields: [
+      { id: "targets", type: "multi", label: "지울 것", options: ["아티팩트: 결정 팝업 A2UI 비교", "아티팩트: 결정 팝업 개편안", "구현용 사본 폴더", "검수용 임시 파일 3개"], value: ["구현용 사본 폴더"] } ],
+      buttons: ["고른 것 지움", "모두 둠"] },
+    judge: { title: "개선 후보 판정", note: "이번 묶음 4건입니다(전체 63건 가운데).", fields: [
+      { id: "verdict", type: "rows", label: "후보", columns: [ { id: "v", type: "choice", label: "판정", options: ["채택", "기각", "보류"] } ],
+        rows: [ { id: "c1", label: "보고 첫 줄에 결론부터", value: { v: "보류" } }, { id: "c2", label: "표 머리글에 방향 표시", value: { v: "보류" } },
+                { id: "c3", label: "커밋 전 파일 수 대조", value: { v: "보류" } }, { id: "c4", label: "검수 지적은 원문 대조 뒤 채택", value: { v: "보류" } } ] } ],
+      buttons: ["판정 반영", "나중에"] },
+    model: { title: "외부 모델 호출 설정", note: "모델 선택지는 이 서버의 모델 목록 파일에서 읽은 것입니다(2026-12-07 판). 목록에 없는 이름은 고를 수 없습니다.", fields: [
+      { id: "who", type: "multi", label: "부를 대상", options: ["Grok", "Codex"], value: [] },
+      { id: "gmodel", type: "choice", label: "Grok 모델", options: GM, showWhen: { field: "who", includes: "Grok" } },
+      { id: "geffort", type: "choice", label: "Grok effort", options: GE, showWhen: { field: "who", includes: "Grok" } },
+      { id: "cmodel", type: "choice", label: "Codex 모델", options: CM, showWhen: { field: "who", includes: "Codex" } },
+      { id: "ceffort", type: "choice", label: "Codex effort", options: CE, showWhen: { field: "who", includes: "Codex" } } ],
+      buttons: ["이 설정으로 호출", "취소"] },
+    figure: { title: "그림 작업 설정", note: "그림을 만들기 전에 정합니다. 그릴 주체는 하나만 고릅니다. 미리 골라진 값은 없습니다.", fields: [
+      { id: "who", type: "choice", label: "그릴 주체", options: ["figure 스킬(코드)", "Codex 이미지 생성", "Grok", "연결된 다른 에이전트"] },
+      { id: "cmodel", type: "choice", label: "Codex 모델", options: CM, showWhen: { field: "who", equals: "Codex 이미지 생성" } },
+      { id: "ceffort", type: "choice", label: "Codex effort", options: CE, showWhen: { field: "who", equals: "Codex 이미지 생성" } },
+      { id: "gmodel", type: "choice", label: "Grok 모델", options: GM, showWhen: { field: "who", equals: "Grok" } },
+      { id: "geffort", type: "choice", label: "Grok effort", options: GE, showWhen: { field: "who", equals: "Grok" } },
+      { id: "lang", type: "choice", label: "그림 안 글자 언어", options: ["영어", "한글"] } ],
+      buttons: ["이 설정으로 그리기", "취소"] },
+    plan: { title: "계획 확인", note: "체크 칸으로 진행할 계획을 고르고, 계획 이름을 누르면 아래에 그 계획의 설명이 나옵니다. 체크를 뺀 계획은 진행하지 않습니다.", fields: [
+      { id: "steps", type: "multi", label: "진행할 계획", options: [P1, P2, P3, P4], value: [P1, P2, P3, P4], details: PLAN_DETAILS },
+      { id: "fix", type: "text", label: "고칠 곳", value: "", placeholder: "고칠 곳이 있으면 적어 주십시오 …" } ],
+      buttons: ["확정: 고른 계획대로 진행", "고칠 곳 있음"] }
+  };
+  var vals = {}, kind = "launch";
+  Object.keys(SPECS).forEach(function (k) {
+    vals[k] = {};
+    SPECS[k].fields.forEach(function (f) {
+      if (f.type === "rows") { vals[k][f.id] = {}; f.rows.forEach(function (r) { vals[k][f.id][r.id] = JSON.parse(JSON.stringify(r.value)); }); }
+      else if (f.type === "multi") { vals[k][f.id] = f.value.slice(); if (f.details) vals[k]["_focus_" + f.id] = f.options[0]; }
+      else vals[k][f.id] = f.value == null ? null : f.value;
+    });
+  });
+  var form = document.getElementById("form"), fjson = document.getElementById("form-json");
+
+  function visible(f, v) {
+    if (!f.showWhen) return true;
+    var x = v[f.showWhen.field];
+    if (f.showWhen.includes != null) return Array.isArray(x) && x.indexOf(f.showWhen.includes) >= 0;
+    return x === f.showWhen.equals;
+  }
+  var W6 = [["who", "누가"], ["when", "언제"], ["where", "어디서"], ["what", "무엇을"], ["how", "어떻게"], ["why", "왜"]];
+  function control(parent, c, get, set, key) {
+    if (c.type === "choice") {
+      c.options.forEach(function (o, i) {
+        parent.appendChild(btn(get() === o ? "on" : "", o, key + "-" + i, function () { set(o); keepFocus(form, drawForm); }));
+      });
+    } else if (c.type === "number") {
+      var lo = c.min == null ? -Infinity : c.min, hi = c.max == null ? Infinity : c.max;
+      var clamp = function (x) { return Math.min(hi, Math.max(lo, x)); };
+      var m = btn(null, "−", key + "-m", function () { set(clamp(get() - (c.step || 1))); keepFocus(form, drawForm); });
+      var p = btn(null, "+", key + "-p", function () { set(clamp(get() + (c.step || 1))); keepFocus(form, drawForm); });
+      m.setAttribute("aria-label", c.label + " 줄이기"); p.setAttribute("aria-label", c.label + " 늘리기");
+      var ni = el("input", "t-numin"); ni.id = "n-" + kind + "-" + key; ni.value = String(get()); ni.setAttribute("inputmode", "numeric"); ni.setAttribute("aria-label", c.label); ni.setAttribute("data-k", key + "-i");
+      ni.addEventListener("input", function () { var x = parseInt(ni.value.replace(/[^0-9]/g, ""), 10); if (!isNaN(x)) set(clamp(x)); });
+      ni.addEventListener("change", function () { drawForm(); });
+      parent.appendChild(m); parent.appendChild(ni); parent.appendChild(p);
+      parent.appendChild(el("span", "t-dim", c.max == null ? "(직접 입력, " + c.min + " 이상)" : "(" + c.min + " ~ " + c.max + ")"));
+    }
+  }
+  function drawForm(msg) {
+    var spec = SPECS[kind], v = vals[kind];
+    Array.prototype.forEach.call(document.querySelectorAll("#form-switch button"), function (b) { b.className = b.getAttribute("data-kind") === kind ? "on" : ""; });
+    form.textContent = "";
+    var h = el("div", "t-h"); h.appendChild(el("span", "t-title", "양식 · " + spec.title)); h.appendChild(el("span", "t-dim", "칸 " + spec.fields.filter(function (f) { return visible(f, v); }).length + "개")); form.appendChild(h);
+    form.appendChild(el("div", "t-dim", spec.note));
+    spec.fields.forEach(function (f) {
+      if (!visible(f, v)) return;
+      var wrap = el("div", "t-field");
+      wrap.appendChild(el("span", "t-lbl", f.label + (f.type === "multi" ? " (여러 개 선택)" : "")));
+      if (f.type === "rows") {
+        f.rows.forEach(function (r) {
+          var box = el("div", "t-rowbox"); box.appendChild(el("span", "t-rowname", r.label));
+          f.columns.forEach(function (c) {
+            var cell = el("div", "t-cell"); cell.appendChild(el("span", "t-lbl", c.label));
+            control(cell, c, function () { return v[f.id][r.id][c.id]; }, function (x) { v[f.id][r.id][c.id] = x; }, f.id + "-" + r.id + "-" + c.id);
+            box.appendChild(cell);
+          });
+          wrap.appendChild(box);
+        });
+      } else if (f.type === "choice") {
+        var row = el("div", "t-row"); control(row, f, function () { return v[f.id]; }, function (x) { v[f.id] = x; }, f.id); wrap.appendChild(row);
+      } else if (f.type === "multi") {
+        var col = el("div", "t-opts");
+        f.options.forEach(function (o, i) {
+          var on = v[f.id].indexOf(o) >= 0;
+          var toggle = function () {
+            if (on) v[f.id] = v[f.id].filter(function (x) { return x !== o; }); else v[f.id] = f.options.filter(function (x) { return x === o || v[f.id].indexOf(x) >= 0; });
+            keepFocus(form, drawForm);
+          };
+          if (!f.details) { col.appendChild(btn(on ? "on" : "", (on ? "[x] " : "[ ] ") + o, f.id + "-" + i, toggle)); return; }
+          var pair = el("div", "t-pair"), chk = btn(on ? "on" : "", on ? "[x]" : "[ ]", f.id + "-c" + i, toggle);
+          chk.setAttribute("aria-label", o + (on ? " 빼기" : " 넣기"));
+          var name = btn(v["_focus_" + f.id] === o ? "cur" : "", o, f.id + "-n" + i, function () { v["_focus_" + f.id] = o; keepFocus(form, drawForm); });
+          pair.appendChild(chk); pair.appendChild(name); col.appendChild(pair);
+        });
+        wrap.appendChild(col);
+        if (f.details) {
+          var cur = v["_focus_" + f.id], d = f.details[cur], box = el("div", "t-detail");
+          box.appendChild(el("div", "t-rowname", cur));
+          var g6 = el("div", "t-grid c2");
+          W6.forEach(function (w, j) { g6.appendChild(el("div", j === 0 ? "hd6 first" : "hd6", w[1])); g6.appendChild(el("div", j === 0 ? "first" : null, d[w[0]])); });
+          box.appendChild(g6);
+          box.appendChild(el("div", "t-exline", "예시: " + d.example));
+          wrap.appendChild(box);
+        }
+      } else if (f.type === "text") {
+        var inp = el("input"); inp.id = "f-" + kind + "-" + f.id; inp.value = v[f.id]; if (f.placeholder) inp.placeholder = f.placeholder; inp.setAttribute("aria-label", f.label);
+        inp.addEventListener("input", function () { v[f.id] = inp.value; }); wrap.appendChild(inp);
+      } else if (f.type === "preview") {
+        wrap.appendChild(el("div", "t-prev", f.value));
+      }
+      form.appendChild(wrap);
+    });
+    var nav = el("div", "t-nav");
+    spec.buttons.forEach(function (name, i) { nav.appendChild(btn(i === 0 ? "go" : "", name, "act" + i, function () { drawForm(answer(name)); })); });
+    form.appendChild(nav);
+    if (msg) form.appendChild(el("div", "t-sent", msg));
+    fjson.textContent = JSON.stringify(spec, null, 1);
+  }
+  function answer(button) {
+    var spec = SPECS[kind], v = vals[kind], lines = ["에이전트에게 돌아가는 답", "[양식 팝업 확인] " + spec.title, "- 누른 버튼: " + button];
+    spec.fields.forEach(function (f) {
+      if (f.type === "preview" || !visible(f, v)) return;
+      if (f.type === "rows") {
+        f.rows.forEach(function (r) {
+          lines.push("- " + r.label + ": " + f.columns.map(function (c) { return (f.columns.length > 1 ? c.label + " " : "") + v[f.id][r.id][c.id]; }).join(" · "));
+        });
+      } else if (f.type === "multi") lines.push("- " + f.label + ": " + (v[f.id].join(", ") || "(없음)"));
+      else lines.push("- " + f.label + ": " + (v[f.id] == null ? "(미선택)" : (String(v[f.id]).trim() || "(없음)")));
+    });
+    return lines.join("\n");
+  }
+  Array.prototype.forEach.call(document.querySelectorAll("#form-switch button"), function (b) {
+    b.addEventListener("click", function () { kind = b.getAttribute("data-kind"); drawForm(); });
+  });
+  drawForm();
+})();
+</script>

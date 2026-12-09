@@ -571,6 +571,18 @@ def test_collect_train_merge_keeps_last_true(monkeypatch):
     out = srv.collect_train()
     assert len(out) == 1 and out[0]["last"] is True
 
+# WHY: 실제 config 의 판 이름 꼴 파일은 공개본에 없다(2026-12-08 사용자 결정). 시험은 범용 이름 꼴을 담은 임시 파일만 본다.
+WF_PATTERN = r"exp-wf-W[123]-[FT]-[a-z]+-s[0-9]+x[0-9]+(?:-e36)?"
+
+
+@pytest.fixture(autouse=True)
+def wf_name_file(tmp_path_factory, monkeypatch):
+    path = tmp_path_factory.mktemp("wf-names") / "names.txt"
+    path.write_text(f"# test\n{WF_PATTERN}\n")
+    monkeypatch.setattr(srv, "WIREFIT_NAME_FILE", path)
+    return path
+
+
 def _run_with(monkeypatch, run, files):
     for name, body in files.items():
         (run / name).write_bytes(body if isinstance(body, bytes) else body.encode())
@@ -592,6 +604,154 @@ def test_read_run_last_from_pth_and_progress_key(tmp_path, monkeypatch):
     run4 = tmp_path / "r4"; run4.mkdir()
     r = _run_with(monkeypatch, run4, {"spec.json": "{}"})
     assert r["last"] is False
+
+def test_read_run_names_direct_wirefit_from_its_spec(tmp_path, monkeypatch):
+    name = "exp-wf-W1-F-det-s42x42"
+    run = tmp_path / name
+    run.mkdir()
+    assert _run_with(monkeypatch, run, {"spec.json": "{}"})["name"] == name
+    assert srv.read_run(1, [(str(tmp_path), "nfs"), *LOCAL])["name"] == "head_runner.py"
+
+
+@pytest.mark.parametrize("body", [
+    None, b"", b"# only\n\n", b"a\nb\n", b"(\n", b".*\n", b"x" * 513, b"\xff\xfe\n", b"a\x00b\n",
+    b"# pad\n" * 700 + b"exp-wf-.*\n",
+])
+def test_wirefit_name_file_missing_or_bad_turns_only_progress_off(tmp_path, monkeypatch, wf_name_file, body):
+    name = "exp-wf-W1-T-det-s42x42"
+    run = tmp_path / name
+    run.mkdir()
+    spec = {"stage1": "wirefit", "wire_loss": "T", "max_iter": 30000, "iters_per_epoch": 7330}
+    monkeypatch.setattr(srv, "_wirefit_log_tail", lambda pid, mounts: b"WF_STEP 7331 task_loss 1.0")
+    other = tmp_path / "r1"
+    other.mkdir()
+    progress = {"band_progress.json": '{"done": 4, "max": 5}', "last.pth": b"x"}
+    on = (_run_with(monkeypatch, run, {"spec.json": json.dumps(spec)}), _run_with(monkeypatch, other, {"spec.json": "{}", **progress}))
+    assert (on[0]["name"], on[0]["done"], on[0]["max_epochs"]) == (name, 2, 5)
+    if body is None:
+        wf_name_file.unlink()
+    else:
+        wf_name_file.write_bytes(body)
+    assert srv.load_wirefit_name(wf_name_file) is None
+    r = _run_with(monkeypatch, run, {})
+    assert (r["name"], r["done"], r["max_epochs"]) == ("head_runner.py", None, None)
+    assert _run_with(monkeypatch, other, {}) == on[1]
+
+
+def test_wirefit_name_file_symlink_dir_and_fifo_are_none(tmp_path, wf_name_file):
+    link = tmp_path / "link.txt"
+    link.symlink_to(wf_name_file)
+    fifo = tmp_path / "fifo.txt"
+    os.mkfifo(fifo)
+    for path in (link, tmp_path, fifo, tmp_path / "missing.txt"):
+        assert srv.load_wirefit_name(path) is None, path.name
+
+
+def test_wirefit_name_file_comments_crlf_and_fullmatch_only(wf_name_file):
+    wf_name_file.write_bytes(b"# c\r\n\r\n  " + WF_PATTERN.encode() + b"  \r\n")
+    pattern = srv.load_wirefit_name(wf_name_file)
+    assert pattern.fullmatch("exp-wf-W2-T-seg-s1x2-e36")
+    assert not pattern.fullmatch("exp-wf-W2-T-seg-s1x2-e36x") and not pattern.fullmatch("xexp-wf-W2-T-seg-s1x2")
+
+
+@pytest.mark.parametrize(("protocol", "loss", "expected"), [("e36", "F", (2, 5)), ("pilot", "T", (2, 5)), ("pilot", "F", (1, 3))])
+def test_wirefit_progress_from_live_stdout(tmp_path, monkeypatch, protocol, loss, expected):
+    suffix = "-e36" if protocol == "e36" else ""
+    run = tmp_path / f"exp-wf-W1-{loss}-det-s42x42{suffix}"
+    run.mkdir()
+    log = tmp_path / "train.log"
+    log.write_text(f"START {run.name}\nWF_STEP 7331 feature_loss 1.2\nWF_STEP 15000 feature_loss ")
+    readlink = os.readlink
+    monkeypatch.setattr(os, "readlink", lambda path: str(log) if path == "/proc/1/fd/1" else readlink(path))
+    spec = {"stage1": "wirefit", "wire_protocol": protocol, "wire_loss": loss, "max_iter": 30000,
+            "iters_per_epoch": 7330, "train_images": 117266, "micro": 8}
+    r = _run_with(monkeypatch, run, {"spec.json": json.dumps(spec)})
+    assert (r["done"], r["max_epochs"], r["last"]) == (*expected, False)
+
+
+def test_wirefit_progress_ignores_other_plates_in_shared_log(tmp_path, monkeypatch):
+    name = "exp-wf-W2-T-seg-s42x42"
+    run = tmp_path / name
+    run.mkdir()
+    spec = {"stage1": "wirefit", "wire_loss": "T", "max_iter": 30000, "iters_per_epoch": 7330}
+    monkeypatch.setattr(srv, "_wirefit_log_tail", lambda pid, mounts: f"WF_STEP 30000 task_loss 1.0\nSTART {name}".encode())
+    r = _run_with(monkeypatch, run, {"spec.json": json.dumps(spec)})
+    assert r["done"] is None
+    monkeypatch.setattr(srv, "_wirefit_log_tail", lambda pid, mounts: b"WF_STEP 2 task_loss 1.0")
+    settings = ["--max-iter-override", "2"]
+    assert srv.read_wirefit_progress(1, settings, run / "spec.json", LOCAL) == (1, 1, None)
+    r = _run_with(monkeypatch, run, {"band_progress.json": '{"done": 4, "max": 5}'})
+    assert (r["done"], r["max_epochs"]) == (4, 5)
+
+
+WF_NAME = "exp-wf-W1-T-det-s42x42"
+WF_SPEC = {"stage1": "wirefit", "wire_loss": "T", "max_iter": 30000, "iters_per_epoch": 7330}
+
+
+def _wf_spec(tmp_path, spec=WF_SPEC):
+    run = tmp_path / WF_NAME
+    run.mkdir(exist_ok=True)
+    path = run / "spec.json"
+    path.write_text(json.dumps(spec))
+    return path
+
+
+def test_wirefit_spec_fifo_does_not_hang(tmp_path, monkeypatch):
+    monkeypatch.setattr(srv, "_wirefit_log_tail", lambda pid, mounts: b"WF_STEP 5 task_loss 1.0")
+    path = _wf_spec(tmp_path)
+    path.unlink()
+    os.mkfifo(path)
+    assert srv.read_wirefit_progress(1, [], path, LOCAL) is None
+
+
+def test_wirefit_spec_symlink_oversize_and_garbage_are_none(tmp_path, monkeypatch):
+    monkeypatch.setattr(srv, "_wirefit_log_tail", lambda pid, mounts: b"WF_STEP 5 task_loss 1.0")
+    path = _wf_spec(tmp_path)
+    assert srv.read_wirefit_progress(1, [], path, LOCAL) == (1, 5, None)
+    real = path.with_name("real.json")
+    path.rename(real)
+    path.symlink_to(real)
+    assert srv.read_wirefit_progress(1, [], path, LOCAL) is None
+    path.unlink()
+    for body in ("[1]", "{", "x" * (srv.MAX_STATE_BYTES + 1), json.dumps({**WF_SPEC, "pad": "x" * srv.MAX_STATE_BYTES})):
+        path.write_text(body)
+        assert srv.read_wirefit_progress(1, [], path, LOCAL) is None, body[:20]
+
+
+@pytest.mark.parametrize(("spec", "step"), [
+    ({"max_iter": 10_000_000, "iters_per_epoch": 1}, 5),
+    ({"max_iter": 100_001, "iters_per_epoch": 1}, 5),
+    ({"max_iter": 30000, "iters_per_epoch": 7330}, 30001),
+])
+def test_wirefit_epoch_values_are_bounded(tmp_path, monkeypatch, spec, step):
+    monkeypatch.setattr(srv, "_wirefit_log_tail", lambda pid, mounts: f"WF_STEP {step} task_loss 1.0".encode())
+    assert srv.read_wirefit_progress(1, [], _wf_spec(tmp_path, {**WF_SPEC, **spec}), LOCAL) is None
+
+
+def test_wirefit_epoch_upper_bound_is_accepted(tmp_path, monkeypatch):
+    monkeypatch.setattr(srv, "_wirefit_log_tail", lambda pid, mounts: b"WF_STEP 100000 task_loss 1.0")
+    spec = _wf_spec(tmp_path, {**WF_SPEC, "max_iter": 100_000, "iters_per_epoch": 1})
+    assert srv.read_wirefit_progress(1, [], spec, LOCAL) == (100000, 100000, None)
+
+
+@pytest.mark.parametrize(("value", "expected"), [("1000", None), ("0", None), ("999", (1, 1, None))])
+def test_wirefit_max_iter_override_bounds(tmp_path, monkeypatch, value, expected):
+    monkeypatch.setattr(srv, "_wirefit_log_tail", lambda pid, mounts: b"WF_STEP 5 task_loss 1.0")
+    assert srv.read_wirefit_progress(1, ["--max-iter-override", value], _wf_spec(tmp_path), LOCAL) == expected
+
+
+def test_non_wirefit_command_line_keeps_name_and_progress(tmp_path, monkeypatch):
+    run = tmp_path / "r1"
+    run.mkdir()
+    (run / "spec.json").write_text(json.dumps(WF_SPEC))
+    monkeypatch.setattr(srv, "_wirefit_log_tail", lambda pid, mounts: b"WF_STEP 5 task_loss 1.0")
+    monkeypatch.setattr(srv, "_ckpt_folder", lambda pid, mounts: (None, []))
+    monkeypatch.setattr(srv, "_fd_dirs", lambda pid, mounts: [])
+    for argv in ("python\0train.py\0" + str(run / "spec.json"), "python\0head_runner.py\0" + str(run / "spec.json")):
+        monkeypatch.setattr(srv, "_read_proc", lambda pid, name, limit, argv=argv: argv if name == "cmdline" else "")
+        r = srv.read_run(1, LOCAL)
+        assert r["name"] in ("train.py", "head_runner.py") and r["done"] is None and r["max_epochs"] is None
+
 
 def test_collect_skips_train_queries_when_gpu_query_fails(monkeypatch, tmp_path):
     calls = []

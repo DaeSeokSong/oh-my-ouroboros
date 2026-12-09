@@ -32,9 +32,14 @@ here (prompt bodies go to _audit/agent-prompts/ through agent-spawn-log.sh, mask
 older half is dropped under an exclusive lock. Config is read next to this script (../config/agent-prompt-gate.json).
 
 Report: `python3 agent-prompt-gate.py --report [--days 7]` prints a GFM table of calls and missing counts per type.
+
+Grok 세션(intent/2026-12-06-grok-session-gate-compat.md): 도구 이름을 grok_compat.claude_name()(같은 폴더 grok_compat.py,
+이름 표는 그 파일에만 있다)으로 바꿔 본다. 그래서 Grok 의 spawn_subagent 도 Agent 와 같이 검사 · 기록된다. 모드와 기록 형식은 그대로다.
+grok_compat.py 를 못 불러오면 Claude 이름은 종전과 같고 표에 기대는 Grok 이름은 종전처럼 건너뛴다(위 실패 방침과 같다).
 REF: knowledge/harness/code-history/scripts__agent-prompt-gate.py.md
 """
 import fcntl
+import importlib.util
 import json
 import os
 import re
@@ -117,11 +122,24 @@ def deny(reason: str) -> None:
     print(json.dumps(out, ensure_ascii=False))
 
 
+def load_grok_compat():
+    sys.dont_write_bytecode = True  # WHY: 하네스 scripts/ 에 __pycache__ 를 남기지 않는다(plan-confirm-gate.py 와 같은 까닭)
+    try:
+        spec = importlib.util.spec_from_file_location("grok_compat", os.path.join(os.path.dirname(os.path.abspath(__file__)), "grok_compat.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def gate() -> int:
     sid, sub, mode = "-", "-", "-"
     try:
         data = json.load(sys.stdin)
-        if not isinstance(data, dict) or data.get("tool_name") not in ("Agent", "Task"):
+        compat = load_grok_compat()
+        tool = data.get("tool_name") if isinstance(data, dict) else None
+        if not isinstance(data, dict) or (compat.claude_name(tool) if compat else tool) not in ("Agent", "Task"):
             return 0
         sid = SAFE_RX.sub("", str(data.get("session_id") or ""))[:8] or "-"
         ti = data.get("tool_input") or {}

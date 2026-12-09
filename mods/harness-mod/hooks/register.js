@@ -5,10 +5,12 @@
 import { atom, read, update } from 'claude-code'
 import { maskOutput, maskText } from './band/mask.js'
 import { replaceMermaidBlocks } from './band/mermaid.js'
-import { BIG_HEIGHT, JIRA_KEY, buildBand, cleanJira, effectiveSplit, padRows, windowBand } from './band/model.js'
+import { FAMILY_BROKEN, askLine, familyState, parseClaim, parseFamilies, shouldAskFamily } from './band/feedback.js'
+import { BIG_HEIGHT, JIRA_KEY, buildBand, cleanJira, effectiveSplit, isDivided, padRows, windowBand } from './band/model.js'
 import { loginWarning, parseExpiry } from './band/login.js'
 import { needsCollect, validCache, wantsBand } from './band/poll.js'
 import { ackText, ackedSet, isOwnNotice, isSessionId, noticeText, parsePending, plan } from './band/propagate.js'
+import { REVIEW_ASK_HEAD, REVIEW_BEAT_ARG, REVIEW_OPENED, holds, isNoState, parseReview, reviewLabel, shouldAsk } from './band/review.js'
 import { themeKind } from './band/theme.js'
 import { toTree, treeRows, treeTexts } from './band/view.js'
 
@@ -107,6 +109,8 @@ async function refresh($) {
       ATTEMPT = HARNESS + '/_cache/band/server.attempt'
       await collectWork($)
       await collectServer($)
+      try { await loadReview($); await watchReview($) } catch { }
+      try { await loadFamilies($); await watchFamily($) } catch { }
       await loadHidden($)
       try { todosOpen = (await $.store.get('band-todos-open')) === true } catch { }
       await loadMask($)
@@ -414,6 +418,159 @@ async function loadLogin($) {
   if (next !== loginExpiry) { loginExpiry = next; $.ui.invalidate('ui.render') }
 }
 
+// REF: 월간 피드백 검토(intent/2026-12-08-monthly-feedback-review.md). 상태는 scripts/feedback_review.py 로만 읽고, 칸 글자 · 차례는 band/review.js 가 정한다.
+// WHY: 5초 다시 그리기마다 프로세스를 띄우지 않는다. 상태 파일과 판정 마커의 수정 시각 · 크기가 바뀌었거나 600000ms(10분)가 지났을 때만 status 를 다시 부른다.
+let review = null
+let reviewSig = ''
+let reviewAt = 0
+let reviewTryAt = 0
+// WHY: «띄운 시각» 이 아니라 이 세션이 이미 창(또는 모바일 글)을 띄운 맡김의 owner_at 이다. 같은 맡김에 두 번 띄우지 않고, 넘겨받거나 다시 맡아 owner_at 이 바뀌면 다시 띄운다(2026-12-08 검수 비차단 8).
+let reviewShownAt = null
+let reviewBeatAt = 0
+let reviewOwnerPrev = null
+let reviewBusy = false
+let lastWorking = null
+const REVIEW_RELOAD_MS = 600000
+// WHY: 나섰다가 못 맡은 세션은 60000ms(1분) 동안 다시 나서지 않는다. 맡을 수 없는 동안 쉬는 세션마다 5초에 한 번씩 python 을 띄우지 않게.
+const REVIEW_TRY_MS = 60000
+// WHY: 창이 떠 있다는 생존 표시는 600000ms(10분)마다 보낸다. 스크립트의 물음 맡김 상한 3600초의 6분의 1이라 한두 번 놓쳐도 만료되지 않는다(2026-12-08 검수 2회차 가).
+const REVIEW_BEAT_MS = 600000
+
+async function statSig($, path) {
+  try { const s = await $.fs.stat(path); return `${s.mtimeMs}:${s.size}` } catch { return '-' }
+}
+
+async function runScript($, cmd) {
+  try { return await $.process.run(['timeout', '4', 'python3', '-I', HARNESS + '/scripts/feedback_review.py', cmd]) } catch { return null }
+}
+
+async function loadReview($, force = false) {
+  const sig = (await statSig($, HARNESS + '/_usage/feedback-review.json')) + '|' + (await statSig($, HARNESS + '/_usage/candidates-reviewed-last'))
+  const now = await nowMs($)
+  if (!force && sig === reviewSig && now - reviewAt < REVIEW_RELOAD_MS) return
+  reviewSig = sig
+  reviewAt = now
+  if (sig === '-|-') { review = null; return }
+  let r = await runScript($, 'status')
+  let next = r && r.exitCode === 0 ? parseReview(r.stdout) : null
+  // WHY: 상태 파일이 없는 동안 사람 판정 한 번이 마커를 갱신해 30일 카운트를 되돌렸다(2026-12-08 검수 2회차 라). 마커로 읽혔으면 init 으로 그 값을 파일에 굳히고 다시 읽는다.
+  if (next && next.source === 'marker') {
+    await runScript($, 'init')
+    const again = await runScript($, 'status')
+    if (again && again.exitCode === 0) next = parseReview(again.stdout) || next
+  }
+  // WHY: 2026-12-08 검수 비차단 6 · 2회차 마: 부르기 실패(timeout · 꼴이 틀린 출력 · 스크립트를 못 여는 exit 2)로 칸이 숨던 것. 출력이 «상태 없음» JSON 인 exit 2 만 칸을 숨기고, 그 밖의 실패는 직전의 유효한 상태를 두고 서명을 비워 다음 주기(5초)에 다시 읽는다.
+  if (r && r.exitCode === 2 && isNoState(r.stdout)) review = null
+  else if (next) review = next
+  else reviewSig = ''
+}
+
+// NEVER: 창을 이 mod 가 그리지 않는다. 결정 팝업 mod 의 /feedback-review 가 맡기(claim) · 창 · 모바일 글 · 생존 표시(beat)를 정하고, 이 mod 는 때가 되면 부르기만 한다(📱 버튼과 같은 $.command.run 길).
+function callReview($, args) {
+  reviewBusy = true
+  void (async () => {
+    try {
+      let text = ''
+      try {
+        const r = await $.command.run(args ? { command: 'feedback-review', args } : { command: 'feedback-review' })
+        text = typeof r?.text === 'string' ? r.text : ''
+      } catch {
+        text = ''
+      }
+      await loadReview($, true)
+      if (!args && review && review.owner === selfSid && (text.startsWith(REVIEW_OPENED) || text.startsWith(REVIEW_ASK_HEAD))) {
+        reviewShownAt = review.ownerAt
+        reviewBeatAt = await nowMs($)
+        // WHY: 결정 팝업 mod 는 명령 처리 안에서 세션에 글을 넣지 못한다(register.tsx 의 mobile-mode 처리 주석, 2026-12-08 실측). 모바일 모드의 물음 글은 타이머 쪽인 여기서 넣는다.
+        if (text.startsWith(REVIEW_ASK_HEAD)) void $.prompt.submit({ text })
+      }
+    } catch {
+    } finally {
+      reviewBusy = false
+      $.ui.invalidate('ui.render')
+    }
+  })()
+}
+
+async function watchReview($) {
+  if (reviewBusy || !review) return
+  const now = await nowMs($)
+  const prev = reviewOwnerPrev
+  reviewOwnerPrev = review.owner
+  // WHY: 맡김이 이 세션에서 다른 세션으로 가거나 풀렸으면 팝업이 beat 에서 «맡은 세션 아님» 을 받고 옛 창을 release 없이 닫는다(2026-12-08 검수 2회차 가 4). 띠가 띄운 기록이 아니라 맡김이 바뀐 것을 본 때가 기준이라 사용자가 직접 부른 창 · 띠 mod 가 다시 시작된 뒤의 창도 닫힌다(검수 3회차 차단 2).
+  if (prev === selfSid && review.owner !== selfSid) {
+    reviewShownAt = null
+    return callReview($, REVIEW_BEAT_ARG)
+  }
+  // WHY: 생존 표시도 띠가 띄운 기록 없이 «이 세션이 만료 전 asking 을 맡음» 이면 보낸다(검수 3회차 차단 2). 창이 실제로 열려 있는지는 팝업이 판정해, 창이 없으면 python 을 띄우지 않는다.
+  if (review.phase === 'asking' && holds(review, selfSid, now) && now - reviewBeatAt >= REVIEW_BEAT_MS) {
+    reviewBeatAt = now
+    return callReview($, REVIEW_BEAT_ARG)
+  }
+  if (now - reviewTryAt < REVIEW_TRY_MS) return
+  const sessions = server && Array.isArray(server.sessions) ? sessionsNow() : null
+  const selfIdle = lastWorking === null ? !!sessions && sessions.some(s => s.sid === selfSid && s.status === 'idle') : !lastWorking
+  if (!shouldAsk({ review, sessions, selfSid, selfIdle, shownAt: reviewShownAt, nowMs: now })) return
+  reviewTryAt = now
+  callReview($, '')
+}
+
+// REF: 피드백 계열(intent/2026-12-08-monthly-feedback-review.md 개정 1 개-3 · 개-5). 등록부는 scripts/feedback_family.py 로만 읽고, 물음 차례 · 글은 band/feedback.js 가 정한다.
+// WHY: 5초 다시 그리기마다 프로세스를 띄우지 않는다. 등록부와 후보 대장의 수정 시각 · 크기가 바뀌었거나 600000ms(10분)가 지났을 때만 status 를 다시 부른다(월간 검토 칸과 같은 방식).
+let families = null
+let famSig = ''
+let famAt = 0
+let famTryAt = 0
+let famBusy = false
+// WHY: 피드백 보기인지는 이 세션의 띠 상태로만 둔다($.store 에 두지 않는다). 다른 세션의 띠로 퍼지지 않게 한다(2026-12-08 개정 1 main 제약 16).
+let feedOpen = false
+
+async function runFamily($, args) {
+  try { return await $.process.run(['timeout', '4', 'python3', '-I', HARNESS + '/scripts/feedback_family.py', ...args]) } catch { return null }
+}
+
+async function loadFamilies($, force = false) {
+  const sig = (await statSig($, HARNESS + '/_evolve/feedback-families.json')) + '|' + (await statSig($, HARNESS + '/_evolve/candidates.tsv'))
+  const now = await nowMs($)
+  if (!force && sig === famSig && now - famAt < REVIEW_RELOAD_MS) return
+  famSig = sig
+  famAt = now
+  if (sig.startsWith('-|')) { families = null; return }
+  const r = await runFamily($, ['status'])
+  const next = r && r.exitCode === 0 ? parseFamilies(r.stdout) : null
+  const state = r && r.exitCode === 2 ? familyState(r.stdout) : null
+  // WHY: 종료 2 의 «없음» · «깨짐» 은 실패가 아니라 상태라 서명을 지우지 않는다(2026-12-08 1차 검수 차단 B-3). 그 밖의 실패(timeout · 꼴이 틀린 출력)는 직전 값을 두고 다음 주기에 다시 읽는다.
+  if (next) families = next
+  else if (state) families = state === 'broken' ? FAMILY_BROKEN : null
+  else famSig = ''
+}
+
+async function watchFamily($) {
+  if (famBusy || !families || families.askDue < 1) return
+  const now = await nowMs($)
+  if (now - famTryAt < REVIEW_TRY_MS) return
+  const sessions = server && Array.isArray(server.sessions) ? sessionsNow() : null
+  const selfIdle = lastWorking === null ? !!sessions && sessions.some(s => s.sid === selfSid && s.status === 'idle') : !lastWorking
+  if (!shouldAskFamily({ feedback: families, sessions, selfSid, selfIdle })) return
+  famTryAt = now
+  famBusy = true
+  void (async () => {
+    try {
+      // NEVER: 물음 맡기를 기록용 통로(feedback_family.py)로 부르지 않는다. 게이트에 막히는 feedback_review.py family-claim 만 쓴다(2026-12-08 1차 검수 차단 A).
+      let r = null
+      try { r = await $.process.run(['timeout', '4', 'python3', '-I', HARNESS + '/scripts/feedback_review.py', 'family-claim', selfSid]) } catch { r = null }
+      const text = r && r.exitCode === 0 ? askLine(parseClaim(r.stdout)) : null
+      // NEVER: 맡지 못했거나(exit 3 · 실패) 글 꼴이 틀리면 세션에 아무것도 넣지 않는다. 물음 글은 계열 id · 배수만 담고 세션이 쓴 글은 싣지 않는다.
+      if (text) void $.prompt.submit({ text })
+      await loadFamilies($, true)
+    } catch {
+    } finally {
+      famBusy = false
+      $.ui.invalidate('ui.render')
+    }
+  })()
+}
+
 const NEWS_ARG = { off: 'off', 끄기: 'off', 끔: 'off', on: 'max', 켜기: 'max', max: 'max', 크게: 'max', min: 'min', 작게: 'min' }
 
 export function register(on) {
@@ -521,6 +678,15 @@ export function register(on) {
     return next(e)
   })
 
+  on('ui.press', { element: 'band-feed' }, async ($, e, next) => {
+    if (e.plugin === 'harness-mod') {
+      feedOpen = !feedOpen
+      try { await update($, SCROLL, () => 0) } catch { }
+      $.ui.invalidate('ui.render')
+    }
+    return next(e)
+  })
+
   on('ui.press', { element: 'band-big' }, async ($, e, next) => {
     await setBig($, !(await isBig($)))
     return next(e)
@@ -622,8 +788,9 @@ export function register(on) {
     const newsState = await read($, NEWS)
     const news = NEWS_LABEL[newsState] || ''
     const mobileOn = (await read($, MOBILE)) === true
+    lastWorking = typeof e.props.isWorking === 'boolean' ? e.props.isWorking : null
     const rows = buildBand({ work, server, selfSid, columns, expanded, split, hidden, confirmSid: liveConfirm(), big: height >= BIG_HEIGHT, todosOpen, maskOn, mobileOn, news, newsState, login: loginWarning(loginExpiry, Date.now()),
-      jira: { open: jiraOpen, loading: jira.loading, error: jira.error, items: jira.items } })
+      jira: { open: jiraOpen, loading: jira.loading, error: jira.error, items: jira.items }, review: reviewLabel(review, Date.now()), feedback: families, feedbackOpen: feedOpen })
     let mine
     if (expanded) {
       const other = theirs ? Math.max(1, treeRows(theirs)) : 0
@@ -640,7 +807,7 @@ export function register(on) {
         w.auto = full.auto
         w.big = full.big
         // WHY: 다른 그림 줄 수는 어림(빈 Box 도 1줄로 센다)이라 실제가 0줄이면 트리가 maxRows 와 같아져 휠 신호가 안 온다(qa 2026-10-23). 채움 줄을 한 줄 더 붙여 어림이 한 줄 넘쳐도 트리가 maxRows 보다 크게 한다.
-        w.rows = [...w.rows, ...padRows(lastMaxRows + 2 - other - (w.handle ? 1 : 0) - w.rows.length)]
+        w.rows = [...w.rows, ...padRows(lastMaxRows + 2 - other - (w.handle ? 1 : 0) - w.rows.length, isDivided(rows))]
         scrollMode = true
       }
       w.fits = fits

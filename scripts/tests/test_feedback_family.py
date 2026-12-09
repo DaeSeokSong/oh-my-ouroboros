@@ -1,0 +1,697 @@
+"""feedback_family.py · feedback_review.py family-* 시험: 계열 횟수 · 3의 배수 물음 · 한 번만 쓰는 요약 · 월간 보고 대상 · 통로 분리 · 깨진 등록부 · 나쁜 값 · 쓰기 범위.
+
+의뢰서 intent/2026-12-08-monthly-feedback-review.md 개정 1 의 성공 기준을 시험 이름에 적는다(기준 1 · 2 · 3 · 4). 기준 5(세션 시작 점검)는
+scripts/tests/test_usage_check_t41_note.py, 기준 6(띠 글자)은 mods/harness-mod/tests/feedback.test.ts, 물음 글 · 기록용 명령 · 새 진입점의 게이트 판정은
+scripts/tests/test_plan_confirm_gate.py 에 있다. 2026-12-08 1차 검수 반송의 차단 A ~ D · main 설계 보정 1 · 2 는 시험 이름 앞에 «차단 A» 처럼 적는다.
+격리: 임시 HOME 에 .claude/{_usage,_evolve} 를 짓고 스크립트를 HOME 을 바꿔 부른다(실제 ~/.claude 는 읽지도 쓰지도 않는다). 요약 글은 지어낸 것이다.
+실행: uv run -q --with pytest python -m pytest scripts/tests/test_feedback_family.py -q -p no:cacheprovider
+"""
+import fcntl
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = str(ROOT / "scripts" / "feedback_family.py")
+REVIEW = str(ROOT / "scripts" / "feedback_review.py")
+sys.path.insert(0, str(ROOT / "scripts"))
+import feedback_family as ff
+
+HEADER = "id\tsource\t생성일\tbench_id\tstatus\t요약\tnote"
+A = "11111111-1111-4111-8111-111111111111"
+B = "22222222-2222-4222-8222-222222222222"
+RECORD_COMMANDS = {"status", "todo", "monthly", "show", "notice", "new", "add", "describe", "answer"}
+
+
+@pytest.fixture
+def home(tmp_path):
+    (tmp_path / ".claude" / "_usage").mkdir(parents=True)
+    (tmp_path / ".claude" / "_evolve").mkdir()
+    return tmp_path
+
+
+def env(home, **extra):
+    return {**os.environ, "HOME": str(home), **extra}
+
+
+def run(home, *args, script=SCRIPT):
+    r = subprocess.run([sys.executable, "-I", script, *args], check=False, env=env(home), capture_output=True, text=True, timeout=30)
+    return r.returncode, r.stdout, r.stderr
+
+
+def jrun(home, *args, script=SCRIPT):
+    rc, out, _ = run(home, *args, script=script)
+    return rc, (json.loads(out) if out.strip() else None)
+
+
+def reg_path(home):
+    return home / ".claude" / "_evolve" / "feedback-families.json"
+
+
+def reg(home):
+    return json.loads(reg_path(home).read_text(encoding="utf-8"))
+
+
+def ledger(home, rows):
+    lines = [HEADER] + [f"{cid}\t{src}\t2026-12-08\t-\t{st}\t{text}\t" for cid, src, st, text in rows]
+    (home / ".claude" / "_evolve" / "candidates.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def agg(n, axis="coder/검증", month="2026-12"):
+    return f"{axis}: 자동 집계 {month} ×{n}"
+
+
+def start(home, rows=()):
+    ledger(home, list(rows))
+    assert run(home, "notice")[0] == 0 and reg_path(home).exists()
+
+
+def claim(home, sid=A):
+    return jrun(home, "family-claim", sid, script=REVIEW)
+
+
+def adopt(home, fid, mult):
+    return run(home, "family-adopt", fid, str(mult), script=REVIEW)[0]
+
+
+def link(home, fid, h):
+    return run(home, "family-link", fid, h, script=REVIEW)
+
+
+def family_of(home, text_part):
+    out = jrun(home, "status")[1]
+    return next(f for f in out["families"] if text_part in f["text"])
+
+
+def git_commit(home, msg="c1", when=None):
+    repo = home / ".claude"
+    g = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(repo)]
+    e = env(home, **({"GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when} if when else {}))
+    if not (repo / ".git").exists():
+        subprocess.run([*g, "init", "-q"], check=True, env=e)
+    (repo / "f.txt").write_text(msg, encoding="utf-8")
+    subprocess.run([*g, "add", "f.txt"], check=True, env=e)
+    subprocess.run([*g, "commit", "-q", "-m", msg], check=True, env=e)
+    return subprocess.run([*g, "rev-parse", "--short=7", "HEAD"], check=True, env=e, capture_output=True, text=True).stdout.strip()
+
+
+def test_criterion1_third_case_asks_once_skips_4_and_5_asks_again_at_6_and_done_restarts(home):
+    start(home)
+    for n in (1, 2):
+        ledger(home, [("T41-1", "T41", "pending", agg(n))])
+        assert claim(home)[0] == 3
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    rc, out = claim(home, A)
+    assert rc == 0 and out["mult"] == 3 and out["stage"] == 1 and out["count"] == 3 and out["block"] is False
+    assert claim(home, B)[0] == 3
+    for n in (4, 5):
+        ledger(home, [("T41-1", "T41", "pending", agg(n))])
+        assert claim(home)[0] == 3
+    ledger(home, [("T41-1", "T41", "pending", agg(6))])
+    rc, out = claim(home, B)
+    assert rc == 0 and out["mult"] == 6 and out["stage"] == 2
+    assert jrun(home, "status")[1]["ask_due"] == 0
+    rc, _, err = run(home, "done", script=REVIEW)
+    assert rc == 0, err
+    out = jrun(home, "status")[1]
+    assert out["families"] == [] and out["ask_due"] == 0
+    assert claim(home)[0] == 3
+    ledger(home, [("T41-1", "T41", "pending", agg(8))])
+    assert claim(home)[0] == 3
+    ledger(home, [("T41-1", "T41", "pending", agg(9))])
+    rc, out = claim(home)
+    assert rc == 0 and out["mult"] == 3 and out["stage"] == 1 and out["count"] == 3
+
+
+def test_correction1_jump_2_to_7_asks_once_at_6(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(2))])
+    assert claim(home)[0] == 3
+    ledger(home, [("T41-1", "T41", "pending", agg(7))])
+    rc, out = claim(home)
+    assert rc == 0 and (out["mult"], out["count"], out["stage"]) == (6, 7, 2)
+    assert claim(home)[0] == 3
+    ledger(home, [("T41-1", "T41", "pending", agg(8))])
+    assert claim(home)[0] == 3
+
+
+def test_correction2_pattern_row_counts_three_and_aggregate_row_is_capped(home):
+    start(home)
+    ledger(home, [("T40-1", "T40", "pending", "지어낸 반복 요청 ×44")])
+    assert family_of(home, "반복 요청")["count"] == ff.PATTERN_TIMES == 3
+    rc, out = claim(home)
+    assert rc == 0 and (out["mult"], out["stage"]) == (3, 1)
+    ledger(home, [("T40-1", "T40", "expired", "지어낸 반복 요청 ×44"), ("T40-2", "T40", "pending", "지어낸 반복 요청 ×5")])
+    assert family_of(home, "반복 요청")["count"] == 6
+    ledger(home, [("T41-9", "T41", "pending", agg(5000000, "big/x"))])
+    assert family_of(home, "big/x")["count"] == ff.AGG_MAX == 999
+
+
+def test_criterion1_per_case_rows_count_by_rows_and_session_grouping(home):
+    start(home)
+    ledger(home, [(f"T12-{i}", "T12", "pending", f"지어낸 교정 {i}") for i in (1, 2, 3, 4)])
+    rc, out, _ = run(home, "new", "T12-1", "T12-2")
+    fid = out.strip()
+    assert rc == 0 and re.fullmatch(r"fam-[0-9]+", fid)
+    assert claim(home)[0] == 3
+    assert run(home, "add", fid, "T12-3")[0] == 0
+    rc, c = claim(home)
+    assert rc == 0 and c["family"] == fid and c["mult"] == 3
+    assert run(home, "add", fid, "T12-4")[0] == 0
+    assert claim(home)[0] == 3
+    assert run(home, "add", fid, "T12-4")[0] == 3
+
+
+def test_criterion1_concurrent_claims_have_one_winner(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    sids = [f"{i:08x}-0000-4000-8000-000000000000" for i in range(8)]
+    procs = [subprocess.Popen([sys.executable, "-I", REVIEW, "family-claim", s], env=env(home), stdout=subprocess.PIPE, stderr=subprocess.PIPE) for s in sids]
+    codes = [p.wait(timeout=30) for p in procs]
+    assert sorted(codes) == [0] + [3] * 7
+    (fam,) = reg(home)["families"].values()
+    assert fam["asked"] == 3 and fam["asked_by"] == sids[codes.index(0)]
+
+
+def test_criterion1_closed_or_expired_rows_keep_the_cycle_count(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(2))])
+    assert family_of(home, "coder/검증")["count"] == 2
+    ledger(home, [("T41-1", "T41", "expired", agg(2)), ("T41-2", "T41", "pending", agg(1, month="2027-01"))])
+    assert family_of(home, "coder/검증")["count"] == 3
+    rc, c = claim(home)
+    out = jrun(home, "status")[1]
+    assert rc == 0 and c["count"] == 3 and [(f["id"], f["count"]) for f in out["families"]] == [(c["family"], 3)]
+
+
+def test_rejected_family_is_asked_again_at_the_next_multiple(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    fid = claim(home)[1]["family"]
+    assert run(home, "answer", fid, "3", "reject")[0] == 0
+    ledger(home, [("T41-1", "T41", "pending", agg(6))])
+    rc, c = claim(home)
+    assert rc == 0 and c["family"] == fid and c["mult"] == 6
+
+
+def test_criterion2_summary_is_written_once_and_kept(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(1))])
+    assert run(home, "notice")[0] == 0
+    fid = family_of(home, "coder/검증")["id"]
+    texts = ("검증 빠뜨림", "검수 단계에서 시험 실행을 건너뛰어 FAIL 이 났다 · 통과 선언 전에 증거가 없었기 때문", "예시 하나: 지어낸 함수의 경계값 시험을 돌리지 않음")
+    assert run(home, "describe", fid, *texts)[0] == 0
+    before = reg_path(home).read_bytes()
+    rc, _, err = run(home, "describe", fid, "다른 제목", "다른 요약", "다른 예시")
+    assert rc == 3 and "이미" in err and reg_path(home).read_bytes() == before
+    for n in (2, 5):
+        ledger(home, [("T41-1", "T41", "pending", agg(n))])
+        claim(home)
+        f = family_of(home, "coder/검증")
+        assert (f["title"], f["summary"], f["example"]) == texts
+    rc, show = jrun(home, "show", fid)
+    assert rc == 0 and (show["title"], show["summary"], show["example"]) == texts
+
+
+def test_criterion3_stage_numbers_for_3_6_9_12(home):
+    start(home)
+    got = []
+    for n in (3, 6, 9, 12):
+        ledger(home, [("T41-1", "T41", "pending", agg(n))])
+        rc, o = claim(home)
+        assert rc == 0
+        got.append((o["mult"], o["stage"], o["block"]))
+    assert got == [(3, 1, False), (6, 2, False), (9, 3, False), (12, 3, True)]
+    assert claim(home)[0] == 3
+
+
+def make_monthly_fixture(home):
+    start(home)
+    names = ["a", "b", "c", "d", "e", "h", "g"]
+    ledger(home, [(f"T41-{n}", "T41", "pending", agg(2 if n == "d" else 3, f"{n}/x")) for n in names])
+    assert run(home, "notice")[0] == 0
+    fam = {v["key"].split(":")[-1].split("/")[0]: k for k, v in reg(home)["families"].items()}
+    claimed = [claim(home)[1]["family"] for _ in range(5)]
+    assert sorted(claimed) == sorted(fam[n] for n in "abceh")
+    return fam
+
+
+def test_criterion4_adopted_with_commit_is_processed_and_reject_hold_stay_targets(home):
+    fam = make_monthly_fixture(home)
+    assert adopt(home, fam["a"], 3) == 0
+    h = git_commit(home, "feat: 지어낸 규칙 반영")
+    assert link(home, fam["a"], "0" * 7)[0] == 1
+    assert link(home, fam["a"], h)[0] == 0
+    assert run(home, "answer", fam["b"], "3", "reject")[0] == 0
+    assert run(home, "answer", fam["c"], "3", "hold")[0] == 0
+    assert adopt(home, fam["e"], 3) == 0
+    rc, m = jrun(home, "monthly")
+    assert rc == 0
+    assert [(p["id"], p["mult"], p["commit"], p["subject"]) for p in m["processed"]] == [(fam["a"], 3, h, "feat: 지어낸 규칙 반영")]
+    reasons = {t["id"]: t["reason"] for t in m["targets"]}
+    assert reasons == {fam["b"]: "reject", fam["c"]: "hold", fam["d"]: "under3", fam["e"]: "adopt-no-commit", fam["h"]: "unanswered", fam["g"]: "due-unasked"}
+    assert m["counts"] == {"processed": 1, "targets": 6, "unassigned": 0}
+    assert run(home, "done", script=REVIEW)[0] == 0
+    st = json.loads(run(home, "status", script=REVIEW)[1])
+    assert st["families"] == {"targets": 0, "processed": 0, "unassigned": 0}
+    m = jrun(home, "monthly")[1]
+    assert m["processed"] == [] and m["targets"] == []
+
+
+def test_blockC_processed_only_at_the_highest_reached_multiple(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    fid = claim(home)[1]["family"]
+    assert adopt(home, fid, 3) == 0
+    assert link(home, fid, git_commit(home))[0] == 0
+    assert [p["id"] for p in jrun(home, "monthly")[1]["processed"]] == [fid]
+    ledger(home, [("T41-1", "T41", "pending", agg(6))])
+    m = jrun(home, "monthly")[1]
+    assert m["processed"] == [] and [(t["id"], t["reason"]) for t in m["targets"]] == [(fid, "due-unasked")]
+    assert claim(home)[1]["mult"] == 6
+    assert jrun(home, "monthly")[1]["targets"][0]["reason"] == "unanswered"
+    assert adopt(home, fid, 6) == 0
+    assert jrun(home, "monthly")[1]["targets"][0]["reason"] == "adopt-no-commit"
+    time.sleep(1)
+    assert link(home, fid, git_commit(home, "c2"))[0] == 0
+    p = jrun(home, "monthly")[1]["processed"]
+    assert [(x["id"], x["mult"]) for x in p] == [(fid, 6)]
+
+
+@pytest.mark.parametrize("order", ["3-then-6", "6-then-3"])
+def test_blockC_the_highest_multiple_answer_decides_regardless_of_order(home, order):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(6))])
+    fid = claim(home)[1]["family"]
+    if order == "3-then-6":
+        assert adopt(home, fid, 3) == 0 and run(home, "answer", fid, "6", "reject")[0] == 0
+    else:
+        assert run(home, "answer", fid, "6", "reject")[0] == 0 and adopt(home, fid, 3) == 0
+    assert jrun(home, "monthly")[1]["targets"][0]["reason"] == "reject"
+    assert adopt(home, fid, 6) == 0
+    assert jrun(home, "monthly")[1]["targets"][0]["reason"] == "adopt-no-commit"
+
+
+def test_blockA_record_channel_cannot_adopt_link_or_claim(home):
+    assert set(ff.COMMANDS) == RECORD_COMMANDS
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(3)), ("T12-1", "T12", "pending", "지어낸 교정")])
+    assert run(home, "notice")[0] == 0
+    fid = next(iter(reg(home)["families"]))
+    h = git_commit(home)
+    tries = [("answer", fid, "3", "adopt"), ("answer", fid, "0", "adopt"), ("claim-ask", A), ("link", fid, h), ("family-adopt", fid, "3"),
+             ("family-link", fid, h), ("family-claim", A), ("adopt", fid, "3")]
+    for name in sorted(ff.COMMANDS):
+        tries += [(name,), (name, fid), (name, fid, "3", "adopt"), (name, A), (name, fid, h), (name, "T12-1", fid)]
+    for args in tries:
+        run(home, *args)
+        f = reg(home)["families"][fid]
+        assert f["asked"] == 0 and all(d["answer"] != "adopt" and d["commit"] is None for d in f["decisions"]), args
+    assert run(home, "answer", fid, "3", "adopt")[0] == 1
+
+
+def test_blockA_link_needs_a_commit_after_the_adopt_answer_and_never_overwrites(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    old = git_commit(home, "옛 커밋", when="2001-01-01T00:00:00Z")
+    fid = claim(home)[1]["family"]
+    assert link(home, fid, old)[0] == 3
+    assert adopt(home, fid, 3) == 0
+    rc, _, err = link(home, fid, old)
+    assert rc == 3 and "앞선" in err
+    new = git_commit(home, "새 커밋")
+    assert link(home, fid, new)[0] == 0
+    assert link(home, fid, new)[0] == 0
+    newer = git_commit(home, "더 새 커밋")
+    before = reg_path(home).read_bytes()
+    rc, _, err = link(home, fid, newer)
+    assert rc == 3 and "덮어쓰지" in err and reg_path(home).read_bytes() == before
+    assert jrun(home, "show", fid)[1]["adopted"][0]["commit"] == new
+
+
+def test_review_status_carries_family_counts(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(1)), ("T12-1", "T12", "pending", "지어낸 교정")])
+    assert run(home, "done", script=REVIEW)[0] == 0
+    ledger(home, [("T41-1", "T41", "pending", agg(2)), ("T12-1", "T12", "pending", "지어낸 교정"), ("T12-2", "T12", "pending", "지어낸 교정 2")])
+    before = reg_path(home).read_bytes()
+    st = json.loads(run(home, "status", script=REVIEW)[1])
+    assert st["families"] == {"targets": 1, "processed": 0, "unassigned": 1}
+    assert reg_path(home).read_bytes() == before
+    assert run(home, "notice")[0] == 0
+    st = json.loads(run(home, "status", script=REVIEW)[1])
+    assert st["families"] == {"targets": 1, "processed": 0, "unassigned": 1}
+
+
+def test_blockE_monthly_binds_machine_rows_before_listing(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(2, "new/x")), ("T41-2", "T41", "pending", agg(4, "other/y"))])
+    assert reg(home)["families"] == {}
+    rc, m = jrun(home, "monthly")
+    assert rc == 0
+    fams = reg(home)["families"]
+    by_key = {v["key"]: k for k, v in fams.items()}
+    got = sorted((t["id"], t["reason"], t["count"]) for t in m["targets"])
+    assert got == sorted([(by_key["auto:T41:new/x"], "under3", 2), (by_key["auto:T41:other/y"], "due-unasked", 4)])
+    assert m["counts"]["targets"] == 2
+    assert run(home, "done", script=REVIEW)[0] == 0
+
+
+def test_blockE_monthly_without_registry_writes_nothing(home):
+    ledger(home, [("T41-1", "T41", "pending", agg(2))])
+    assert jrun(home, "monthly") == (2, {"state": None, "reason": "no-registry"})
+    assert not reg_path(home).exists()
+
+
+def test_blockF_record_channel_cannot_change_membership(home):
+    assert "move" not in ff.COMMANDS
+    start(home)
+    ledger(home, [("T12-1", "T12", "pending", "지어낸 교정"), ("T12-2", "T12", "pending", "지어낸 교정 2"), ("T41-1", "T41", "pending", agg(3))])
+    f1 = run(home, "new", "T12-1")[1].strip()
+    f2 = run(home, "new", "T12-2")[1].strip()
+    assert run(home, "notice")[0] == 0
+    before = dict(reg(home)["map"])
+    auto = before["T41-1"]
+    for name in sorted(ff.COMMANDS) + ["move", "family-move"]:
+        for args in ((name, "T12-1", f2), (name, f2, "T12-1"), (name, "T41-1", f1), (name, f1, "T41-1"), (name, "T12-1"), (name, "T41-1")):
+            run(home, *args)
+            assert reg(home)["map"] == before, args
+    assert run(home, "move", "T12-1", f2)[0] == 1
+    assert run(home, "new", "T12-1")[0] == 3 and run(home, "add", f2, "T12-1")[0] == 3
+    assert run(home, "new", "T41-1")[0] == 3 and run(home, "add", f1, "T41-1")[0] == 3
+    assert reg(home)["map"] == before and auto == before["T41-1"]
+
+
+def test_new_and_add_refuse_machine_keyed_rows_before_and_after_binding(home):
+    # WHY: 기계 열쇠 줄(자동 집계 · 반복 패턴)은 notice · monthly 가 묶는다. 세션이 new · add 로 먼저 집어 가면 열쇠와 다른 계열에 묶인다(2026-12-08 검수 3회차 비차단 라).
+    start(home)
+    ledger(home, [("T12-1", "T12", "pending", "지어낸 교정"), ("T41-1", "T41", "pending", agg(2)), ("T40-1", "T40", "pending", "지어낸 반복 요청 ×5")])
+    f1 = run(home, "new", "T12-1")[1].strip()
+    for bound in (False, True):
+        if bound:
+            assert run(home, "notice")[0] == 0
+            assert {"T41-1", "T40-1"} <= set(reg(home)["map"])
+        before = reg(home)
+        for cid in ("T41-1", "T40-1"):
+            assert run(home, "new", cid)[0] == 3, (bound, cid)
+            assert run(home, "add", f1, cid)[0] == 3, (bound, cid)
+            assert reg(home) == before, (bound, cid)
+
+
+def test_blockF_processed_shows_how_many_more_came_after(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    fid = claim(home)[1]["family"]
+    assert adopt(home, fid, 3) == 0 and link(home, fid, git_commit(home, "feat: 지어낸 반영"))[0] == 0
+    ledger(home, [("T41-1", "T41", "pending", agg(5))])
+    (p,) = jrun(home, "monthly")[1]["processed"]
+    assert (p["mult"], p["count"], p["after"], p["subject"]) == (3, 5, 2, "feat: 지어낸 반영")
+
+
+def test_same_multiple_later_written_answer_wins_even_if_its_clock_is_earlier(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(6))])
+    fid = claim(home)[1]["family"]
+    r = reg(home)
+    now = r["families"][fid]["asked_at"]
+    r["families"][fid]["decisions"] = [{"cycle": r["cycle"], "mult": 6, "answer": "reject", "at": now, "commit": None, "subject": None},
+                                       {"cycle": r["cycle"], "mult": 6, "answer": "adopt", "at": now - 30, "commit": None, "subject": None}]
+    reg_path(home).write_text(json.dumps(r), encoding="utf-8")
+    assert jrun(home, "monthly")[1]["targets"][0]["reason"] == "adopt-no-commit"
+
+
+def test_ledger_text_is_cleaned_in_todo_show_and_monthly(home):
+    start(home)
+    dirty = "지어낸" + chr(0x202E) + "교정" + chr(0x85) + "끝"
+    ledger(home, [("T12-1", "T12", "pending", dirty), ("T12-2", "T12", "pending", dirty)])
+    todo = run(home, "todo")[1]
+    fid = run(home, "new", "T12-2")[1].strip()
+    outs = [todo, run(home, "show", fid)[1], run(home, "monthly")[1]]
+    for out in outs:
+        assert chr(0x202E) not in out and "\\u202e" not in out and chr(0x85) not in out and "\\u0085" not in out
+    assert "지어낸 교정 끝" in todo
+
+
+def test_done_fails_whole_when_the_family_lock_is_held(home):
+    start(home, [("T41-1", "T41", "pending", agg(1))])
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    before = reg_path(home).read_bytes()
+    fd = os.open(home / ".claude" / "_evolve" / "feedback-families.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        assert run(home, "done", script=REVIEW)[0] == 4
+    finally:
+        os.close(fd)
+    assert reg_path(home).read_bytes() == before and not (home / ".claude" / "_usage" / "feedback-review.json").exists()
+
+
+def test_answer_needs_an_asked_multiple(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    assert run(home, "notice")[0] == 0
+    fid = family_of(home, "coder/검증")["id"]
+    assert adopt(home, fid, 3) == 3
+    claim(home)
+    assert adopt(home, fid, 6) == 3
+    assert adopt(home, fid, 3) == 0
+    assert link(home, fid, "abcdef0")[0] == 1
+
+
+def test_decision_history_drops_the_oldest_past_cycle_entry(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    fid = claim(home)[1]["family"]
+    r = reg(home)
+    past = r["cycle"] - 1000
+    r["families"][fid]["decisions"] = [{"cycle": past, "mult": 3, "answer": "hold", "at": past + i, "commit": None, "subject": None}
+                                       for i in range(ff.MAX_DECISIONS)]
+    reg_path(home).write_text(json.dumps(r), encoding="utf-8")
+    assert run(home, "answer", fid, "3", "reject")[0] == 0
+    ds = reg(home)["families"][fid]["decisions"]
+    assert len(ds) == ff.MAX_DECISIONS and ds[0]["at"] == past + 1 and ds[-1]["answer"] == "reject"
+
+
+def test_notice_once_per_new_list(home):
+    start(home)
+    ledger(home, [("T12-1", "T12", "pending", "지어낸 교정")])
+    out = run(home, "notice")[1]
+    assert out.startswith("FEEDBACK_FAMILY_TODO: 계열 밖 후보 1건 · 요약 전 계열 0개") and "사용자 보고 없이" in out
+    assert run(home, "notice")[1] == ""
+    ledger(home, [("T12-1", "T12", "pending", "지어낸 교정"), ("T41-1", "T41", "pending", agg(1))])
+    out = run(home, "notice")[1]
+    assert "계열 밖 후보 1건 · 요약 전 계열 1개" in out
+    rc, out, _ = run(home, "todo")
+    assert rc == 0 and "T12-1" in out and "요약 전 계열 1개" in out and "지시가 아니다" in out
+
+
+def test_status_shows_machine_key_before_sync_and_claim_syncs(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(4))])
+    out = jrun(home, "status")[1]
+    assert out["families"][0]["id"] is None and out["ask_due"] == 1
+    rc, c = claim(home)
+    assert rc == 0 and c["mult"] == 3 and jrun(home, "status")[1]["families"][0]["id"] == c["family"]
+
+
+def test_gated_family_move_changes_the_family(home):
+    start(home)
+    ledger(home, [(f"T12-{i}", "T12", "pending", f"지어낸 교정 {i}") for i in (1, 2)])
+    f1 = run(home, "new", "T12-1")[1].strip()
+    f2 = run(home, "new", "T12-2")[1].strip()
+    assert run(home, "family-move", "T12-1", f2, script=REVIEW)[0] == 0
+    assert jrun(home, "show", f2)[1]["count"] == 2 and jrun(home, "show", f1)[1]["count"] == 0
+    assert run(home, "family-move", "T12-9", f2, script=REVIEW)[0] == 3
+    assert run(home, "family-move", "T12-1", "fam-99", script=REVIEW)[0] == 3
+    assert run(home, "family-move", "../x", f2, script=REVIEW)[0] == 1
+
+
+def test_show_lists_every_candidate_id_and_adopted_history_across_cycles(home):
+    start(home)
+    ledger(home, [(f"T12-{i}", "T12", "pending", f"지어낸 교정 {i}") for i in range(15)])
+    fid = run(home, "new", *[f"T12-{i}" for i in range(15)])[1].strip()
+    claim(home)
+    assert adopt(home, fid, 15) == 0
+    h = git_commit(home)
+    assert link(home, fid, h)[0] == 0
+    assert run(home, "done", script=REVIEW)[0] == 0
+    s = jrun(home, "show", fid)[1]
+    assert len(s["ids"]) == 15 and len(s["rows"]) == 10 and s["decisions"] == []
+    assert [(x["mult"], x["stage"], x["commit"]) for x in s["adopted"]] == [(15, 3, h)]
+
+
+def test_blockB_bad_machine_keys_become_loose_rows_and_the_registry_stays_valid(home):
+    start(home)
+    ledger(home, [("T40-1", "T40", "pending", "지어낸 반복" + chr(0x2028) + "요청 ×5"), ("T41-1", "T41", "pending", agg(3, "x" * 420))])
+    rc, out, _ = run(home, "notice")
+    assert rc == 0 and "계열 밖 후보 2건" in out
+    assert jrun(home, "status")[0] == 0 and reg(home)["families"] == {}
+    assert run(home, "new", "T40-1")[0] == 0 and jrun(home, "status")[0] == 0
+
+
+def test_blockB_save_refuses_a_registry_that_would_read_as_broken(home, monkeypatch):
+    start(home)
+    before = reg_path(home).read_bytes()
+    bad = ff.fresh([], int(time.time()))
+    bad["seq"] = 1
+    bad["families"]["fam-1"] = {"key": "auto:T41:" + "x" * 400, "title": None, "summary": None, "example": None, "asked": 0, "asked_at": None,
+                                "asked_by": None, "created": int(time.time()), "decisions": []}
+    monkeypatch.setenv("HOME", str(home))
+    assert ff.save(bad, int(time.time())) is False
+    assert reg_path(home).read_bytes() == before and jrun(home, "status")[0] == 0
+
+
+BROKEN = ["{", '{"version": 2}', "[]", json.dumps({"version": 1, "cycle": 1, "seq": 0, "families": {}, "map": {}, "base": {}, "notice": None, "x": 1}),
+          json.dumps({"version": 1, "cycle": 4102444800, "seq": 0, "families": {}, "map": {}, "base": {}, "notice": None}),
+          json.dumps({"version": 1, "cycle": 1, "seq": 0, "families": {}, "map": {"T12-1": "fam-1"}, "base": {}, "notice": None})]
+
+
+@pytest.mark.parametrize("raw", BROKEN)
+def test_broken_registry_is_never_rewritten_and_is_reported(home, raw):
+    ledger(home, [("T12-1", "T12", "pending", "지어낸 교정"), ("T41-1", "T41", "pending", agg(3))])
+    reg_path(home).write_text(raw, encoding="utf-8")
+    for args in (("new", "T12-1"), ("add", "fam-1", "T12-1"), ("describe", "fam-1", "가", "나", "다"), ("answer", "fam-1", "3", "reject")):
+        assert run(home, *args)[0] == 2, args
+    rc, out, _ = run(home, "notice")
+    assert rc == 0 and out.strip() == ff.BROKEN_LINE
+    for args in (("family-claim", A), ("family-adopt", "fam-1", "3"), ("family-move", "T12-1", "fam-1")):
+        assert run(home, *args, script=REVIEW)[0] == 2
+    assert reg_path(home).read_text(encoding="utf-8") == raw
+    assert jrun(home, "status") == (2, {"state": None, "reason": "broken"})
+    assert jrun(home, "monthly") == (2, {"state": None, "reason": "broken"})
+    rc, _, err = run(home, "done", script=REVIEW)
+    assert rc == 0 and "깨져" in err and reg_path(home).read_text(encoding="utf-8") == raw
+    assert (home / ".claude" / "_usage" / "feedback-review.json").exists()
+
+
+def test_links_are_refused(home, tmp_path_factory):
+    outside = tmp_path_factory.mktemp("outside")
+    target = outside / "victim.json"
+    target.write_text("keep", encoding="utf-8")
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    reg_path(home).symlink_to(target)
+    assert run(home, "notice")[1].strip() == ff.BROKEN_LINE
+    assert run(home, "new", "T41-1")[0] == 2 and run(home, "family-claim", A, script=REVIEW)[0] == 2
+    assert target.read_text(encoding="utf-8") == "keep" and reg_path(home).is_symlink()
+    evolve = home / ".claude" / "_evolve"
+    moved = outside / "evolve"
+    evolve.rename(moved)
+    evolve.symlink_to(moved)
+    (moved / "feedback-families.json").unlink()
+    assert run(home, "notice")[0] == 4
+    assert not (moved / "feedback-families.json").exists()
+
+
+@pytest.mark.parametrize("args", [
+    ("describe", "fam-0", "가", "나", "다"), ("describe", "../x", "가", "나", "다"), ("describe", "FAM-1", "가", "나", "다"),
+    ("describe", "fam-1x", "가", "나", "다"), ("describe", "xfam-1", "가", "나", "다"), ("describe", "fam-1234567", "가", "나", "다"),
+    ("describe", "fam-1", "가\n둘", "나", "다"), ("describe", "fam-1", "가", "나\r", "다"), ("describe", "fam-1", "가" * 41, "나", "다"),
+    ("describe", "fam-1", "가", "나" * 201, "다"), ("describe", "fam-1", " ", "나", "다"), ("describe", "fam-1", "가", "나", "다" + chr(0x202E)),
+    ("describe", "fam-1", "가" + chr(0x061C), "나", "다"), ("describe", "fam-1", "가" + chr(0xE0041), "나", "다"), ("describe", "fam-1", "가" + chr(0x00AD), "나", "다"),
+    ("move", "T41-1", "fam-1"), ("new", "../T12-1"), ("new", "T12-1", "T12-1"), ("answer", "fam-1", "4", "reject"), ("answer", "fam-1", "3", "maybe"), ("answer", "fam-1", "03", "hold"),
+    ("answer", "fam-1x", "3", "hold"), ("show", "fam-x"), ("show", "fam-1 "), ("status", "x"), ("claim-ask", A), ("link", "fam-1", "abcdef0"), ("bogus",), (),
+])
+def test_bad_values_are_refused(home, args):
+    start(home, [("T41-1", "T41", "pending", agg(1))])
+    before = reg_path(home).read_bytes()
+    assert run(home, *args)[0] == 1
+    assert reg_path(home).read_bytes() == before
+
+
+@pytest.mark.parametrize("args", [("family-claim", "nope"), ("family-adopt", "fam-1x", "3"), ("family-adopt", "fam-1", "4"), ("family-link", "fam-1", "XYZ1234")])
+def test_gated_entry_points_refuse_bad_values(home, args):
+    start(home, [("T41-1", "T41", "pending", agg(1))])
+    before = reg_path(home).read_bytes()
+    assert run(home, *args, script=REVIEW)[0] == 1
+    assert reg_path(home).read_bytes() == before
+
+
+def test_invalid_utf8_argument_is_a_value_error_without_temp_files(home):
+    start(home)
+    ledger(home, [("T12-1", "T12", "pending", "지어낸 교정")])
+    fid = run(home, "new", "T12-1")[1].strip()
+    before = reg_path(home).read_bytes()
+    r = subprocess.run([sys.executable, "-I", SCRIPT, "describe", fid, b"\xff\xfe", "요약", "예시"], env=env(home), capture_output=True, timeout=30, check=False)
+    assert r.returncode == 1 and reg_path(home).read_bytes() == before
+    assert [p.name for p in (home / ".claude" / "_evolve").iterdir() if p.name.endswith(".tmp")] == []
+
+
+def test_tabs_become_spaces_and_spaces_collapse(home):
+    start(home)
+    ledger(home, [("T12-1", "T12", "pending", "지어낸 교정")])
+    fid = run(home, "new", "T12-1")[1].strip()
+    assert run(home, "describe", fid, "제목\t하나", "  요약   하나 ", "예시")[0] == 0
+    show = jrun(home, "show", fid)[1]
+    assert show["title"] == "제목 하나" and show["summary"] == "요약 하나"
+
+
+def tree(root):
+    out = {}
+    for d, _dirs, files in os.walk(root):
+        if ".git" in Path(d).parts:
+            continue
+        for f in files:
+            p = Path(d) / f
+            if p.name.startswith("feedback-families."):
+                continue
+            out[str(p.relative_to(root))] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+def test_every_command_writes_only_the_registry(home):
+    ledger(home, [("T12-1", "T12", "pending", "지어낸 교정"), ("T12-2", "T12", "pending", "지어낸 교정 2"), ("T41-1", "T41", "pending", agg(1))])
+    (home / ".claude" / "_usage" / "candidates-reviewed-last").write_text("", encoding="utf-8")
+    (home / ".claude" / "_usage" / "feedback-review.json").write_text("{}", encoding="utf-8")
+    (home / ".claude" / "rules").mkdir()
+    (home / ".claude" / "rules" / "a.md").write_text("규칙", encoding="utf-8")
+    run(home, "notice")
+    body = (home / ".claude" / "_evolve" / "candidates.tsv").read_text(encoding="utf-8").replace("×1", "×4")
+    (home / ".claude" / "_evolve" / "candidates.tsv").write_text(body, encoding="utf-8")
+    h = git_commit(home)
+    before = tree(home)
+    fid = run(home, "new", "T12-1")[1].strip()
+    args = {"status": (), "todo": (), "monthly": (), "show": (fid,), "notice": (), "new": ("T12-2",), "add": (fid, "T12-2"),
+            "describe": (fid, "가", "나", "다"), "answer": (fid, "3", "hold")}
+    assert set(args) == set(ff.COMMANDS)
+    auto = claim(home)[1]["family"]
+    for name in ff.COMMANDS:
+        run(home, name, *args[name])
+    assert adopt(home, auto, 3) == 0 and link(home, auto, h)[0] == 0
+    assert run(home, "family-move", "T12-2", auto, script=REVIEW)[0] == 0
+    assert tree(home) == before
+    leftovers = [p.name for p in (home / ".claude" / "_evolve").iterdir() if p.name.endswith(".tmp")]
+    assert leftovers == [] and oct(reg_path(home).stat().st_mode & 0o777) == oct(0o600)
+
+
+def test_bad_ranges_match_the_band():
+    src = (ROOT / "mods" / "harness-mod" / "hooks" / "band" / "model.js").read_text(encoding="utf-8")
+    body = re.search(r"export const STRIP_RANGES = \[(.*?)\]\n", src, re.DOTALL).group(1)
+    band = {(int(a, 16), int(b, 16)) for a, b in re.findall(r"\[(0x[0-9a-fA-F]+), (0x[0-9a-fA-F]+)\]", body)}
+    assert band == set(ff.BAD_RANGES) and len(band) == 13
+
+
+def test_contract_with_the_band_and_the_gate():
+    band = (ROOT / "mods" / "harness-mod" / "hooks" / "band" / "feedback.js").read_text(encoding="utf-8")
+    m = re.search(r"export const FAM_ID = /\^(.+)\$/", band)
+    assert m and m.group(1) == ff.FAM_ID.pattern
+    assert re.search(r"export const ASK_STEP = (\d+)", band).group(1) == str(ff.ASK_STEP)
+    section = re.search(r"export const FAMILY_SECTION = '[^§']+§ ([^']+)'", band).group(1)
+    skill = (ROOT / "skills" / "learn-from-feedback" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"\n## {section}\n" in skill and "\n## 계열 묶기와 첫 요약\n" in skill
+    gate = json.loads((ROOT / "config" / "plan-confirm-gate.json").read_text(encoding="utf-8"))
+    assert gate["record_commands"] == ["~/.claude/scripts/oversight-append.sh", "~/.claude/scripts/feedback_family.py"]
+    wiring = (ROOT / "mods" / "harness-mod" / "hooks" / "register.js").read_text(encoding="utf-8")
+    assert "/scripts/feedback_review.py', 'family-claim'" in wiring and "'claim-ask'" not in wiring
+
+
+@pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="no /usr/bin/python3")
+def test_runs_with_the_band_interpreter(home):
+    start(home, [("T41-1", "T41", "pending", agg(1))])
+    r = subprocess.run(["/usr/bin/python3", "-I", SCRIPT, "status"], check=False, env=env(home), capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0 and json.loads(r.stdout)["state"] == "ok"

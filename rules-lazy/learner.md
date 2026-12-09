@@ -90,11 +90,12 @@
 ## 자동 패턴 분석 (Auto Pattern Detection — MANDATORY)
 
 > **목적**: Mem0 feedback 카테고리에서 동일 교정 패턴이 N회 누적되면 룰 후보를 자동 생성한다.
-> **트리거**: 세션 시작 시 main 확인(`mem0-auto.md` T03. `_evolve/candidates.tsv`의 미결 3종(pending·pending-bench·pending-approval)을 세어 "[개선 후보 N건 …]"으로 표시) 또는 명시적 호출(`/learn-from-feedback`). 「세션 종료 hook(Stop)」은 셸이라 LLM 미실행이므로 트리거가 아니다(`skills/learn-from-feedback/SKILL.md:21`).
+> **트리거**: 계열 횟수의 3의 배수 물음 · 월간 검토 시점(상태 띠가 고른 한 세션) 또는 명시적 호출(`/learn-from-feedback`). 세션 시작(`mem0-auto.md` T03)에는 일간 보고가 없다. `FEEDBACK_FAMILY_TODO` 줄을 받은 한 세션만 계열 묶기 · 첫 요약을 사용자 보고 없이 한다(2026-12-08 개정 1. `skills/learn-from-feedback/SKILL.md` § 계열 묶기와 첫 요약 · § 계열 물음). 「세션 종료 hook(Stop)」은 셸이라 LLM 미실행이므로 트리거가 아니다(`skills/learn-from-feedback/SKILL.md:21`).
 
 ### 트리거 조건
 - 동일 교정 패턴 **3회+** 누적 (Mem0 feedback 카테고리)
-- 후보가 30일 넘게 판정되지 않음 (주기적 분석. SessionStart 의 `CANDIDATES_UNJUDGED_30D` 경보를 `harness-usage-check.sh` 가 맡는다. `_usage/candidates-reviewed-last` 마커는 사람 판정 `candidates-append.sh set` 만 갱신하고(훅·자동 경로의 `set … --machine` 은 마커를 갱신하지 않는다, 사람 판정만), 미결이 있는데 마커가 30일 넘게 안 바뀌면 `harness-usage-check.sh` 가 이 경보를 낸다. 마커가 아예 없을 때는 가장 이른 미결 생성일이 30일 초과일 때만 낸다)
+- 같은 계열의 횟수가 3 · 6 · 9 …회가 됨(마지막 월간 검토 뒤의 주기, 배수마다 한 번 묻고 오를수록 제재안이 강해진다): `skills/learn-from-feedback/SKILL.md` § 계열 물음. 30일 무판정 경보(`CANDIDATES_UNJUDGED_30D`)는 2026-12-08 개정 1 로 없앴다
+- 월간 검토 시점(마지막 월간 보고 + 30일, 상태 띠의 카운트와 한 세션의 물음 창): `skills/learn-from-feedback/SKILL.md` § 월간 보고
 - 사용자가 `/learn-from-feedback` 직접 호출
 
 ### 만료 시계 표 (정본, 2026-10-17)
@@ -103,14 +104,14 @@
 
 | 시계 | 기간 | 하는 일 | 집행 지점 |
 |---|---|---|---|
-| 후보 자동 만료 | 7일 | 생성일이 7일 넘은 `pending`(보호 note 없음. `kw=`·`effect:quiet` 기계 비고는 보호 아님, `effect:recurred` 행은 만료 제외)을 `expired` 로 닫는다. 삭제 없음 | `harness-usage-check.sh` 가 SessionStart 에 `candidates-append.sh expire --older-than-days 7` 호출 |
+| 후보 자동 만료 | 30일 | 생성일이 30일 넘은 `pending`(보호 note 없음. `kw=`·`effect:quiet` 기계 비고는 보호 아님, `effect:recurred` 행과 이번 달의 T41 월별 집계 행은 만료 제외)을 `expired` 로 닫는다. 삭제 없음. 만료된 후보는 생성일 60일(만료 30일 + 30일)까지 중복으로 막힌다(2026-12-08 기한 7→30일) | `harness-usage-check.sh` 가 SessionStart 에 `candidates-append.sh expire --older-than-days 30` 호출 |
 | 교차검증 신선도 | 7일 | 마지막 `일치` 행이 7일을 넘으면 `stale`. 7일 초과면 `--auto` 를 백그라운드로 실행 | `agent-crosscheck.sh latest` · `harness-usage-check.sh` |
 | T41 반복 창 | 30일 | 같은 role/dim 3회+ 이면 `T41_REPEAT` | `harness-usage-check.sh` |
-| T41 효과 관찰 | 14일 | 미결 T41 후보 note 에 `effect:quiet n_spawn=X` 또는 `effect:recurred k=Y` 를 쓴다. 판정은 사람 | `harness-usage-check.sh` (미결 T41 후보가 있으면 하루 1회) |
+| T41 효과 관찰 | 14일 | 미결 T41 후보 note 에 `effect:quiet n_spawn=X` 또는 `effect:recurred k=Y` 를 쓴다(월별 집계 행은 요약의 `×N` 이 재발 횟수라 쓰지 않는다). 판정은 사람 | `harness-usage-check.sh` (미결 T41 후보가 있으면 하루 1회) |
 | 벤치 지연 | 14일 | 규칙 변경 첫 커밋 뒤 14일 동안 bench 가 없으면 `BENCH_PENDING` | `harness-usage-check.sh` |
 | 감사 | 30일 | 마지막 감사 뒤 30일이면 `AUDIT_STALE` | `harness-usage-check.sh` |
 
-- **후보 «보류»**: 상태 어휘가 아니다. `pending` 행의 사람 비고 `hold: <사유>` 이며 7일 만료 보호를 받는다.
+- **후보 «보류»**: 상태 어휘가 아니다. `pending` 행의 사람 비고 `hold: <사유>` 이며 30일 만료 보호를 받는다.
 - **`accepted`**: 뜻은 «판정 채택» 이다. 규칙·에이전트 파일에 반영됐다는 증명은 비고 `commit=<해시>` 로 한다(해시 없는 accepted 는 아직 반영 증명이 없다).
 - **쓰기 범위**: learner·후보 대장 쓰기는 하네스 안에서만 하며, learner 기록 한정으로 scope-gate 의 전원 허용은 `_evolve/quiz/` 뿐이다(전원 허용 폴더 전체는 `scripts/scope-gate.sh` 헤더. 대장 파일은 스크립트 전용, 그 밖의 하네스 경로는 `[Harness] Manager` 세션 전용).
 

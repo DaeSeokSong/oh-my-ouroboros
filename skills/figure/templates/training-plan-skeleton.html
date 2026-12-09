@@ -32,6 +32,8 @@
  - decisions 는 개수 제한이 없고, 없으면 빈 배열이다 (견본의 두 줄은 예시).
  - 블록 예시 그림(blockInfo · diffs 의 img)은 생성형(Codex 이미지 생성 · Grok)으로만 만든다. 코드로 그린 그림을 넣지 않는다.
    채운 계획서에 img: null 이 남으면 --filled 검사가 실패한다.
+ - blockInfo · diffs 의 before / after 에 capSum(요약) · capEx(예시) 글을 넣으면 그림 상자 바로 아래에 보인다. 선택 칸이라 없으면 아무것도 그리지 않고 새 채움 번호는 없다.
+ - PLAN.cards 에는 대조판(기준판) 카드를 두지 않는다. 대조판 정보는 flow · stages · terms 에 둔다.
  - plan-code 는 JSON 이다(큰따옴표 · 끝 쉼표 없음 · 코드 속 `"` 와 `\` 는 `\"` · `\\` 로, `</script>` 는 `<\/script>` 로 적는다).
  - 블록마다 그 블록을 구현한 실제 코드를 전부 싣고 줄마다 무엇을 · 어떻게 · 왜를 적는다. import 줄 · 빈 줄 · 주석 줄은 싣지 않고 n 은 실제 파일 줄 번호를 쓴다.
  - 같은 꼴이 반복되는 줄은 대표 줄에만 해설을 쓰고 covers 에 적용 줄을 적는다(예: "L10 · L12 · L14", "L44 ~ L51"). 나머지 줄은 ref 로 대표 줄 번호만 가리킨다. 여러 줄에 걸친 한 문장(괄호만 있는 줄 포함)도 첫 줄을 대표로 삼는다.
@@ -224,6 +226,11 @@ button.cdbtn img { display: block; width: 100%; height: auto; }
 .imgov { z-index: 60; }
 .ov .figbox { max-height: none; }
 .imgov .imgbox { flex: 1; max-height: none; }
+.figbox.panbox, .imgbox.panbox { overflow: hidden; max-height: none; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.panbox img { -webkit-user-drag: none; }
+.panbox.panning, .panbox.panning * { cursor: grabbing !important; }
+.dcap { margin: 0; padding: 6px 9px; border: 1px solid var(--line); background: var(--bg); }
+.dcap p + p { margin-top: 4px; }
 .brief { margin-top: 32px; font-size: .92rem; background: var(--panel); border: 1px solid var(--line); padding: 12px 16px; }
 .mfabs { position: fixed; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 40; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: calc(100vw - 32px); }
 .mfab2 { font-size: .88rem; padding: 8px 12px; border: 1px solid var(--fg); }
@@ -271,6 +278,25 @@ button.cdbtn img { display: block; width: 100%; height: auto; }
 .mpin { position: absolute; font-size: .74rem; line-height: 1.2; padding: 2px 7px; background: var(--mf); color: var(--fg); border: 1.5px solid var(--mb); border-radius: 10px; white-space: nowrap; }
 [data-memo] { outline: 2px solid var(--mb) !important; outline-offset: 2px; }
 .mflash { outline: 3px solid var(--accent) !important; }
+/* WHY: 사용자 11-30 지시 1 · 2 · 3 · 팝업 추가: 답변 상태 칩 · 댓글 들여쓰기 · 답변 팝업 · 7절 카드. 색은 기존 토큰(--rv-* · --panel · --line · --muted)만 쓴다(흰 그림 바탕만 예외) */
+.mstate { display: inline-block; font-size: .75rem; font-weight: 700; padding: 0 7px; border: 1px solid var(--line); }
+.mstate.done { background: var(--rv-done); color: var(--rv-done-on); border-color: var(--rv-done); }
+.mstate.need { background: var(--rv-ing); color: var(--rv-ing-on); border-color: var(--rv-ing); }
+.memo.mkid { margin-left: 18px; }
+.mm2 { font-size: .72rem; color: var(--muted); margin-left: 6px; }
+.mlock { display: block; font-size: .76rem; color: var(--muted); margin-top: 4px; }
+.manc { background: var(--panel); border: 1px solid var(--line); padding: 8px 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.manc .manh { gap: 8px; }
+.manc .manh .mstat { flex: 1; min-width: 0; }
+.ov.mans { z-index: 80; align-items: center; justify-content: center; background: var(--bg); background: color-mix(in srgb, var(--fg) 45%, transparent); }
+.mans-box { flex: none; width: min(860px, calc(100vw - 24px)); max-height: 85vh; overflow-y: auto; background: var(--panel); color: var(--fg); border: 1px solid var(--fg); padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.mans-q { margin: 0; padding: 6px 9px; background: var(--bg); color: var(--muted); font-size: .86rem; white-space: pre-wrap; border-left: 4px solid var(--line); }
+.mans-blk { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 8px; min-width: 0; }
+.mans-blk h4, .mans-blk p, .mans-blk ul { margin: 0; }
+.mans-blk ul { padding-left: 20px; }
+.mans-blk figure { margin: 4px 0 0; }
+.mans-blk figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); background: #fff; }
+.mans-blk figcaption { font-size: .8rem; color: var(--muted); margin-top: 4px; }
 body.memomode .wrap * { cursor: crosshair; }
 body.memomode .wrap :hover { outline: 1px dashed var(--accent); outline-offset: 1px; }
 @media (prefers-reduced-motion: no-preference) { svg .nd .bx, svg .ed { transition: stroke .2s, fill .2s, opacity .2s; } }
@@ -309,6 +335,10 @@ body.memomode .wrap :hover { outline: 1px dashed var(--accent); outline-offset: 
 
   <h2>6. 결정 필요 항목</h2>
   <ul id="decisions"></ul>
+
+  <h2>7. 메모 답변</h2>
+  <p class="note">메모마다 답변 상태를 보입니다. 답변 보기를 누르면 팝업으로 열립니다. 답변이 달린 메모는 고칠 수 없고 이어서 물을 때는 댓글 메모를 답니다.</p>
+  <div id="manswers"><p class="mstat">메모 저장소에 연결하는 중입니다.</p></div>
 
   <div class="brief" id="brief"></div>
 </div>
@@ -438,6 +468,7 @@ const PLAN = {
   },
   // 채움[F08]
   // 두 카드의 diffs 종류는 예시다. 카드 수와 diffs 는 자기 설정에 맞게 바꾸고, 달라진 블록이 없으면 diffs: {} 로 둔다.
+  // 대조판(기준판) 카드는 두지 않는다. before / after 에는 선택 칸 capSum(요약) · capEx(예시)를 더할 수 있다(blockInfo 도 같다).
   // kind 는 changed · new · off · frozen 중 하나, 한 블록에 하나.
   // 새 블록은 extraBlocks 에 { id, label, x, y, w, h }(기준판과 같은 좌표계, 겹치지 않게), 연결은 extraEdges 에 [fromId, toId].
   // diffs 에 같은 id 로 kind: "new" 를 두고 before 에는 그 자리 기준판 블록 설명이나 전용 «전» 그림을 넣는다.
@@ -563,12 +594,49 @@ function zoomHtml(id, label) {
     '<input type="range" id="' + id + '" min="40" max="300" step="10" value="100" aria-label="' + esc(label) + ' 크기">' +
     '<button type="button" data-d="20" aria-label="확대">+</button><output for="' + id + '">100%</output></div>';
 }
+// WHY: 2026-12-03 끌기가 있었음을 모든 상자와 메모의 document capture 처리기가 함께 보도록 모듈 수준 변수 하나로 둔다
+let panMoved = false;
 function bindZoom(z, target) {
   const r = z.querySelector("input"), o = z.querySelector("output");
-  const apply = (v) => { v = Math.max(40, Math.min(300, v)); r.value = v; o.textContent = v + "%"; target.style.width = v + "%"; };
+  const box = target.parentElement;
+  let tx = 0, ty = 0;
+  const move = () => { target.style.transform = tx || ty ? "translate(" + tx + "px," + ty + "px)" : ""; };
+  const apply = (v) => { v = Math.max(40, Math.min(300, v)); r.value = v; o.textContent = v + "%"; target.style.width = v + "%"; tx = ty = 0; move(); };
   r.addEventListener("input", () => apply(+r.value));
   z.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => apply(+r.value + +b.dataset.d)));
   apply(100);
+  // WHY: 2026-12-03 상자 밖으로 나간 부분을 보려고 끌어 옮긴다. 끈 거리가 4px 를 넘기 전에는 클릭(블록 선택)으로 둔다
+  box.classList.add("panbox");
+  let pid = null, sx = 0, sy = 0, ox = 0, oy = 0, drag = false;
+  box.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+    pid = e.pointerId; sx = e.clientX; sy = e.clientY; ox = tx; oy = ty; drag = false; panMoved = false;
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== pid) return;
+    // WHY: 2026-12-03 상자 밖에서 단추를 놓으면 pointerup 이 오지 않아 pid 가 남는다. 단추 없이 지나가기만 해도 끌리던 결함 (마우스 pointerId 는 늘 1)
+    if (e.pointerType === "mouse" && !(e.buttons & 1)) { end(e); return; }
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (!drag) {
+      if (Math.hypot(dx, dy) < 4) return;
+      drag = true; panMoved = true;
+      try { box.setPointerCapture(pid); } catch (err) { /* 이미 끝난 포인터 */ }
+      box.classList.add("panning");
+    }
+    tx = ox + dx; ty = oy + dy; move();
+  });
+  // WHY: 2026-12-03 삼킨 click 은 메모 표지 위치를 다시 잡는 document 처리기(placeSoon)에 닿지 않아 끌기가 끝나면 직접 부른다
+  const end = (e) => { if (e.pointerId !== pid) return; const was = drag; pid = null; drag = false; box.classList.remove("panning"); if (was) placeSoon(); };
+  box.addEventListener("pointerup", end);
+  box.addEventListener("pointercancel", end);
+  box.addEventListener("click", (e) => { if (panMoved) { panMoved = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  box.addEventListener("dragstart", (e) => e.preventDefault());
+}
+/** 그림 아래 글 칸: info.capSum(요약) · info.capEx(예시)가 있을 때만 */
+function capHtml(info) {
+  if (!info || (!info.capSum && !info.capEx)) return "";
+  return '<figure class="dcap"><figcaption>' + (info.capSum ? '<p><b class="wl">요약</b> ' + esc(info.capSum) + "</p>" : "") +
+    (info.capEx ? '<p><b class="wl">예시</b> ' + esc(info.capEx) + "</p>" : "") + "</figcaption></figure>";
 }
 
 /** 화면 가득 덮개: Esc 나 닫기로 맨 위 것부터 닫는다 */
@@ -637,6 +705,14 @@ function draw(svg, spec) {
     h += "</g>";
   });
   svg.innerHTML = h;
+  // WHY: 2026-12-03 기본 960x240 밖으로 나간 블록이 잘리던 버그. 표지 tag 는 블록 위로 9px, 여백 12px. 음수 쪽은 필요할 때만 늘린다
+  let x0 = 0, y0 = 0, x1 = 960, y1 = 240;
+  spec.blocks.forEach((b) => {
+    const t = Math.min(b.y - (spec.st[b.id] ? 9 : 0), 0);
+    x0 = Math.min(x0, b.x < 0 ? b.x - 12 : 0); y0 = Math.min(y0, t < 0 ? t - 12 : 0);
+    x1 = Math.max(x1, b.x + b.w + 12); y1 = Math.max(y1, b.y + b.h + 12);
+  });
+  svg.setAttribute("viewBox", x0 + " " + y0 + " " + (x1 - x0) + " " + (y1 - y0));
 }
 
 /** 블록 설명 창: 일반 블록은 세 줄 + 그림, 달라진 블록은 색 띠 + 표지 + 전/후 토글 */
@@ -735,7 +811,7 @@ function showInfo(fig, id, side) {
   p.innerHTML = '<div class="dtxt ' + (after ? "after" : "before") + '">' + (d ? '<span class="kbadge">' + (after ? K.t : "기준판") + "</span>" : "") +
     "<h4>" + esc(title) + "</h4>" + wwh(info) + "</div>" +
     '<div class="figbar">' + tog + zoomHtml("zi-" + fig.dataset.zid, "블록 그림") + '<button type="button" class="bigimg">그림 크게 보기</button></div>' +
-    '<div class="imgbox' + ovc + '">' + imgTag(info.img, "그림 자리 · " + phName, title + " 예시 그림") + stamp + "</div>" +
+    '<div class="imgbox' + ovc + '">' + imgTag(info.img, "그림 자리 · " + phName, title + " 예시 그림") + stamp + "</div>" + capHtml(info) +
     '<div><button type="button" class="x">닫기</button></div>' +
     '<div class="cdsec"></div>';
   bindZoom(p.querySelector(".zoom"), p.querySelector(".imgbox img"));
@@ -836,10 +912,29 @@ function setStat(t) {
   const m = $("mcopymsg");
   if (m) { m.textContent = t; clearTimeout(setStat.t); setStat.t = setTimeout(() => { m.textContent = ""; }, 8000); }
 }
-/** 아직 복사하지 않은 메모 수 [새 메모, 추가 메모]. 옛 필드(sent)만 있는 기록은 «아직 복사 안 함» 으로 본다 */
+// WHY: 사용자 11-30 지시 1 · 3: 답변 유무로 «답변 완료 / 답변 필요» 를 가르고 댓글(parent · sub)을 최상위 메모 묶음으로 본다. answer 칸은 main 만 쓴다(페이지 코드는 읽기만)
+// WHY: 하네스 검수 2026-11-30: 저장소의 no · sub 에 문자열이 들어오면 «메모 복사» 안내 글에 그대로 실려 세션 채팅으로 붙여 넣어진다. 양의 정수만 받고 아니면 0
+const mnum = (v) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) && n > 0 ? n : 0; };
+// WHY: 하네스 검수 2026-11-30: 빈 answer(blocks 없음 · 빈 배열)는 답변 완료로 치지 않는다
+const hasAns = (m) => !!(m.answer && typeof m.answer === "object" && Array.isArray(m.answer.blocks) && m.answer.blocks.length);
+// WHY: 하네스 검수 2026-11-30: 라벨의 번호는 mnum 을 거친 숫자만 쓴다
+const lab = (m) => "#" + (mnum(m.no) || "?") + (m.parent ? "-" + (mnum(m.sub) || "?") : "");
+// WHY: 하네스 검수 2026-11-30: 정렬 키가 문자열이면 뺄셈이 NaN 이 되어 순서가 깨진다
+const kidsOf = (id) => memos.filter((k) => k.parent === id).sort((a, b) => mnum(a.sub) - mnum(b.sub));
+// WHY: 하네스 검수 2026-11-30: 정렬 키가 문자열이면 뺄셈이 NaN 이 되어 순서가 깨진다
+const memoSort = (a, b) => mnum(a.no) - mnum(b.no) || mnum(a.sub) - mnum(b.sub);
+function chip(done, text) {
+  return '<span class="mstate ' + (done ? "done" : "need") + '" role="img" aria-label="상태: ' + text + '">' + text + "</span>";
+}
+function bundleChip(all) {
+  const miss = all.filter((x) => !hasAns(x)).length;
+  return miss ? chip(false, "답변 필요 (미답 " + miss + "건)") : chip(true, "답변 완료");
+}
+/** 아직 복사하지 않은 메모 수 [새 메모, 댓글 + 옛 추가 메모]. 옛 필드(sent)만 있는 기록은 «아직 복사 안 함» 으로 본다 */
 function uncopiedCount() {
+  // WHY: 사용자 11-30 지시 3: 댓글 메모도 문서 단위로 복사 대상에 들어간다(옛 followups 미복사분은 k 에 더한다)
   let n = 0, k = 0;
-  memos.forEach((m) => { if (!m.copied) n++; (m.followups || []).forEach((f) => { if (!f.copied) k++; }); });
+  memos.forEach((m) => { if (!m.copied) { if (m.parent) k++; else n++; } (m.followups || []).forEach((f) => { if (!f.copied) k++; }); });
   return [n, k];
 }
 
@@ -870,17 +965,171 @@ function describe(el, sel) {
   return parts.join(" · ") || "페이지";
 }
 
-/** 메모 한 장: 복사한 메모는 지우지 않고 «복사함 날짜» 만 표시, 추가 메모는 followups */
+/** 열린 수정 · 댓글 입력 글: 목록이 다시 그려져도 쓰던 글이 남게 한다(키 = 종류|자리|문서 id) */
+const drafts = {};
+function closeForm(key) {
+  // 현재 DOM 에서 같은 키의 입력 창을 찾아 닫는다(저장 중에 목록이 다시 그려져 옛 요소가 떨어져 있어도 맞게 닫힌다)
+  delete drafts[key];
+  document.querySelectorAll(".mfuhost").forEach((h) => {
+    if (h.dataset.fkey !== key) return;
+    h.innerHTML = "";
+    h.dataset.kind = "";
+    h.dataset.fkey = "";
+    const mt = h.closest(".memo");
+    if (mt) mt.querySelector(".mtx").hidden = false;
+  });
+}
+/** kind "e" = 그 자리 수정, "c" = 댓글 메모 */
+function openForm(d, m, place, kind) {
+  // WHY: 사용자 11-30 지시 2(답변 없는 메모 수정) · 지시 3(댓글 메모 추가). 저장 때 answer 키는 넣지 않는다(main 전용 칸)
+  const edit = kind === "e", base = place + "|" + m.id, key = kind + "|" + base, host = d.querySelector(".mfuhost"), mtx = d.querySelector(".mtx");
+  const fid = "m-" + kind + "-" + base.replace(/[^\w-]/g, "_");
+  delete drafts[(edit ? "c|" : "e|") + base];
+  if (drafts[key] == null) drafts[key] = edit ? m.text || "" : "";
+  host.dataset.kind = kind;
+  host.dataset.fkey = key;
+  mtx.hidden = edit;
+  host.innerHTML = '<form class="mform"><label class="mstat" for="' + fid + '">' + (edit ? "메모 고치기" : "댓글 메모 내용") + '</label><textarea id="' + fid + '" maxlength="1500"></textarea><div class="figbar"><button type="submit" class="mbtn">' + (edit ? "저장" : "작성 완료") + '</button><button type="button" class="mbtn cancel">취소</button></div></form>';
+  const f = host.querySelector("form"), ta = f.querySelector("textarea");
+  ta.value = drafts[key];
+  ta.addEventListener("input", () => { drafts[key] = ta.value; });
+  f.querySelector(".cancel").addEventListener("click", () => closeForm(key));
+  f.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const t = ta.value.trim();
+    if (!t) { ta.focus(); return; }
+    const sb = f.querySelector("[type=submit]"), now = new Date().toISOString(), saved = ta.value;
+    // WHY: 저장소가 resolve 전에 로컬 snapshot 을 내면 renderMemos 가 남은 draft 로 입력 창을 다시 열어 같은 글이 두 번 저장될 수 있다. 호출 전에 draft 를 지우고 실패하면 되살린다
+    const fail = (msg) => { drafts[key] = saved; setStat(msg); renderMemos(); };
+    const done = (msg) => { if (drafts[key] == null) closeForm(key); setStat(msg); };
+    if (edit) {
+      if (hasAns(memos.find((x) => x.id === m.id) || m)) { setStat("답변이 달린 메모는 고칠 수 없습니다. 이어서 물으려면 댓글 메모를 다십시오."); return; }
+      sb.disabled = true;
+      delete drafts[key];
+      db.collection("memos").doc(m.id).update({ text: t, editedAt: now, copied: false, copiedAt: "" })
+        .then(() => done(lab(m) + " 메모를 고쳤습니다(다시 복사할 메모로 표시)."), () => fail("메모를 고치지 못했습니다. 다시 눌러 주십시오."));
+      return;
+    }
+    // 댓글의 댓글은 만들지 않는다: 어느 메모에서 눌러도 최상위 메모 아래로 붙인다
+    const top = m.parent ? memos.find((x) => x.id === m.parent) : m;
+    if (!top) { setStat("상위 메모를 찾지 못했습니다."); return; }
+    // WHY: 하네스 검수 2026-11-30: 옛 sub 에 문자열이 있으면 Math.max 가 NaN 이 되어 댓글 번호가 깨진다
+    const sub = memos.reduce((a, x) => (x.parent === top.id ? Math.max(a, mnum(x.sub)) : a), 0) + 1;
+    sb.disabled = true;
+    delete drafts[key];
+    // WHY: 하네스 검수 2026-11-30: 상위 메모의 no 가 문자열이어도 저장하는 no 는 숫자만 되게 한다
+    db.collection("memos").add({ parent: top.id, sub, no: mnum(top.no), text: t, color: safeColor(top.color), where: top.where || "", card: top.card || "", node: top.node || "", nodeLabel: top.nodeLabel || "", view: top.view || "", inInfo: !!top.inInfo, path: top.path || "", at: now, copied: false, copiedAt: "", followups: [] })
+      // WHY: 하네스 검수 2026-11-30: 성공 글에 top.no 를 그대로 잇지 않고 lab 으로 숫자만 낸다
+      .then(() => done(lab({ no: top.no, parent: top.id, sub }) + " 댓글 메모를 남겼습니다(답변 필요 · 아직 복사 안 함)."), () => fail("댓글 메모를 저장하지 못했습니다. 다시 눌러 주십시오."));
+  });
+  return ta;
+}
+function toggleForm(d, m, place, kind) {
+  const host = d.querySelector(".mfuhost");
+  if (host.dataset.kind === kind) closeForm(kind + "|" + place + "|" + m.id);
+  else openForm(d, m, place, kind).focus();
+}
+
+/** 답변 팝업 한 블록: 저장소 글은 전부 textContent 로만 넣는다(innerHTML 금지). 그림은 img/ 아래 파일만 */
+function ansBlock(b) {
+  // WHY: 사용자 11-30 지시 1: answer.blocks 를 팝업에 그린다. 저장소 글이라 innerHTML 에 넣지 않고 그림 경로는 형식이 맞을 때만 쓴다
+  b = b && typeof b === "object" ? b : {};
+  const s = document.createElement("div");
+  s.className = "mans-blk";
+  const el = (tag, txt) => { const x = document.createElement(tag); if (txt != null) x.textContent = String(txt); return x; };
+  if (b.h) s.appendChild(el("h4", b.h));
+  (Array.isArray(b.parts) ? b.parts : []).forEach((p) => {
+    if (!p || typeof p !== "object") return;
+    if (p.t === "p") s.appendChild(el("p", p.v));
+    else if (p.t === "ul") {
+      const ul = el("ul");
+      (Array.isArray(p.v) ? p.v : []).forEach((x) => ul.appendChild(el("li", x)));
+      s.appendChild(ul);
+    } else if (p.t === "table") {
+      const sc = el("div"), tb = el("table"), head = Array.isArray(p.head) ? p.head : [];
+      sc.className = "scroll";
+      if (head.length) {
+        const tr = el("tr");
+        head.forEach((x) => tr.appendChild(el("th", x)));
+        tb.appendChild(el("thead")).appendChild(tr);
+      }
+      const bd = el("tbody");
+      (Array.isArray(p.rows) ? p.rows : []).forEach((r) => {
+        const tr = el("tr");
+        (Array.isArray(r) ? r : []).forEach((x) => tr.appendChild(el("td", x)));
+        bd.appendChild(tr);
+      });
+      tb.appendChild(bd);
+      sc.appendChild(tb);
+      s.appendChild(sc);
+    }
+  });
+  if (/^img\/[A-Za-z0-9_.-]+\.(jpg|jpeg|png|webp)$/.test(String(b.img || ""))) {
+    const fig = el("figure"), im = el("img");
+    im.src = b.img;
+    im.alt = String(b.alt || "");
+    fig.appendChild(im);
+    if (b.cap) fig.appendChild(el("figcaption", b.cap));
+    s.appendChild(fig);
+  }
+  return s;
+}
+/** 답변 보기 팝업: 화면 가운데 모달. Esc · 바깥 클릭 · 닫기로 닫고 초점은 «답변 보기» 단추로 돌아간다 */
+function openAnswer(m) {
+  const a = m.answer, blocks = a && Array.isArray(a.blocks) ? a.blocks : [], op = document.activeElement;
+  const o = document.createElement("div");
+  o.className = "ov mans";
+  o.setAttribute("role", "dialog");
+  o.setAttribute("aria-modal", "true");
+  o.setAttribute("aria-label", lab(m) + " 답변");
+  const box = document.createElement("div"), bar = document.createElement("div"), h = document.createElement("h3"), cl = document.createElement("button"), q = document.createElement("p");
+  box.className = "mans-box";
+  bar.className = "figbar";
+  h.textContent = lab(m) + " 답변";
+  cl.type = "button";
+  cl.className = "close";
+  cl.textContent = "닫기";
+  cl.style.marginLeft = "auto";
+  q.className = "mans-q";
+  q.textContent = m.text || "";
+  bar.appendChild(h);
+  bar.appendChild(cl);
+  box.appendChild(bar);
+  box.appendChild(q);
+  blocks.forEach((b) => box.appendChild(ansBlock(b)));
+  o.appendChild(box);
+  pushOv(o);
+  // 목록이 다시 그려져 단추가 바뀌었을 수 있어서, 닫을 때 같은 메모의 «답변 보기» 단추를 다시 찾아 초점을 준다
+  o._opener = { focus: () => { const t = op && op.isConnected ? op : Array.from(document.querySelectorAll("button[data-ans]")).find((x) => x.dataset.ans === m.id); if (t) t.focus(); } };
+  cl.addEventListener("click", popOv);
+  o.addEventListener("click", (e) => { if (e.target === o && overlays[overlays.length - 1] === o) popOv(); });
+  cl.focus();
+}
+
+/** 메모 한 장: 복사한 메모는 지우지 않고 «복사함 날짜» 만 표시. 답변 칩 · 답변 보기 · 수정 · 댓글 메모. place: list · pin · ans(7절) */
 function memoEl(m, place) {
-  const col = safeColor(m.color), fu = m.followups || [], fuId = "m-fu-" + place + "-" + String(m.id).replace(/[^\w-]/g, "_");
+  // WHY: 사용자 11-30 지시 1 · 2 · 3 · 팝업 추가: 답변이 있으면 «답변 보기» 만(수정 · 지우기 없음), 없으면 «수정», 모두에 «댓글 메모». 옛 «추가 메모» 단추는 없앴고 옛 followups 는 읽기 전용으로 보인다
+  const col = safeColor(m.color), fu = m.followups || [], kid = !!m.parent, ans = hasAns(m), nk = kid ? 0 : kidsOf(m.id).length, L = esc(lab(m));
   const d = document.createElement("div");
-  d.className = "memo" + (m.copied ? " copied" : "");
+  d.className = "memo" + (m.copied ? " copied" : "") + (kid ? " mkid" : "");
   d.setAttribute("style", cvar(col));
   const badge = m.copied ? '<span class="mbadge ok">복사함 ' + esc(hm(m.copiedAt)) + "</span>" : '<span class="mbadge">아직 복사 안 함</span>';
   const fuHtml = fu.length ? '<div class="mfu"><b>추가 메모 ' + fu.length + "회</b>" + fu.map((f, i) => "<div><span class=\"mm\">" + (i + 1) + "회 · " + esc(hm(f.at)) + " · " + (f.copied ? "복사함 " + esc(hm(f.copiedAt)) : "아직 복사 안 함") + "</span>" + esc(f.text) + "</div>").join("") + "</div>" : "";
-  d.innerHTML = '<div class="mt"><span class="mm">#' + esc(m.no || "?") + " " + badge + " " + esc(plabel(col)) + " · " + esc(m.where || "") + (m.at ? " · " + esc(hm(m.at)) : "") + "</span>" + esc(m.text || "") + fuHtml + '<div class="mfuhost"></div></div>' +
-    '<div class="macts"><button type="button" class="mbtn go">위치로</button>' + (m.copied ? '<button type="button" class="mbtn addfu">추가 메모</button>' : '<button type="button" class="mbtn del">지우기</button>') + "</div>";
-  d.querySelector(".go").addEventListener("click", () => goMemo(m));
+  const where = kid || place === "ans" ? "" : " " + esc(plabel(col)) + " · " + esc(m.where || "");
+  // WHY: 하네스 검수 2026-11-30: 화면에 나가는 상위 번호도 mnum 을 거친 숫자만 쓴다
+  d.innerHTML = '<div class="mt"><span class="mm">' + L + (kid ? " (#" + esc(mnum(m.no) || "?") + " 에 단 댓글)" : "") + " " + badge + " " + chip(ans, ans ? "답변 완료" : "답변 필요") + where + (m.at ? " · " + esc(hm(m.at)) : "") + (m.editedAt ? '<span class="mm2">수정됨 ' + esc(String(m.editedAt).slice(11, 16)) + "</span>" : "") + '</span><span class="mtx">' + esc(m.text || "") + "</span>" + fuHtml +
+    (ans ? '<span class="mlock">답변이 달린 메모는 고칠 수 없습니다. 이어서 물으려면 댓글 메모를 다십시오.</span>' : "") + '<div class="mfuhost"></div></div>' +
+    '<div class="macts">' + (place === "ans" ? "" : '<button type="button" class="mbtn go">위치로</button>') +
+    (ans ? '<button type="button" class="mbtn ansv" data-ans="' + esc(m.id) + '" aria-haspopup="dialog" aria-label="' + L + ' 답변 보기">답변 보기</button>' : '<button type="button" class="mbtn edit" aria-label="' + L + ' 수정">수정</button>') +
+    '<button type="button" class="mbtn addc" aria-label="' + L + ' 댓글 메모">댓글 메모</button>' +
+    (!m.copied && !ans && !nk && place !== "ans" ? '<button type="button" class="mbtn del">지우기</button>' : "") + "</div>";
+  const go = d.querySelector(".go");
+  if (go) go.addEventListener("click", () => goMemo(m));
+  const av = d.querySelector(".ansv");
+  if (av) av.addEventListener("click", () => openAnswer(m));
+  const ed = d.querySelector(".edit");
+  if (ed) ed.addEventListener("click", () => toggleForm(d, m, place, "e"));
+  d.querySelector(".addc").addEventListener("click", () => toggleForm(d, m, place, "c"));
   const del = d.querySelector(".del");
   if (del) del.addEventListener("click", () => {
     if (del.dataset.armed !== "1") {
@@ -889,27 +1138,16 @@ function memoEl(m, place) {
       setTimeout(() => { del.dataset.armed = ""; del.textContent = "지우기"; }, 4000);
       return;
     }
+    // WHY: 하네스 검수 2026-11-30: 단추를 그린 뒤 다른 곳에서 답이나 댓글이 달렸을 수 있어 지우기 직전에 조건을 다시 본다(수정 저장의 재확인과 같은 방식)
+    const cur = memos.find((x) => x.id === m.id) || m;
+    if (cur.copied || hasAns(cur) || (!cur.parent && kidsOf(cur.id).length)) { setStat("복사했거나 답변 · 댓글 메모가 달린 메모는 지울 수 없습니다."); renderMemos(); return; }
     d.classList.add("busy");
     db.collection("memos").doc(m.id).delete().catch(() => { d.classList.remove("busy"); setStat("지우지 못했습니다. 잠시 뒤 다시 눌러 주십시오."); });
   });
-  const af = d.querySelector(".addfu");
-  if (af) af.addEventListener("click", () => {
-    const host = d.querySelector(".mfuhost");
-    if (host.firstChild) { host.innerHTML = ""; return; }
-    host.innerHTML = '<form class="mform"><label class="mstat" for="' + fuId + '">추가 메모 내용</label><textarea id="' + fuId + '" maxlength="1000"></textarea><div class="figbar"><button type="submit" class="mbtn">작성 완료</button><button type="button" class="mbtn cancel">취소</button></div></form>';
-    const f = host.querySelector("form"), ta = f.querySelector("textarea");
-    ta.focus();
-    f.querySelector(".cancel").addEventListener("click", () => { host.innerHTML = ""; });
-    f.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const t = ta.value.trim();
-      if (!t) { ta.focus(); return; }
-      const sb = f.querySelector("[type=submit]");
-      sb.disabled = true;
-      db.collection("memos").doc(m.id).update({ followups: fu.concat([{ text: t, at: new Date().toISOString(), copied: false, copiedAt: "" }]) })
-        .then(() => setStat("#" + m.no + " 에 추가 메모를 남겼습니다(아직 복사 안 함)."))
-        .catch(() => { sb.disabled = false; setStat("추가 메모를 저장하지 못했습니다."); });
-    });
+  ["e", "c"].some((k) => {
+    if (drafts[k + "|" + place + "|" + m.id] == null || (k === "e" && ans)) return false;
+    openForm(d, m, place, k);
+    return true;
   });
   return d;
 }
@@ -957,10 +1195,11 @@ function markAnchors() {
   document.querySelectorAll("[data-memo]").forEach((e) => { e.removeAttribute("data-memo"); e.style.removeProperty("--mb"); });
   if (!pinLayer) { pinLayer = document.createElement("div"); pinLayer.className = "mpins"; document.body.appendChild(pinLayer); }
   pinLayer.innerHTML = "";
-  const groups = {};
+  // WHY: 하네스 검수 2026-11-30: path 가 "__proto__" · "constructor" 같은 값이면 {} 에서는 원형의 값이 잡혀 push 가 예외를 내고 메모 표시 전체가 멈춘다. 원형 없는 객체로 묶는다
+  const groups = Object.create(null);
   memos.forEach((m) => { if (m.path) (groups[m.path] = groups[m.path] || []).push(m); });
   Object.keys(groups).forEach((p) => {
-    const t = byPath(p), g = groups[p].slice().sort((a, b) => (a.no || 0) - (b.no || 0)), last = g[g.length - 1];
+    const t = byPath(p), g = groups[p].slice().sort(memoSort), last = g[g.length - 1];
     if (!t || !t.setAttribute) return;
     const col = safeColor(last.color);
     t.setAttribute("data-memo", col);
@@ -970,9 +1209,10 @@ function markAnchors() {
     b.className = "mpin";
     b.dataset.path = p;
     b.setAttribute("style", cvar(col));
-    const nf = g.reduce((a, m) => a + (m.followups || []).length, 0);
-    b.textContent = "메모 " + g.length + (nf ? " · 추가 " + nf : "");
-    b.setAttribute("aria-label", "이 자리 메모 " + g.length + "개 보기");
+    // WHY: 사용자 11-30 지시 3: 표지는 «메모 N · 댓글 M», 묶음에 미답이 있으면 «· 답변 필요» (옛 followups 수는 지금처럼 따로 «추가» 로 센다)
+    const nf = g.reduce((a, m) => a + (m.followups || []).length, 0), nt = g.filter((m) => !m.parent).length, nc = g.length - nt, need = g.some((m) => !hasAns(m));
+    b.textContent = "메모 " + nt + " · 댓글 " + nc + (nf ? " · 추가 " + nf : "") + (need ? " · 답변 필요" : "");
+    b.setAttribute("aria-label", "이 자리 메모 " + nt + "개 · 댓글 " + nc + "개" + (need ? " · 답변 필요" : "") + " 보기");
     b.addEventListener("click", (e) => { e.stopPropagation(); openPinList(p, b); });
     pinLayer.appendChild(b);
   });
@@ -996,14 +1236,14 @@ function closePop() { if (pop) { pop.remove(); pop = null; } }
 function openPinList(p, anchorEl) {
   closePinList();
   closePop();
-  const g = memos.filter((m) => m.path === p).sort((a, b) => (a.no || 0) - (b.no || 0));
+  const g = memos.filter((m) => m.path === p).sort(memoSort);
   if (!g.length) return;
   pinPop = document.createElement("div");
   pinPop.className = "mform mpop";
   pinPop.setAttribute("role", "dialog");
   pinPop.setAttribute("aria-label", "이 자리 메모 내역");
   pinPop.dataset.path = p;
-  pinPop.innerHTML = '<div class="figbar"><b>이 자리 메모 ' + g.length + '개</b><button type="button" class="mbtn close" style="margin-left:auto">닫기</button></div><div class="mstat">' + esc(g[0].where || "") + '</div><div class="memos" style="max-height:60vh;overflow:auto"></div>';
+  pinPop.innerHTML = '<div class="figbar"><b>이 자리 메모 ' + g.filter((m) => !m.parent).length + "개 · 댓글 " + g.filter((m) => m.parent).length + '개</b><button type="button" class="mbtn close" style="margin-left:auto">닫기</button></div><div class="mstat">' + esc(g[0].where || "") + '</div><div class="memos" style="max-height:60vh;overflow:auto"></div>';
   const box = pinPop.querySelector(".memos");
   g.forEach((m) => box.appendChild(memoEl(m, "pin")));
   document.body.appendChild(pinPop);
@@ -1019,7 +1259,7 @@ function openPinList(p, anchorEl) {
 function renderReview() {
   document.querySelectorAll("[data-rv]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.rv === review)));
   const c = uncopiedCount(), s = $("mcopyfab");
-  if (s) { s.textContent = "메모 복사 (새 메모 " + c[0] + " · 추가 " + c[1] + ")"; s.disabled = !(c[0] || c[1]); }
+  if (s) { s.textContent = "메모 복사 (새 메모 " + c[0] + " · 댓글 " + c[1] + ")"; s.disabled = !(c[0] || c[1]); }
 }
 function setReview(v) {
   if (!db) return;
@@ -1027,14 +1267,41 @@ function setReview(v) {
   renderReview();
   db.doc("memo_meta/review").set({ status: v, at: new Date().toISOString() }).catch(() => setStat("검토 상태를 저장하지 못했습니다."));
 }
+/** 7절: 최상위 메모마다 카드 한 장(묶음 상태 칩 · 위치로 · 메모 줄 · 들여쓴 댓글 줄) */
+function renderAnswers() {
+  // WHY: 사용자 11-30 지시 1 · 3: 메모마다 답변 상태와 «답변 보기» 를 7절에서도 보이고, 묶음(메모 + 댓글)의 완료 여부를 한눈에 본다
+  const host = $("manswers");
+  if (!host) return;
+  host.innerHTML = "";
+  const tops = memos.filter((m) => !m.parent).sort(memoSort);
+  if (!tops.length) { host.innerHTML = '<p class="mstat">아직 메모가 없습니다.</p>'; return; }
+  tops.forEach((t) => {
+    const ks = kidsOf(t.id), w = String(t.where || ""), c = document.createElement("div"), hd = document.createElement("div");
+    c.className = "manc";
+    hd.className = "figbar manh";
+    hd.innerHTML = "<h3>" + esc(lab(t)) + "</h3>" + bundleChip([t].concat(ks)) + '<span class="mstat">' + esc(w.length > 70 ? w.slice(0, 70) + "…" : w) + '</span><button type="button" class="mbtn go" aria-label="' + esc(lab(t)) + ' 위치로">위치로</button>';
+    hd.querySelector(".go").addEventListener("click", () => goMemo(t));
+    c.appendChild(hd);
+    c.appendChild(memoEl(t, "ans"));
+    ks.forEach((k) => c.appendChild(memoEl(k, "ans")));
+    host.appendChild(c);
+  });
+}
 function renderMemos() {
+  // 수정 · 댓글 입력 중에 저장소 갱신으로 다시 그려져도 쓰던 칸(글은 drafts)에 초점과 커서를 되돌린다
+  const ae = document.activeElement, aid = ae && ae.tagName === "TEXTAREA" && /^m-[ec]-/.test(ae.id) ? ae.id : "", caret = aid ? ae.selectionStart : 0;
   markAnchors();
+  renderAnswers();
   const list = $("mlist");
   if (list) {
     list.innerHTML = "";
     const shown = memos.filter((m) => filter === "all" || safeColor(m.color) === filter);
     if (!shown.length) list.innerHTML = '<p class="mstat">메모가 없습니다. «메모 모드» 를 켜고 페이지 아무 곳이나 누르거나 글자를 고르면 메모를 남길 수 있습니다.</p>';
-    shown.forEach((m) => list.appendChild(memoEl(m, "list")));
+    // WHY: 사용자 11-30 지시 3: 서랍에서도 댓글을 상위 메모 바로 아래에 모은다(최상위는 저장소 순서 그대로, 댓글은 sub 순, 상위가 없는 댓글은 맨 끝)
+    const tops = shown.filter((m) => !m.parent), seq = [];
+    tops.forEach((t) => { seq.push(t); shown.filter((k) => k.parent === t.id).sort(memoSort).forEach((k) => seq.push(k)); });
+    shown.filter((k) => k.parent && !tops.some((t) => t.id === k.parent)).sort(memoSort).forEach((k) => seq.push(k));
+    seq.forEach((m) => list.appendChild(memoEl(m, "list")));
   }
   const fab = $("mfab");
   if (fab) fab.textContent = "메모 목록 " + memos.length;
@@ -1047,6 +1314,8 @@ function renderMemos() {
     const k = b.dataset.k;
     if (k !== "all") b.lastChild.textContent = " " + plabel(k) + " (" + memos.filter((m) => safeColor(m.color) === k).length + ")";
   });
+  const back = aid ? $(aid) : null;
+  if (back && document.activeElement !== back) { back.focus(); back.setSelectionRange(caret, caret); }
 }
 
 /** 메모 모드: 페이지 어디든 누르거나 글자를 고르면 그 자리에 메모 창. «작성 완료» 는 저장만 한다 */
@@ -1076,7 +1345,8 @@ function openAt(el, sel, x, y) {
     lastColor = color;
     const sb = pop.querySelector("[type=submit]"), err = pop.querySelector(".perr");
     sb.disabled = true;
-    const no = memos.reduce((a, m) => Math.max(a, m.no || 0), 0) + 1;
+    // WHY: 하네스 검수 2026-11-30: 옛 no 에 문자열이 있으면 Math.max 가 NaN 이 되어 새 메모 번호가 깨진다
+    const no = memos.reduce((a, m) => (m.parent ? a : Math.max(a, mnum(m.no))), 0) + 1; // WHY: 사용자 11-30 지시 3: 댓글은 상위 번호를 그대로 쓰므로 새 메모 번호 계산에서 뺀다
     const cd = el.closest && el.closest(".card"), fg = el.closest && el.closest(".fig"), gn = el.closest && el.closest("g.nd");
     const inInfo = !!(el.closest && el.closest(".info"));
     const node = inInfo && fg ? (fg.dataset.sel || "") : (gn ? gn.dataset.id : "");
@@ -1094,20 +1364,28 @@ function setMode(on) {
   if (b) { b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "메모 모드 끄기" : "메모 모드"; }
   if (!on) closePop();
 }
-const inMemoUi = (t) => t.closest && t.closest(".mpop,.mdrawer,.mfabs,.mrvtop,.mpins,.mcopybox,.mnote,.ov,.imgov");
+// WHY: 하네스 검수 2026-11-30: 7절(#manswers)은 저장소 알림마다 다시 그려져, 그 안을 누르면 단추가 눌리지 않고 새 메모 창이 열렸다
+const inMemoUi = (t) => t.closest && t.closest(".mpop,.mdrawer,.mfabs,.mrvtop,.mpins,.mcopybox,.mnote,.ov,.imgov,#manswers");
 
 /** 메모 복사: 클릭 처리기 안에서만 부른다. 세션 채팅에 붙여 넣을 안내 글(메모 내용 없이 번호만)을 클립보드에 복사한다 */
 function copyMemos() {
   const c = uncopiedCount();
   if (!c[0] && !c[1]) { setStat("복사할 새 메모가 없습니다."); return; }
-  const fresh = [], more = [];
-  memos.slice().sort((a, b) => (a.no || 0) - (b.no || 0)).forEach((m) => {
-    if (!m.copied) fresh.push("#" + m.no);
-    if ((m.followups || []).some((f) => !f.copied)) more.push("#" + m.no);
+  // WHY: 사용자 11-30 지시 2 · 3: 댓글은 «#N-k (#N 에 단 댓글)», 고친 메모는 «(수정됨)» 으로 알린다(머리 · 꼴은 그대로)
+  const fresh = [], kids = [], more = [];
+  let lg = 0;
+  const edited = (m) => (m.editedAt && (!m.copied || String(m.editedAt) > String(m.copiedAt || "")) ? " (수정됨)" : "");
+  memos.slice().sort(memoSort).forEach((m) => {
+    // WHY: 하네스 검수 2026-11-30: 안내 글(세션 채팅으로 붙여 넣어진다)에는 mnum 을 거친 숫자만 싣는다
+    if (!m.copied) { if (m.parent) kids.push(lab(m) + " (#" + (mnum(m.no) || "?") + " 에 단 댓글)" + edited(m)); else fresh.push("#" + (mnum(m.no) || "?") + edited(m)); }
+    const nf = (m.followups || []).filter((f) => !f.copied).length;
+    // WHY: 하네스 검수 2026-11-30: 안내 글에는 mnum 을 거친 숫자만 싣는다
+    if (nf) { lg += nf; more.push("#" + (mnum(m.no) || "?")); }
   });
   const parts = [];
-  if (c[0]) parts.push("새 메모 " + c[0] + "건(" + fresh.join(" · ") + ")");
-  if (c[1]) parts.push("추가 메모 " + c[1] + "건(" + more.join(" · ") + ")");
+  if (fresh.length) parts.push("새 메모 " + fresh.length + "건(" + fresh.join(" · ") + ")");
+  if (kids.length) parts.push("댓글 메모 " + kids.length + "건(" + kids.join(" · ") + ")");
+  if (lg) parts.push("추가 메모 " + lg + "건(" + more.join(" · ") + ")");
   const text = "학습 계획서 «" + PLAN.meta.title + "» 에 메모를 남겼습니다. " + parts.join(", ") + ". 계획서 아티팩트의 메모 저장소(memos 컬렉션)를 읽어 확인해 주십시오. 검토 상태: " + review + ".";
   const targets = memos.filter((m) => !m.copied || (m.followups || []).some((f) => !f.copied));
   const form = $("mcopyform"), ta = $("mcopytext");
@@ -1152,7 +1430,7 @@ function buildMemoUi() {
   dr.innerHTML = '<div class="figbar"><h3>메모</h3><button type="button" class="mbtn" id="mclose" style="margin-left:auto">닫기</button></div><p class="mstat" id="mstat">메모 저장소에 연결하는 중입니다.</p>' +
     '<div><b>색별 용도</b> <span class="mstat">(직접 입력, 입력을 멈추면 저장)</span><div class="purp" id="mpurp">' + COLORS.map((c) => '<span class="dot" style="' + cvar(c[0]) + '"></span><input id="mp-' + c[0] + '" data-k="' + c[0] + '" aria-label="' + c[1] + ' 용도">').join("") + "</div></div>" +
     '<div class="chipf" id="mchips" role="group" aria-label="색으로 거르기"><button type="button" data-k="all" aria-pressed="true">전체</button>' + COLORS.map((c) => '<button type="button" data-k="' + c[0] + '" aria-pressed="false" style="' + cvar(c[0]) + '"><span class="dot"></span><span></span></button>').join("") + "</div>" +
-    '<p class="mstat">«작성 완료» 는 저장만 합니다. 우하단 «메모 복사» 가 새 메모를 알리는 안내 글을 클립보드에 복사합니다. 그 글을 세션 채팅에 붙여 넣으면 세션이 메모를 읽습니다. 복사한 메모는 «복사함» 표시로 남고 «추가 메모» 로 덧붙일 수 있습니다.</p>' +
+    '<p class="mstat">«작성 완료» 는 저장만 합니다. 우하단 «메모 복사» 가 새 메모를 알리는 안내 글을 클립보드에 복사합니다. 그 글을 세션 채팅에 붙여 넣으면 세션이 메모를 읽습니다. 복사한 메모는 «복사함» 표시로 남습니다. 답변이 없는 메모는 «수정» 으로 고치고, 답변이 달린 메모는 «댓글 메모» 로 이어서 묻습니다.</p>' +
     '<div class="memos" id="mlist"></div>';
   document.body.appendChild(dr);
   $("mmode").addEventListener("click", () => setMode(!memoMode));
@@ -1179,8 +1457,10 @@ function buildMemoUi() {
       db.doc("memo_meta/colors").set(all).then(renderMemos).catch(() => setStat("용도를 저장하지 못했습니다."));
     }, 700);
   }));
+  // WHY: 2026-12-03 끌고 놓은 click 은 상자 처리기가 삼킨다. 메모 처리기가 먼저 돌아 메모 창을 열지 않도록 표시를 보고 비켜 서며, click 이 상자로 오지 않아도 표시가 남지 않게 새로 누를 때 끈다
+  document.addEventListener("pointerdown", () => { panMoved = false; }, true);
   document.addEventListener("click", (e) => {
-    if (!memoMode || inMemoUi(e.target)) return;
+    if (!memoMode || inMemoUi(e.target) || panMoved) return;
     const s = window.getSelection && window.getSelection(), st = s && !s.isCollapsed ? s.toString().trim() : "";
     e.preventDefault();
     e.stopPropagation();
@@ -1201,7 +1481,14 @@ function subscribeMemos() {
   const t = setTimeout(() => setStat("메모 저장소 응답을 기다리는 중입니다. 표시된 메모가 최신이 아닐 수 있습니다."), 10000);
   db.collection("memos").orderBy("at", "desc").onSnapshot((s) => {
     if (!s.metadata || !s.metadata.fromCache) { clearTimeout(t); setStat("메모 " + s.size + "개 · 저장소 연결됨"); }
-    memos = s.docs.map((d) => Object.assign({}, d.data(), { id: d.id }));
+    // WHY: 하네스 검수 2026-11-30: 저장소 칸 값이 {toString: "y"} 같은 객체 · 함수이면 글자열 · 숫자 변환(키 · esc · hm · mnum)이 TypeError 를 내 메모 표시 전체가 멈춘다. 칸마다 막지 않고 읽는 이 한 곳에서 객체 · 함수 값을 ""로 바꾼다(followups 는 배열이 아니면 [] · 원소는 객체만 남겨 칸을 같은 식으로 정리, answer 는 ansBlock 이 따로 다뤄 그대로 둔다)
+    const scrub = (r, keep) => { const o = {}; Object.keys(r).forEach((k) => { const v = r[k]; o[k] = keep.indexOf(k) < 0 && v !== null && (typeof v === "object" || typeof v === "function") ? "" : v; }); return o; };
+    memos = s.docs.map((d) => {
+      const o = scrub(d.data() || {}, ["followups", "answer"]);
+      o.followups = Array.isArray(o.followups) ? o.followups.filter((f) => f && typeof f === "object").map((f) => scrub(f, [])) : [];
+      o.id = d.id;
+      return o;
+    });
     renderMemos();
   }, () => { clearTimeout(t); setStat("메모 저장소 연결이 끊겼습니다. 페이지를 다시 열어 주십시오."); });
   db.doc("memo_meta/review").onSnapshot((s) => {
@@ -1210,13 +1497,21 @@ function subscribeMemos() {
     renderReview();
   }, () => {});
   db.doc("memo_meta/colors").onSnapshot((s) => {
-    purpose = s.exists ? Object.assign({}, s.data()) : {};
+    // WHY: 하네스 검수 2026-11-30: 색 용도 값이 객체이면 plabel 의 글자열 변환과 입력 칸 대입이 예외를 내 메모 표시가 멈춘다. 아는 색 키의 문자열만 받는다
+    const raw = (s.exists && s.data()) || {};
+    purpose = {};
+    COLORS.forEach((c) => { const v = raw[c[0]]; purpose[c[0]] = typeof v === "string" ? v : ""; });
     COLORS.forEach((c) => { const i = $("mp-" + c[0]); if (i && document.activeElement !== i) i.value = purpose[c[0]] || ""; });
     renderMemos();
   }, () => {});
 }
 
 /** 시작: 본문은 이미 그려졌다. use() 가 풀리지 않거나 null 이면 메모 기능만 끈다 */
+// WHY: 사용자 11-30 지시 1: 저장소에 연결하지 못하면 7절은 안내 한 줄만 보인다
+function noAnswers() {
+  const h = $("manswers");
+  if (h) h.innerHTML = '<p class="mstat">메모 저장소에 연결하지 못해 답변을 보일 수 없습니다.</p>';
+}
 const within = (p, ms) => Promise.race([Promise.resolve(p), new Promise((res) => setTimeout(() => res(null), ms))]);
 async function initMemo() {
   const note = document.createElement("div");
@@ -1230,7 +1525,7 @@ async function initMemo() {
   } catch (err) {
     db = null;
   }
-  if (!db) { note.textContent = "이 화면에서는 메모를 쓸 수 없습니다"; return; }
+  if (!db) { note.textContent = "이 화면에서는 메모를 쓸 수 없습니다"; noAnswers(); return; }
   note.remove();
   buildMemoUi();
   subscribeMemos();
@@ -1239,5 +1534,6 @@ async function initMemo() {
 initMemo().catch(() => {
   const n = $("mnote");
   if (n) n.textContent = "이 화면에서는 메모를 쓸 수 없습니다";
+  noAnswers();
 });
 </script>

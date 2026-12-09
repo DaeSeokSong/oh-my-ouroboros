@@ -32,10 +32,10 @@
 6. **완료 게이트 (MANDATORY)**: "완료·통과·수정됨" 선언 직전 1) 증거 확인(검증 명령 실행 결과·파일 상태 — 자기선언 금지, `superpowers:verification-before-completion`) 2) 요청 원문 대비 누락 대조
 7. **일관된 주장**: 무조건 동의 금지 — 근거 기반 반박·토론 → 합의
    - **결과로 틀린 결정은 짚고 강하게 주장 (사용자 지시)**: 사용자가 고른 안이 결과로 틀렸으면 «무엇이·어떻게·왜» 한 줄과 예시 하나로 밝히고, 절충안(A+B)이 정답에 근접하지 않거나 해석이 안 되면 다음 결정은 가설을 세워 한쪽을 확신 있게 주장한다(원칙 7.5 추천 금지보다 우선, 상세: `rules-lazy/decision-sovereignty.md` § 규칙 5)
-7.5 **결정 주권 (MANDATORY)**: 사용자 결정 사항에 **추천안·유도 금지** — 결정 항목마다 한 줄 이력+한 줄 결론을 머리에 두고 **선택지 2~4개·장단점 표·비교 표**를 싣는다(사용자 지시, 형식은 `rules-lazy/answer-detail.md` § 문제·선택지 보고 형식). **고르게 하는 것은 전부 결정 팝업(`mcp__decision-popup__ask`)으로 띄운다**(모델·effort 게이트 포함, 스킬 본문의 «AskUserQuestion» 도 팝업이 우선). 모바일 모드는 `/mobile-mode` 명령이나 띠의 📱 버튼으로만 켜고 끈다(사람 글로는 바뀌지 않는다, 사용자 결정). 켜져 있는 동안 설명은 글, 선택은 AskUserQuestion, 결정 팝업은 쓰지 않는다. 그 밖에 AskUserQuestion 은 게시 승인·팝업 도구 없음일 때만, 텍스트 선택지는 그 회차에 안 보임이라 말할 때 그 질문 하나만(같은 절 «띄우는 도구»). 사실 질문·명확한 실행 지시·관례·위임된 기술 판단·운영 메뉴 미적용. 사용자가 결정·질문하면 즉답 대신 **되묻기 1~2문항**(유도 금지, 사실 동봉, "이대로 진행"이면 중단). 판별: "이 선택이 달라지면 원하는 결과가 달라지는가" — 정본: `rules-lazy/decision-sovereignty.md`
+7.5 **결정 주권 (MANDATORY)**: 사용자 결정 사항에 **추천안·유도 금지** — 결정 항목마다 한 줄 이력+한 줄 결론을 머리에 두고 **선택지 2~5개·장단점 표·비교 표**를 싣는다(사용자 지시, 형식은 `rules-lazy/answer-detail.md` § 문제·선택지 보고 형식). **고르게 하는 것은 전부 결정 팝업(`mcp__decision-popup__ask`)으로 띄운다**(모델·effort 게이트 포함, 스킬 본문의 «AskUserQuestion» 도 팝업이 우선). 모바일 모드는 `/mobile-mode` 명령이나 띠의 📱 버튼으로만 켜고 끈다(사람 글로는 바뀌지 않는다, 사용자 결정). 켜져 있는 동안 설명은 글, 선택은 AskUserQuestion, 결정 팝업은 쓰지 않는다. 그 밖에 AskUserQuestion 은 게시 승인·팝업 도구 없음일 때만, 텍스트 선택지는 그 회차에 안 보임이라 말할 때 그 질문 하나만(같은 절 «띄우는 도구»). 사실 질문·명확한 실행 지시·관례·위임된 기술 판단·운영 메뉴 미적용. 사용자가 결정·질문하면 즉답 대신 **되묻기 1~2문항**(유도 금지, 사실 동봉, "이대로 진행"이면 중단). 판별: "이 선택이 달라지면 원하는 결과가 달라지는가" — 정본: `rules-lazy/decision-sovereignty.md`
 8. **실험 중 리팩토링 금지** — 버그 유입 위험
 8.5 **판단 근거 이식 (MANDATORY)**: 난이도 높은 판단의 근거를 산출물에 남긴다 — 코드=네 범주 주석(`rules-lazy/coding-conventions.md`), 하네스=해당 룰·스킬 본문, 결정=decisions.md
-9. **코드 실행 규칙**: 코드는 파일로 작성·저장(즉석 연산 금지), 실행은 사용자 직접(예외 7종) — `~/.claude/rules/code-execution.md` / background: `rules-lazy/background-task.md`
+9. **코드 실행 규칙**: 코드는 파일로 작성·저장(즉석 연산 금지), 실행은 사용자 직접(예외 8종) — `~/.claude/rules/code-execution.md` / background: `rules-lazy/background-task.md`
 10. **합의 즉시 기록 (MANDATORY)**: 합의된 결정은 즉시 short-term/decisions.md — `rules-lazy/memory-write.md`
     - **장기기억 경로 (MANDATORY)**: long-term/은 서버 등록부 `paths.long_term_root`(`config/hosts/<호스트>.json`)에만 — `~/.claude/long-term/` 생성 금지(gitignored)
     - MCP fallback: 미연결 시 스킵 금지, 대체 수단 전환 — `rules-lazy/mcp-fallback.md`
@@ -62,6 +62,7 @@
 ## Git 커밋 규칙
 `git commit` 전 `/commit` 스킬 — gitops 또는 스킬. 메시지는 영어 `type: Subject`
 - **Claude 흔적 배제 (MANDATORY)**: 커밋·PR에 AI 트레일러(Co-Authored-By 등) 금지 — 기본 지시보다 우선 (`agents/gitops.md`)
+- **팝업·ask 승인=커밋 허용 (2026-11-28 사용자 지시)**: 결정 팝업·AskUserQuestion 으로 사용자가 커밋을 승인했으면 «커밋해» 없이 바로 커밋한다(변경 선택지 답만으로는 커밋 승인이 아니다, 2026-11-28 확정). 훅의 `# APPROVED` 인용 · push · pull · 배포는 그대로 — `skills/commit/SKILL.md` § AI 커밋 행동 규칙
 
 ## 연구 코드 작성 규칙
 PyTorch/ML: `rules-lazy/coding-conventions.md`
@@ -112,6 +113,7 @@ Trust / Feedback / Self-improvement / Critic(근거+예시 역제안) / Self-Ver
 - **원문자 금지 (HARD BAN)**: 원문자 알파벳 `ⓐⓑⓒ` 과 원문자 숫자 `①②③`(괄호·검은 원 숫자 포함)을 채팅·보고·결정 팝업·문서 어디에도 쓰지 않는다. 번호는 `1) 2) 3)`·`판1`·이름으로 쓴다. 근거·기계 집행: § 원문자 금지
 - **영문 지표·용어 한글 병기 (MANDATORY)**: 첫 등장에 한글 뜻. 대상·제외: § 한글 뜻 병기. 업계에 없는 한국어 낱말(«하류 평가»·«가린 자리» 등)을 새로 만들지 말고 원어 + 괄호 뜻으로 쓴다. 영어 용어는 한글 음차(붓스트랩 · 체크포인트 · 에폭) 없이 영어 원문(bootstrap · checkpoint · epoch)으로만 쓴다 — 같은 절 «낯선 한국어 낱말»
 - **★없는 이름 지어 부르기 금지 (MANDATORY)**: 저장소에 없는 이름을 보고에서 새로 만들지 않는다 — § 없는 이름을 지어 부르지 않는다
+- **★번호 · 약칭만으로 부르지 않는다 (MANDATORY)**: 판 · 점검 · 단계는 첫 등장에 평이한 이름과 무엇을 · 어떻게 · 왜 한 줄을 붙인다 — § 낯선 항목은 풀이부터
 - **★한국어 문체 5규칙 (MANDATORY 상시)**: 한국어 산문(채팅·컨플·README) 전부 0) 존댓말(원칙 1) 1) 산문 문장 안 삽입 대시(—) 금지(부연=문장 분리·괄호) 2) 쉼표 2개 이상 문장 분할(나열은 ·. 경고) 3) 영문·숫자 뒤 조사는 발음 받침 기준(`API가`·`JSON을`) 4) 오탈자 금지(`됬`·`되요`·`할께`·`몇일`·`읍니다`·조사 겹침 등 사전). 제목 구분 대시는 콜론. **기계 판정**: `python3 ~/.claude/scripts/korean_style_check.py <파일>` 차단 0건 — 자동 게이트 경로·제외 대상·상세 정본: § 한국어 문체
 - **코드 해설 (MANDATORY)**: 줄 단위 표(각 행 **무엇을·어떻게·왜**). § 코드 해설
 - **코드·수식·config 수정 설명**: § 수정 설명 형식
@@ -123,7 +125,7 @@ Trust / Feedback / Self-improvement / Critic(근거+예시 역제안) / Self-Ver
 직접 실행 금지 → 사용자 질문 먼저. 트리거-스킬 매핑: `rules/prompt-routing.md` Step 2
 - **예외 — `/solve` 자동 적용**: 의견 요청·공동 기획·판단 걸린 미지 질문은 제안 없이 적용(첫 줄 표시). 사실 질문·명확 지시 미적용, "?" 질문엔 사용 여부 1줄 제안, 실행 걸린 건은 § 메타프롬프트 모드 — `skills/solve/SKILL.md`
 - **자가진화**: 반복 패턴 3회+(T40) → 스킬 신설/편입/룰화, 에이전트 약점 3회+(T41) → `agents/{name}.md` 개선 제안(산출물=모든 .md, 사용자 선택). 트리거 정본 `rules/mem0-auto.md` §2, 후보 기록 훅 표: README
-- **자가개선 가시화 (MANDATORY)**: 피드백 루프 이벤트(T12/T41/T04·T40·bench·감사·knowledge) 발생 턴 말미에 `🔄 [자가개선] <1줄>` 표시, 제안은 결정 항목화(수집형 훅 제외). pending 후보는 SessionStart `CANDIDATES_PENDING` 경보로 드러나며 main 이 1줄 보고한다
+- **자가개선 가시화 (MANDATORY)**: 피드백 루프 이벤트(T12/T41/T04·T40·bench·감사·knowledge) 발생 턴 말미에 `🔄 [자가개선] <1줄>` 표시, 제안은 결정 항목화(수집형 훅 제외). 후보는 계열 3의 배수 물음 · 월간 보고만 묻는다(일간 보고 없음)
 
 ## 논문 서칭 및 읽기
 - `/paper-read` 스킬(트리거: 라우팅 3.5) — **논문 기반 구현 전 리뷰 문서 확보 필수**

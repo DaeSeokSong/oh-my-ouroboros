@@ -1,3 +1,8 @@
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["markitdown[pdf]==0.1.9", "pdfplumber==0.11.11"]
+# ///
+# WHY: 하네스에는 pyproject 가 없어 변환 라이브러리를 여기 적는다. `uv run <이 파일>` 로 부를 때만 읽힌다(판을 올릴 때는 위 두 줄의 번호를 고친다, 2026-11-30 의뢰서 intent/2026-11-30-paper-read-operational-defects.md).
 """pdf_to_md.py — 논문 PDF → Markdown 변환 (paper-read Step 0-L 2 · Step 2.5 · researcher-B 표 추출 공용)
 
 왜 파일인가 (2026-08-25 교차검증 5라운드): 종전엔 `python3 -c "... open(dst,'w') ..."` 인라인 코드였는데,
@@ -5,10 +10,10 @@ bash-write-check.sh 가 인라인 인터프리터의 파일 쓰기를 차단하�
 스크립트 파일 호출은 훅의 인라인 검사 대상이 아니며, 경로는 전부 argv 로 받아 문자열 삽입 주입도 없다.
 
 사용:
-  uv run python3 ~/.claude/scripts/pdf_to_md.py SRC.pdf DST.md            # markitdown → 실패 시 pdfplumber 폴백
-  uv run python3 ~/.claude/scripts/pdf_to_md.py SRC.pdf --preview          # 앞 500자만 stdout (품질 판정)
-  uv run python3 ~/.claude/scripts/pdf_to_md.py SRC.pdf --head 3000        # 서두 N자만 stdout (scout 판별용, 저장 없음)
-  uv run python3 ~/.claude/scripts/pdf_to_md.py SRC.pdf --tables 3,5       # 지정 페이지 표를 stdout 으로 (pdfplumber)
+  uv run ~/.claude/scripts/pdf_to_md.py SRC.pdf DST.md            # markitdown → 실패 시 pdfplumber 폴백
+  uv run ~/.claude/scripts/pdf_to_md.py SRC.pdf --preview          # 앞 500자만 stdout (품질 판정)
+  uv run ~/.claude/scripts/pdf_to_md.py SRC.pdf --head 3000        # 서두 N자만 stdout (scout 판별용, 저장 없음)
+  uv run ~/.claude/scripts/pdf_to_md.py SRC.pdf --tables 3,5       # 지정 페이지 표를 stdout 으로 (pdfplumber)
 
 종료 코드: 0 성공 / 2 인자 오류 / 3 변환 실패(두 엔진 모두) / 4 DST 가 papers/ 하위가 아님
 """

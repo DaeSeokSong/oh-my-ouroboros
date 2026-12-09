@@ -175,11 +175,17 @@ printf '%s\n' "${LINE}"
 # WHY: 자동 커밋(2026-11-16)은 백그라운드로 분리해 훅이 커밋 검사 시간만큼 기다리지 않게 한다. 실패해도 이 스크립트의 계약은 그대로.
 ( bash "${CLAUDE_DIR}/scripts/audit-history-autocommit.sh" >/dev/null 2>&1 & ) || true
 
-# WHY: history.md 는 서술형 감사 기록이라 승인 큐·7일 판정(CANDIDATES_PENDING)·bench 복귀가 읽지 못한다.
+# WHY: history.md 는 서술형 감사 기록이라 승인 큐·만료 판정·월간 보고·bench 복귀가 읽지 못한다.
 # T12(correction-detect)·T40(pattern-detect)이 쓰는 같은 대장에 T41 도 한 행 남겨야 세 갈래가 한 큐에서 판정된다(2026-09-14).
 # NEVER: 대장을 직접 cp→mv 하지 않는다. 동시 실행에서 행을 잃었다(재감사 B1). 중복 차단·id 연번·헤더 보장은
 # candidates-append.sh 잠금 안에서 하고, 실패는 stdout 만 버리고 stderr 로 드러낸다.
 # WHY: 요약 길이 (2026-11-12): 신호 앞에 소집 설명(40자)과 from= 이 붙어 60바이트 절단(cut -c)으로는 한글 설명 20자 안팎에서
 #   잘려 from= · RESULT 가 통째로 빠지고 UTF-8 이 반쯤 잘렸다. 120 코드포인트 문자 단위로 자른다(설명 40 + from= + RESULT 앞부분).
+# WHY: 자동 모드(--from, 두 훅)는 건마다 한 줄이 아니라 «역할/축 · 달» 한 줄의 횟수만 올린다(2026-12-08 사용자 결정: 판정 때 대기 76건 중 49건이
+#   «설명 | from= | RESULT: FAIL» 꼴이라 건별로 판정할 내용이 없었다). 건별 신호는 위 history 줄에 그대로 남는다. 수기 3인자 기록은 종전대로 건마다 한 줄.
+if [[ "${MANUAL:-0}" -ne 1 ]]; then
+  bash "${CLAUDE_DIR}/scripts/candidates-append.sh" count-monthly T41 "${ROLE}/${DIM}" >/dev/null || true
+  exit 0
+fi
 SUMMARY="${ROLE}/${DIM}: $(LC_ALL=C.utf8; printf '%s' "${SIGNAL:0:120}")"
 bash "${CLAUDE_DIR}/scripts/candidates-append.sh" T41 "${SUMMARY}" >/dev/null || true

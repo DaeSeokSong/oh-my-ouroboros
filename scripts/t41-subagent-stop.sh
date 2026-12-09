@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # t41-subagent-stop.sh — SubagentStop 훅: 서브에이전트의 진짜 마지막 답에서 실패 신호를 잡아 T41 기록
 #   비동기 소집의 결과 판정은 이 훅이 맡는다(agent-spawn-log.sh 는 비동기 응답을 건너뛴다).
-# 판정: 마지막 `RESULT:` 줄을 먼저 보고, 없으면 agent-spawn-log.sh 와 같은 강형 정규식(행 앞 고정)만 신호로 본다.
+# 판정 대상 글: 반환 도구(SubagentHandback)의 마지막 input.message 가 있으면 그것(H)과 H 뒤 text 가운데 행두 `RESULT:` 줄이 있는 가장 뒤의 것 중 뒤쪽,
+#   H 가 없으면 종전대로 마지막 text 블록.
+# 판정: 고른 글의 마지막 `RESULT:` 줄을 먼저 보고, 없으면 agent-spawn-log.sh 와 같은 강형 정규식(행 앞 고정)만 신호로 본다.
 # NEVER: 정규식을 이 파일에서만 고치지 않는다. agent-spawn-log.sh 에 같은 정규식이 있다.
 # 기록: t41-append.sh --from 으로 넘긴다. 파싱·기록 실패를 포함해 항상 exit 0.
-# 쓰는 쪽 정본: agents/*.md 보고 형식(마지막 text 블록 안 행두 `RESULT: <값>` 한 줄, target=<역할> 선택).
+# 쓰는 쪽 정본: agents/*.md 보고 형식(행두 `RESULT: <값>` 한 줄, target=<역할> 선택. 동기 소집은 마지막 text 블록, 비동기 소집은 반환 도구의 message 안).
 # REF: knowledge/harness/code-history/scripts__t41-subagent-stop.sh.md
 set -uo pipefail
 
@@ -22,19 +24,35 @@ ROLE=$(printf '%s' "$INPUT" \
 
 # WHY: 손상된 줄 하나가 전체를 중단시키지 않게 fromjson? 로 관용 파싱한다(scripts/pattern-detect.sh 와 같은 방식).
 # 마지막 메시지는 파일 끝이므로 꼬리 400줄만 본다.
+# WHY: 비동기 소집의 최종 보고는 text 블록이 아니라 name 이 SubagentHandback 인 tool_use 의 input.message 에 담긴다
+#   (2026-12-02 실제 서브에이전트 기록 집계: text 만 읽으면 놓치는 신호 기록 259건, text 로 잡히는 것은 65건).
+# WHY: 반환 도구 뒤에 짧은 마무리 text 가 붙는 기록이 18%(3589건 중 659건, 그중 292건은 뒤 text 에 RESULT 줄이 있는 더 새로운 보고)라
+#   H 뒤 text 는 RESULT 줄이 있을 때만 H 를 이긴다. H 보다 앞의 글은 보지 않는다(최종 보고에 RESULT 줄이 없을 때 중간 글이 골라지는 길을 닫음).
+#   H 가 없으면 종전과 같은 값(모든 text 의 마지막)이라 반환 도구 없는 꼴의 판정은 바뀌지 않는다.
+# WHY: RESULT 줄 유무는 글의 끝 300000자 중 끝 2000줄만 본다(줄 나누기 비용 상한). 고른 글은 자르지 않고 내보낸다.
 TEXT=$(tail -n 400 "$TP" 2>/dev/null \
     | jq -R 'fromjson? // empty' 2>/dev/null \
-    | jq -rs '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // empty' 2>/dev/null)
+    | jq -rs '[.[] | objects | select(.type == "assistant") | (.message | objects | .content | arrays | .[] | objects)
+          | if .type == "text" then (.text | strings | {k: "t", s: .})
+            elif (.type == "tool_use" and .name == "SubagentHandback") then (.input | objects | .message | strings | {k: "h", s: .})
+            else empty end] as $b
+        | ([$b | to_entries[] | select(.value.k == "h" and (.value.s | test("\\S")))] | last) as $h
+        | if $h == null then ([$b[] | select(.k == "t") | .s] | last // empty)
+          else (([$b[$h.key + 1:][] | select(.k == "t" and (.s | test("\\S"))
+                  and (.s | .[-300000:] | split("\n") | .[-2000:] | any(.[]; test("^\\s*RESULT\\s*[:=]")))) | .s] | last) // $h.value.s)
+          end' 2>/dev/null)
 [ -n "$TEXT" ] || exit 0
 
 T41_RX='^[[:space:]]*(RESULT|STATUS|status|판정)[[:space:]]*[:=][[:space:]]*(FAIL|BLOCKED|NEEDS_CONTEXT|REJECT)\b|^[[:space:]]*(FAIL|BLOCKED|NEEDS_CONTEXT)\b'
+# WHY: 행두 단독형 뒤에 조사가 바로 붙은 서술 줄(«FAIL 이 있으면 …»)은 신호에서 뺀다(2026-12-08 오탐 7건). agent-spawn-log.sh 와 같은 글자.
+T41_NARR_RX='^[[:space:]]*(FAIL|BLOCKED|NEEDS_CONTEXT)[[:space:]]*(이|가|은|는|을|를|로|으로|와|과|도|만|의|에|에서|이면|면|이라면|라면|이나|나|이고|이거나|이며|이라|라|인|일|이든|든|시|때)([[:space:][:punct:]]|$)'
 # WHY: 마지막 RESULT 줄이 DONE·PASS 면 본문에 행두 «FAIL»류가 있어도 신호가 아니다.
 # «FAIL 0건»·«FAIL: 없음» 같은 0건 보고는 신호에서 뺀다(2026-10-01 감사 D).
 RESULT_LINE=$(printf '%s\n' "$TEXT" | LC_ALL=C.utf8 grep -E '^[[:space:]]*RESULT[[:space:]]*[:=]' | tail -1)
 if [ -n "$RESULT_LINE" ]; then
     SIGNAL=$(printf '%s\n' "$RESULT_LINE" | LC_ALL=C.utf8 grep -E "$T41_RX" | head -1)
 else
-    SIGNAL=$(printf '%s\n' "$TEXT" | LC_ALL=C.utf8 grep -E "$T41_RX" \
+    SIGNAL=$(printf '%s\n' "$TEXT" | LC_ALL=C.utf8 grep -E "$T41_RX" | LC_ALL=C.utf8 grep -v -E "$T41_NARR_RX" \
         | LC_ALL=C.utf8 grep -v -E '(FAIL|BLOCKED|NEEDS_CONTEXT|REJECT)[[:space:]]*[:=]?[[:space:]]*(0|없음|none|zero)([^0-9A-Za-z]|$)' | head -1)
 fi
 [ -n "$SIGNAL" ] || exit 0

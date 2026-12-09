@@ -65,11 +65,18 @@
   2026-10-17 보강(Codex 반례): `codex exec -C` 는 절대 경로만(상대·~·$HOME 은 훅이 풀지 않아 사전검사 트리와 실제 루트가 어긋난다),
   `codex exec` 의 프롬프트 본문도 고신뢰 비밀값 패턴(sk-·AKIA·xox[bp]-·ntfy.sh/·개인키)으로 검사한다. 본문 검사는 명령문의 리터럴만 본다:
   `$(cat …)`·변수·stdin·분할 문자열·codex 플러그인 경유 프롬프트·래퍼 파일 속 호출은 못 본다.
+■ Grok 이 이어받은 세션 (의뢰서 intent/2026-12-06-grok-session-gate-compat.md)
+  tool_name 은 grok_compat.claude_name() 으로 바꿔 본다(run_terminal_command → Bash). transcript_path 가 Grok 기록이면
+  grok_compat.claude_entries() 가 옮긴 Claude 항목으로 같은 판정을 한다(선택 창 답의 고른 라벨 · 직접 입력 글 = Claude 답 문자열).
+  훅 입력의 toolInputTruncated 가 false 가 아니면(Grok 이 128KiB 넘는 입력의 긴 문자열 끝을 잘랐음) 셸 명령을 막는다.
+  grok_compat.py 를 못 불러오면 Bash 와 Claude 기록은 종전대로 보고, Bash 아닌 이름에 잘린 입력이나 외부 모델 호출 명령이 실려 오면 막는다.
   회귀 테스트: python3 ~/.claude/scripts/tests/test_external_model_gate.py (자체 완결) — 이 파일을 고치면 먼저 돌린다.
+  Grok 짝 시험: scripts/tests/test_grok_compat.py
 REF: knowledge/harness/code-history/scripts__external-model-gate.py.md
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -84,6 +91,9 @@ PREFLIGHT = HOME / ".claude/scripts/external_send_preflight.py"
 EXCHANGE = HOME / "grok-exchange"
 EFFORTS = ("xhigh", "high", "medium", "low", "max", "minimal")
 DEADLINE_S = 50.0   # WHY: settings.json 훅 timeout(60초)보다 짧게 — 사전검사 전체가 공유하는 마감
+# WHY: Grok 기록은 끝에서 이만큼만 읽는다(plan-confirm-gate.py SCAN_LIMIT_BYTES 와 같은 64MB). 앞이 잘리면 더 오래된 사용자 글 · 답만 빠지므로
+# 마지막 사용자 글을 못 찾거나 그 뒤 답의 질문 호출을 못 찾아 막는 쪽으로만 틀린다.
+GROK_SCAN_LIMIT_BYTES = 64 * 1024 * 1024
 
 
 def deny(reason: str) -> None:
@@ -418,7 +428,22 @@ def popup_answers(d: dict) -> list[str]:
     return out
 
 
-def _entries(path: Path):
+def load_grok_compat():
+    sys.dont_write_bytecode = True   # WHY: 하네스 scripts/ 에 __pycache__ 를 남기지 않는다(plan-confirm-gate.py 와 같은 까닭)
+    try:
+        spec = importlib.util.spec_from_file_location("grok_compat", Path(__file__).resolve().parent / "grok_compat.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _entries(path: Path, compat=None):
+    grok = compat.claude_entries(path, GROK_SCAN_LIMIT_BYTES) if compat else None
+    if grok is not None:
+        yield from grok[0]
+        return
     with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             try:
@@ -427,9 +452,9 @@ def _entries(path: Path):
                 continue
 
 
-def last_user_message(path: Path):
+def last_user_message(path: Path, compat=None):
     last, last_idx, entries = None, -1, []
-    for i, d in enumerate(_entries(path)):
+    for i, d in enumerate(_entries(path, compat)):
         entries.append(d)
         if d.get("type") != "user" or d.get("isSidechain"):
             continue
@@ -485,8 +510,11 @@ def last_user_message(path: Path):
     return last, answers
 
 
-def main_transcript(transcript_path: str, session_id: str) -> Path | None:
+def main_transcript(transcript_path: str, session_id: str, compat=None) -> Path | None:
     p = Path(transcript_path) if transcript_path else None
+    # WHY: Grok 기록(updates.jsonl)에는 위로 찾아갈 <session_id>.jsonl 이 없어(2026-12-06 검수 F3), 위 폴더에 같은 이름 파일을 심으면 그 파일이 이긴다. Grok 기록이면 받은 경로만 쓴다.
+    if compat and p and p.is_file() and compat.is_grok_record(p):
+        return p
     if session_id:
         base = p.parent if p else None
         for _ in range(6):
@@ -507,8 +535,27 @@ def main() -> None:
         inp = json.load(sys.stdin)
     except Exception:  # noqa: BLE001
         deny("[외부 모델 게이트] 훅 입력을 해석할 수 없어 fail-closed.")
-    if inp.get("tool_name") != "Bash":
+    compat = load_grok_compat()
+    truncated_msg = ("[외부 모델 게이트] 셸 명령이 잘려 넘어왔다(toolInputTruncated 가 false 가 아님). 명령 전체를 볼 수 없어 외부 모델 호출 여부를 "
+                     "판정하지 못하므로 막는다. 명령을 128KiB 안으로 줄이거나 긴 내용은 파일로 넘겨 다시 실행하라.")
+    if (compat.claude_name(inp.get("tool_name")) if compat else inp.get("tool_name")) != "Bash":
+        ti = inp.get("tool_input")
+        cmd = ti.get("command") if isinstance(ti, dict) else None
+        if compat is None and isinstance(cmd, str):
+            # WHY: 모듈을 못 불러와도 잘린 입력은 막는다. grok_compat.input_truncated() 와 같은 판정이다(Grok 문서 docs/user-guide/10-hooks.md 464행).
+            if "toolInputTruncated" in inp and inp["toolInputTruncated"] is not False:
+                deny(truncated_msg)
+            try:
+                carried = bool(classify_all(cmd))
+            except DuplicateFlag:
+                carried = True
+            # WHY: 이름 표(grok_compat.py)를 못 읽으면 Grok 셸 이름을 알아보지 못한다. 그 상태에서 외부 모델 호출 명령이 실려 오면 통과시키지 않는다(fail-closed).
+            if carried:
+                deny(f"[외부 모델 게이트] grok_compat.py 를 불러오지 못해 도구 이름 «{inp.get('tool_name')}» 을 판정할 수 없는데 외부 모델 호출 명령이 있다 — fail-closed.")
         return
+    # REF: Grok 문서 docs/user-guide/10-hooks.md 464행 «a guard that checks a string's text should deny unless toolInputTruncated is false»
+    if compat and compat.input_truncated(inp):
+        deny(truncated_msg)
     cmd = (inp.get("tool_input") or {}).get("command") or ""
     try:
         hits = classify_all(cmd)
@@ -569,10 +616,10 @@ def main() -> None:
     if leaked:
         deny(f"[외부 모델 게이트] 프롬프트 본문에 비밀값 꼴 문자열({', '.join(leaked)}) — 보내지 않는다. 값을 빼고 다시 실행하라.")
 
-    tp = main_transcript(inp.get("transcript_path", ""), inp.get("session_id", ""))
+    tp = main_transcript(inp.get("transcript_path", ""), inp.get("session_id", ""), compat)
     if tp is None:
         deny("[외부 모델 게이트] main transcript 를 찾지 못해 fail-closed. (transcript_path/session_id 확인)")
-    msg, answers = last_user_message(tp)
+    msg, answers = last_user_message(tp, compat)
     if not msg:
         deny("[외부 모델 게이트] 사용자 메시지를 찾지 못해 fail-closed.")
 

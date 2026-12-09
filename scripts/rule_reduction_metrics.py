@@ -68,6 +68,7 @@ MAX_ROWS = 30
 TIME_BUDGET_S = 600.0
 HEAD_LINES = 500
 POPUP, ASK = "mcp__decision-popup__ask", "AskUserQuestion"
+FORM = "mcp__decision-popup__form"   # WHY: 양식 화면 도구(2026-12-08, intent/2026-12-08-decision-popup-tabs-form-screen.md)도 사용자에게 고르게 하는 도구라 M2 에 센다
 RECOMMEND_RX = re.compile(r"추천|권장|recommended", re.IGNORECASE)
 MODEL_PREFIX_RX = re.compile(r"^\s*(opus|sonnet|haiku|fable)\s*:", re.IGNORECASE)
 # NEVER: scripts/external-model-gate.py 의 NON_USER_PREFIXES 와 따로 바꾸지 않는다(그 파일은 훅이라 불러오지 않고 옮겨 적는다)
@@ -430,7 +431,7 @@ class Session:
         inp = b.get("input") if isinstance(b.get("input"), dict) else {}
         t["tool_before_other"] = t["tool_before_other"] or not t["other"]
         t["tool"] = True
-        if name in (POPUP, ASK):
+        if name in (POPUP, FORM, ASK):
             st[f"m2_calls:{name}"] += 1
             st[f"m2_hits:{name}"] += any(RECOMMEND_RX.search(s[:REGEX_MAX_CHARS]) for s in strings_in(inp))
         if name in ("Agent", "Task"):
@@ -603,7 +604,7 @@ def render(label: str, since: datetime, until: datetime, rules_since: datetime |
     nb = "재로드 경계 미적용"
     row("M1 [이해] 부착률", tot["m1_hit"], work, note=f"첫 tool_use 앞 {tot['m1_hit_before_tool']} · "
         f"tool_use 가 사람 글 아닌 턴 시작 뒤에만 있는 작업성 턴 {tot['m1_tool_after_other_only']} · 고른 턴 {turns}")
-    for name, label_ in ((POPUP, "결정 팝업"), (ASK, "선택 창")):
+    for name, label_ in ((POPUP, "결정 팝업"), (FORM, "양식 팝업"), (ASK, "선택 창")):
         row(f"M2 {label_} 추천 혼입", tot[f"m2_hits:{name}"], tot[f"m2_calls:{name}"], note=f"{name} 입력 문자열 값의 추천 · 권장 · recommended")
     row("M3 원문자 (100턴당)", tot["m3_circled"], turns, 100, f"assistant 텍스트 블록 {tot['text_blocks']} · find_circled 재사용")
     row("M3 LaTeX 꼴 (100턴당)", tot["m3_latex"], turns, 100, "코드펜스 · 인라인 코드 밖")
@@ -635,8 +636,8 @@ def render(label: str, since: datetime, until: datetime, rules_since: datetime |
         rest.update(s)
     shown = [(f"P{i}", s) for i, s in enumerate(order[:MAX_ROWS], 1)] + ([(f"그 밖 {len(order) - MAX_ROWS}개 합계", rest)] if rest else [])
     for name, st in shown:
-        hits = st[f"m2_hits:{POPUP}"] + st[f"m2_hits:{ASK}"]
-        calls = st[f"m2_calls:{POPUP}"] + st[f"m2_calls:{ASK}"]
+        hits = st[f"m2_hits:{POPUP}"] + st[f"m2_hits:{FORM}"] + st[f"m2_hits:{ASK}"]
+        calls = st[f"m2_calls:{POPUP}"] + st[f"m2_calls:{FORM}"] + st[f"m2_calls:{ASK}"]
         lines.append(f"| {name} | {st['sessions']} | {st['turns']} | {st['work_turns']} | {ratio(st['m1_hit'], st['work_turns'])} | "
                      f"{hits}/{calls} | {st['m3_circled']} | {st['m3_latex']} | {ratio(st['m7_prefix_ok'], st['m7_calls'])} |")
     return "\n".join(lines) + "\n"

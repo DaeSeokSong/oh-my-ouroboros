@@ -541,25 +541,25 @@ def test_usage_check():
         check("usage: 빈 대장이면 MISSING 아님", "CANDIDATES_MISSING" not in out, out)
 
         cand.write_text(CANDIDATE_HEADER
-                        # WHY: note(7열) 가 있는 행은 SessionStart 자동 만료(2026-10-17)에서 제외된다 — 7일 초과 집계를 시험하려면 note 가 필요하다
-                        + f"T40-x-01\tT40\t{days_ago(9)}\t-\tpending\t오래된 후보\t검토중\n"
+                        # WHY: note(7열) 가 있는 행은 SessionStart 자동 만료(2026-10-17)에서 제외된다 — 30일 초과 집계를 시험하려면 note 가 필요하다
+                        + f"T40-x-01\tT40\t{days_ago(31)}\t-\tpending\t오래된 후보\t검토중\n"
                         + f"T12-x-01\tT12\t{days_ago(1)}\t-\tpending\t새 후보\n"
                         + f"T40-x-02\tT40\t{days_ago(30)}\t-\tdone\t처리된 후보\n", encoding="utf-8")
         out = usage_out(home)
-        check("usage: CANDIDATES_PENDING 건수",
-              "CANDIDATES_PENDING: 2건(신규 2 · 벤치 대기 0 · 승인 대기 0 · 7일 초과 1건 · T12 1·T40 1·T41 0)" in out, out)
+        # WHY: 2026-12-08 개정 1 개-4(intent/2026-12-08-monthly-feedback-review.md): 대기 건수 · 30일 무판정 일간 경보를 없앴다.
+        check("usage: 미결 후보가 있어도 일간 경보 없음(개-4)",
+              "CANDIDATES_PENDING" not in out and "CANDIDATES_UNJUDGED_30D" not in out, out)
         check("usage: 채워진 대장이면 EMPTY 아님", "CANDIDATES_EMPTY" not in out, out)
 
         cand.write_text(CANDIDATE_HEADER
-                        + f"T40-x-01\tT40\t{days_ago(9)}\t-\tpending\t신규\t검토중\n"
-                        + f"T12-x-01\tT12\t{days_ago(9)}\tb1\tpending-bench\t벤치 대기\n"
+                        + f"T40-x-01\tT40\t{days_ago(31)}\t-\tpending\t신규\t검토중\n"
+                        + f"T12-x-01\tT12\t{days_ago(31)}\tb1\tpending-bench\t벤치 대기\n"
                         + f"T41-x-01\tT41\t{days_ago(1)}\tb2\tpending-approval\t승인 대기\n"
                         + f"T40-x-02\tT40\t{days_ago(9)}\t-\taccepted\t채택됨\n"
                         + f"T40-x-03\tT40\t{days_ago(9)}\t-\trejected\t기각됨\n", encoding="utf-8")
         out = usage_out(home)
-        check("usage: 미결 3종 합산·내역 표시",
-              "CANDIDATES_PENDING: 3건(신규 1 · 벤치 대기 1 · 승인 대기 1 · 7일 초과 2건 · T12 1·T40 1·T41 1)" in out, out)
-        check("usage: accepted·rejected 는 미결 아님", "5건(" not in out, out)
+        check("usage: 미결 3종 · 30일 초과가 있어도 일간 경보 없음(개-4)",
+              "CANDIDATES_PENDING" not in out and "CANDIDATES_UNJUDGED_30D" not in out and "5건(" not in out, out)
 
     with tempfile.TemporaryDirectory() as tmp:
         home = make_home(tmp)
@@ -719,7 +719,7 @@ def test_p6_candidates_transitions():
         body = (CANDIDATE_HEADER
                 + f"T40-x-01\tT40\t{days_ago(9)}\t-\tpending\t오래된 신규\n"
                 + f"T12-x-01\tT12\t{days_ago(1)}\t-\tpending\t새 후보\n"
-                + f"T40-x-02\tT40\t{days_ago(30)}\tb1\tpending-bench\t벤치 중\n"
+                + f"T40-x-02\tT40\t{days_ago(31)}\tb1\tpending-bench\t벤치 중\n"
                 + f"T41-x-01\tT41\t{days_ago(20)}\t-\taccepted\t채택됨\n")
         cand.write_text(body, encoding="utf-8")
         r = run(["bash", helper, "expire", "--older-than-days", "7", "--dry-run"], home)
@@ -733,13 +733,12 @@ def test_p6_candidates_transitions():
                      "T41-x-01": "accepted"} and "1건" in r.stdout, f"{st} {r.stdout}")
         check("p6 expire: 6열 유지·행 수 불변",
               all(len(x.split("\t")) == 6 for x in cand_rows(home)) and len(cand_rows(home)) == 4, "")
-        out = usage_out(home)
-        check("p6 expire: expired 는 미결 집계에서 빠짐",
-              "CANDIDATES_PENDING: 2건(신규 1 · 벤치 대기 1 · 승인 대기 0 · 7일 초과 1건 · T12 1·T40 1·T41 0)" in out, out)
+        check("p6 expire: expired 는 미결 집계에서 빠짐(대장 상태로 확인, 일간 경보는 2026-12-08 개정 1 개-4 로 없앰)",
+              sorted(x.split("\t")[4] for x in cand_rows(home)) == ["accepted", "expired", "pending", "pending-bench"], str(cand_rows(home)))
         r = run(["bash", helper, "T40", "오래된 신규"], home)
         rows_now = [x.split("\t") for x in cand_rows(home)]
         same = [x for x in rows_now if x[5] == "오래된 신규"]
-        check("p6 expire: 방금 만료된 요약(생성 9일 전)은 37일 이내라 되살아나지 않음(rc 3·무기록)",
+        check("p6 expire: 방금 만료된 요약(생성 9일 전)은 60일 이내라 되살아나지 않음(rc 3·무기록)",
               r.returncode == 3 and len(same) == 1 and same[0][4] == "expired", f"{r.returncode} {same}")
         r = run(["bash", helper, "set", "T12-x-01", "rejected"], home)
         st = {x.split("\t")[0]: x.split("\t")[4] for x in cand_rows(home)}
@@ -815,8 +814,8 @@ def test_p6_usage_check():
             CANDIDATE_HEADER + f"T12-x-01\tT12\t{days_ago(1)}\t-\tpending\t새 후보\n", encoding="utf-8")
         (home / ".claude/_usage/pattern-detect-last").write_text("", encoding="utf-8")
         out = usage_out(home)
-        check("p6 usage: 미결 후보는 CANDIDATES_PENDING 하나로만 울리고 PATTERNS_UNMINED 는 겹치지 않음",
-              "CANDIDATES_PENDING" in out and "PATTERNS_UNMINED" not in out, out)
+        check("p6 usage: 미결 후보가 있어도 일간 경보(2026-12-08 개정 1 개-4 로 없앰)도 PATTERNS_UNMINED 도 울리지 않음",
+              "CANDIDATES_PENDING" not in out and "PATTERNS_UNMINED" not in out, out)
 
 
 def test_p6_regression_judge_hold():

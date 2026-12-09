@@ -111,3 +111,16 @@ def test_subagent_stop_passes(tmp_path):
 def test_all_targets_need_marker(tmp_path):
     text = "needs input: a (결정 아님)\nneeds input: 고르십시오"
     assert is_block(run(tmp_path, [user("hi")], text=text))
+
+
+def form_use(uid):
+    return {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": uid, "name": "mcp__decision-popup__form", "input": {}}]}}
+
+
+def test_form_tool_is_a_basis_and_form_confirm_is_a_boundary(tmp_path):
+    # REF: 양식 화면 도구(2026-12-08, intent/2026-12-08-decision-popup-tabs-form-screen.md)도 팝업 근거이고 그 답은 확인 머리다
+    assert run(tmp_path, [user("hi"), form_use("f"), result("f")]) == ""
+    assert run(tmp_path, [user("hi"), form_use("f")]) == ""
+    assert is_block(run(tmp_path, [user("hi"), form_use("f"), result("f", "양식 팝업 입력 오류: x")]))
+    assert is_block(run(tmp_path, [form_use("f"), result("f"), user("[양식 팝업 확인] 설정\n- 누른 버튼: 확인")]))

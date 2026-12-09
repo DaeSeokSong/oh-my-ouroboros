@@ -29,8 +29,16 @@ cgroup because app.slice is user-owned, so while the unit runs such a process ca
 window (up to 1 hour) an injected phrase in a file the headless session reads can imitate the same description.
 No test-only override variable exists on purpose (it would itself be a bypass); tests monkeypatch `read_cgroup` and
 `unit_running`.
+계획 확정 게이트(scripts/plan-confirm-gate.py)도 is_extract_call() 과 in_nightly_unit() 을 이 파일에서 불러 야간 추출 소집을 확정 없이 통과시킨다
+(마커 경로는 쓰지 않는다. 근거: intent/2026-12-07-plan-gate-nightly-ontology-exception.md). 두 함수를 바꾸면 그 게이트의 판정도 바뀐다.
+
+Grok 세션(intent/2026-12-06-grok-session-gate-compat.md): Grok 은 자기 도구 이름(spawn_subagent)으로 이 훅을 부른다.
+이름을 grok_compat.claude_name()(이름 표는 scripts/grok_compat.py 에만 있다)으로 바꿔 보므로 spawn_subagent 는 Agent 와 같게 판정된다.
+Grok 입력에는 model · name · team_name 칸이 없고 Claude 호출이 그 칸을 생략한 것과 같다. grok_compat.py 를 못 불러오면 위의
+«고장 난 훅은 막지 않는다» 방침을 따른다(Claude 이름은 종전과 같고 대응 못 한 이름은 통과, 표준 오류에 한 줄 남긴다).
 REF: knowledge/harness/code-history/scripts__agent-type-gate.py.md
 """
+import importlib.util
 import json
 import os
 import re
@@ -98,16 +106,33 @@ def in_nightly_unit() -> bool:
     return False
 
 
+def load_grok_compat():
+    sys.dont_write_bytecode = True  # WHY: 하네스 scripts/ 에 __pycache__ 를 남기지 않는다(plan-confirm-gate.py 와 같은 까닭)
+    try:
+        spec = importlib.util.spec_from_file_location("grok_compat", os.path.join(os.path.dirname(os.path.abspath(__file__)), "grok_compat.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:  # noqa: BLE001
+        print("agent_type_gate: grok_compat.py not loadable, Grok tool names are not mapped", file=sys.stderr)
+        return None
+
+
+def is_extract_call(subagent_type: str, description: str) -> bool:
+    return subagent_type == "general-purpose" and description.strip().lower().startswith("graphify extract")
+
+
 def is_allowed(subagent_type: str, description: str) -> bool:
     if subagent_type == "general-purpose":
-        return description.strip().lower().startswith("graphify extract") and (marker_fresh() or in_nightly_unit())
+        return is_extract_call(subagent_type, description) and (marker_fresh() or in_nightly_unit())
     return subagent_type in ALLOWED or subagent_type.startswith(ALLOWED_PREFIXES)
 
 
 def main() -> int:
     try:
         data = json.load(sys.stdin)
-        tool_name = data.get("tool_name")
+        compat = load_grok_compat()
+        tool_name = compat.claude_name(data.get("tool_name")) if compat else data.get("tool_name")
         tool_input = data.get("tool_input") or {}
         sub = tool_input.get("subagent_type") or "general-purpose"
         desc = tool_input.get("description") or ""

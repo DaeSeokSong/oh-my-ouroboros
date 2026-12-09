@@ -263,6 +263,37 @@ class NightlyCgroupTest(unittest.TestCase):
         hybrid = f"1:name=systemd:/user.slice/session-1.scope\n0::{NIGHTLY_PATH}\n"
         self.assertTrue(self.allowed(hybrid))
 
+    def test_is_extract_call(self):
+        self.assertTrue(self.gate.is_extract_call("general-purpose", "  GraphIfy Extract chunk 2"))
+        for sub, desc in [("Explore", GE), ("general-purpose", "sonnet: graphify extract"), ("general-purpose", "graphify"),
+                          ("", GE), ("General-Purpose", GE)]:
+            with self.subTest(sub=sub, desc=desc):
+                self.assertFalse(self.gate.is_extract_call(sub, desc))
+
+    def test_is_allowed_matches_previous_formula(self):
+        # WHY: 2026-12-07 is_extract_call 을 뽑아낸 뒤에도 is_allowed 의 판정이 어떤 입력에서도 같아야 한다(의뢰서 제약 3).
+        def previous(sub, desc):
+            if sub == "general-purpose":
+                return desc.strip().lower().startswith("graphify extract") and (
+                    self.gate.marker_fresh() or self.gate.in_nightly_unit())
+            return sub in self.gate.ALLOWED or sub.startswith(self.gate.ALLOWED_PREFIXES)
+
+        scratch = pathlib.Path(self.home, ".claude", ".scratch")
+        scratch.mkdir(parents=True)
+        subs = ["general-purpose", "General-Purpose", "", "scout", "Explore", "claude-security:x", "codex:codex-rescue"]
+        descs = [GE, "  GraphIfy extract", "sonnet: graphify extract", "graphify", ""]
+        for marker in (None, "active", "done"):
+            if marker:
+                (scratch / "graphify-active").write_text(marker)
+            for cgroup in (V2_NIGHTLY, "0::/user.slice/session-1.scope\n", ""):
+                for running in (True, False):
+                    with (mock.patch.object(self.gate, "read_cgroup", return_value=cgroup),
+                          mock.patch.object(self.gate, "unit_running", return_value=running)):
+                        for sub in subs:
+                            for desc in descs:
+                                self.assertEqual(self.gate.is_allowed(sub, desc), previous(sub, desc),
+                                                 (marker, cgroup, running, sub, desc))
+
     def test_marker_route_regression(self):
         scratch = pathlib.Path(self.home, ".claude", ".scratch")
         scratch.mkdir(parents=True)

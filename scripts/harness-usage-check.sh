@@ -27,7 +27,6 @@ fi
 TODAY=$(date +%Y-%m-%d)
 ADDED_NS=0
 # WHY: 하루 1회 일은 `_usage/<이름>-<날짜>.d` 디렉터리를 mkdir 로 선점한 세션만 한다. 마커 파일을 «읽고 판단하고 쓰기» 하면 병렬 세션이 둘 다 통과한다(2026-10-17 외부 검토).
-claim_daily() { mkdir "$USAGE_DIR/$1-$TODAY.d" 2>/dev/null; }
 release_daily() { rmdir "$USAGE_DIR/$1-$TODAY.d" 2>/dev/null; return 0; }
 # WHY: T41 효과 기록 선점 디렉터리가 done 없이 mtime 10분을 넘으면 뒤 세션이 승계하고 EFF_TAKEOVER=1 을 둔다(2026-10-17 Grok 4차).
 # 그러지 않으면 기록이 계속 실패할 때 만료(T12·T40 포함)가 영영 멈춘다. 승계 경합은 set-note-batch 가 멱등이라 무해하다.
@@ -203,7 +202,7 @@ if [ "$EVOLVE_LINES" -gt 50 ] && { [ "$PD" -lt 0 ] || [ "$PD" -gt 7 ]; }; then
     warn "PATTERNS_UNMINED(${EVOLVE_LINES}줄/${PD}d): pattern-detect 실행 제안 (T40 자가진화 루프 정지 상태)"
 fi
 # WHY: 위 PATTERNS_UNMINED 는 SessionStart 의 pattern-detect 가 매번 pattern-detect-last 를 찍어 사실상 도달 불가
-# (훅이 죽었을 때만 울린다, 2026-10-01 P6 검수). «후보를 안 본다» 경보는 아래 CANDIDATES_PENDING 하나가 맡는다.
+# (훅이 죽었을 때만 울린다, 2026-10-01 P6 검수). «후보를 안 본다» 를 막는 장치는 2026-12-08 개정 1 부터 계열의 3의 배수 물음과 월간 보고다(경보 없음).
 
 if [ -d "$CLAUDE_DIR/knowledge" ]; then
     # WHY: -maxdepth 제거 (2026-07-14): 프로젝트별 하위 폴더(harness/ 등) 재귀 검사 — maxdepth 1 유지 시 오경보
@@ -280,7 +279,7 @@ fi
 CAND_FILE="$CLAUDE_DIR/_evolve/candidates.tsv"
 SPAWN_LOG="$CLAUDE_DIR/_audit/agent-spawn.log"
 T41_HIST="$CLAUDE_DIR/_audit/history.md"
-# WHY: 순서는 «재시도 큐 배수 → T41 효과 기록 → 7일 만료» 다(2026-10-17 Grok 2차·Codex 3차). 큐에 남은 id 는 7일 만료에서 제외한다(만료가 큐를 앞지르지 않게).
+# WHY: 순서는 «재시도 큐 배수 → T41 효과 기록 → 30일 만료» 다(2026-10-17 Grok 2차·Codex 3차, 기한은 2026-12-08 7→30일). 큐에 남은 id 는 만료에서 제외한다(만료가 큐를 앞지르지 않게).
 #     세션당 최대 2줄만 처리한다(바깥 훅 15초 안에 들게: 줄당 timeout 2초 × 2 + 효과 기록 ≤10초 = 14초).
 RETRY_F="$USAGE_DIR/candidates-attach-retry.tsv"
 RETRY_LOCK="$USAGE_DIR/candidates-attach-retry.lock"
@@ -348,7 +347,7 @@ if [ -s "$RETRY_F" ] && [ -f "$CAND_FILE" ] && [ -r "$CAND_FILE" ]; then
     fi
 fi
 
-# WHY: T41 효과 기록은 아래 7일 자동 만료보다 먼저 돈다(2026-10-17 Codex 2차). 만료가 먼저면 8일 된 quiet 행이 재발을 기록하기 전에
+# WHY: T41 효과 기록은 아래 30일 자동 만료보다 먼저 돈다(2026-10-17 Codex 2차). 만료가 먼저면 기한을 넘긴 quiet 행이 재발을 기록하기 전에
 #     expired 가 되어 effect:recurred 만료 보호가 무의미해진다.
 # WHY: 14일 침묵 자동 종결은 폐기했다(2026-10-17 G2: 침묵을 보상하고, qa FAIL 이 전부 coder 로 귀속되는 구조라 역할마다 치우친다).
 #     대신 미결 T41 후보의 note 에 사실만 적고 판정은 스킬에서 사람이 한다.
@@ -362,7 +361,7 @@ if [ "${T41_PEND:-0}" -ge 1 ] 2>/dev/null && effect_claim; then
     CUT14D=$(date -d '-14 days' +%Y-%m-%d 2>/dev/null || date -v-14d +%Y-%m-%d 2>/dev/null || echo "")
     if [ -n "$CUT14D" ]; then
         # WHY: grep 종료 코드를 따로 받는다(2026-10-17 Grok 7차): 0=매치·1=매치 없음(빈 history 로 본다)·2 이상=읽기 실패(파일 없음·권한 0).
-        # 읽기 실패를 빈 결과로 흘리면 재발 수 k=0 → effect:quiet → done → 7일 뒤 만료되는 fail-open 이 된다.
+        # 읽기 실패를 빈 결과로 흘리면 재발 수 k=0 → effect:quiet → done → 30일 뒤 만료되는 fail-open 이 된다.
         T41_RAW=$(grep -E '^- [0-9]{4}-[0-9]{2}-[0-9]{2} T41: ' "$T41_HIST" 2>/dev/null); T41_GREP_RC=$?
         T41_ALL=$(printf '%s\n' "$T41_RAW" | sed -E 's/^- ([0-9]{4}-[0-9]{2}-[0-9]{2}) T41: /\1\t/; s/ — .*$//; s/[[:space:]]+$//')
         T_NS=$(now_ns)
@@ -398,7 +397,8 @@ if [ "${T41_PEND:-0}" -ge 1 ] 2>/dev/null && effect_claim; then
                 FILENAME == ARGV[2] { spn[$1] = $2; next }
                 FILENAME == ARGV[3] { h = ($2 in map) ? map[$2] : $2; nrec[h]++; rd[h, nrec[h]] = $1; next }
                 $1 != "id" && $2 == "T41" && ($5 == "pending" || $5 == "pending-bench" || $5 == "pending-approval") \
-                && ($7 == "" || $7 ~ /^kw=/ || $7 ~ /^effect:/) && $7 !~ /^effect:recurred/ {
+                && ($7 == "" || $7 ~ /^kw=/ || $7 ~ /^effect:/) && $7 !~ /^effect:recurred/ \
+                && $6 !~ /: 자동 집계 [0-9][0-9][0-9][0-9]-[0-9][0-9] ×[0-9]+$/ {
                     p = index($6, ":"); ax = trim(p ? substr($6, 1, p - 1) : $6); an = (ax in map) ? map[ax] : ax
                     q = index(an, "/"); role = (q ? substr(an, 1, q - 1) : an)
                     n = 0; s = 0
@@ -434,11 +434,10 @@ if [ "${T41_PEND:-0}" -ge 1 ] 2>/dev/null && effect_claim; then
     fi
 fi
 
-# WHY: 부재뿐 아니라 빈 대장과 밀린 pending 까지 본다(2026-09-14). 09-06 수리가 파일만 만들고 쓰는 코드가 없어 헤더 1줄로 8일을 보냈는데
-#    부재 검사만 있어 통과했다(09-14 감사 §2-3·§2-4).
-CP_N=0
+# WHY: 부재뿐 아니라 빈 대장까지 본다(2026-09-14). 09-06 수리가 파일만 만들고 쓰는 코드가 없어 헤더 1줄로 8일을 보냈는데
+#    부재 검사만 있어 통과했다(09-14 감사 §2-3·§2-4). 밀린 pending 경보는 2026-12-08 개정 1 개-4 로 없앴다.
 # WHY: 만료 전 점검 두 가지(2026-10-17 Codex 3차): 재시도 큐에 남은 id 는 만료에서 제외하고, T41 효과 기록이 끝났을 때만 만료한다.
-#   다른 세션이 효과를 집계하는 중이면 8일 된 quiet 행이 재발 기록 전에 만료되기 때문이다.
+#   다른 세션이 효과를 집계하는 중이면 기한을 넘긴 quiet 행이 재발 기록 전에 만료되기 때문이다.
 EXPIRE_OK=1; RETRY_IDS=""; EXPIRE_FORCE=""
 if [ -f "$CAND_FILE" ]; then
     if [ -e "$RETRY_F" ]; then
@@ -479,17 +478,17 @@ if { [ -e "$USAGE_DIR/t41-effect-$TODAY.d/failed" ] && [ ! -e "$USAGE_DIR/t41-ef
     if [ "$EXPIRE_OK" = 1 ] && [ -n "$EXPIRE_FORCE" ]; then
         warn "T41_EFFECT_FAIL(${EFF_FAIL_WHY}): T41 효과 기록이 실패함 → _usage/maintenance.log 확인. 이번 세션은 승계 뒤 재실패라 만료를 허용함(10분 뒤 다음 세션이 다시 시도)"
     else
-        warn "T41_EFFECT_FAIL(${EFF_FAIL_WHY}): T41 효과 기록이 실패함 → _usage/maintenance.log 확인, 10분 뒤 다음 세션이 다시 시도하고 그때까지 7일 만료는 보류됨"
+        warn "T41_EFFECT_FAIL(${EFF_FAIL_WHY}): T41 효과 기록이 실패함 → _usage/maintenance.log 확인, 10분 뒤 다음 세션이 다시 시도하고 그때까지 30일 만료는 보류됨"
     fi
 fi
 if [ -f "$CAND_FILE" ] && [ "$EXPIRE_OK" = 1 ]; then
     T_NS=$(now_ns)
-    EXP_OUT=$(bash "$CLAUDE_DIR/scripts/candidates-append.sh" expire --older-than-days 7 ${RETRY_IDS:+--skip-ids "$RETRY_IDS"} ${EXPIRE_FORCE:+--force} 2>&1); EXP_RC=$?
+    EXP_OUT=$(bash "$CLAUDE_DIR/scripts/candidates-append.sh" expire --older-than-days 30 ${RETRY_IDS:+--skip-ids "$RETRY_IDS"} ${EXPIRE_FORCE:+--force} 2>&1); EXP_RC=$?
     ADDED_NS=$((ADDED_NS + $(now_ns) - T_NS))
     printf '%s expire rc=%s %s\n' "$(date -Is)" "$EXP_RC" "$EXP_OUT" >> "$MAINT_LOG" 2>/dev/null
     if [ "$EXP_RC" -eq 0 ]; then
         EXP_N=$(printf '%s' "$EXP_OUT" | sed -n 's/^expire: \([0-9][0-9]*\)건.*/\1/p')
-        [ "${EXP_N:-0}" -gt 0 ] && echo "ℹ CANDIDATES_EXPIRED(${EXP_N}건): 7일 초과 pending 후보를 expired 로 자동 만료함 (사람 비고·effect:recurred 행 제외, 삭제 없음)"
+        [ "${EXP_N:-0}" -gt 0 ] && echo "ℹ CANDIDATES_EXPIRED(${EXP_N}건): 30일 초과 pending 후보를 expired 로 자동 만료함 (사람 비고·effect:recurred 행 제외, 삭제 없음)"
     elif [ "$EXP_RC" -ne 3 ] && [ "$EXP_RC" -ne 4 ]; then   # WHY: 3=잠금 실패, 4=효과 기록 전이라 만료 보류: 조용히 건너뛰고 위 maintenance.log 줄만 남긴다
         warn "CANDIDATES_EXPIRE_FAIL(rc=${EXP_RC}): 후보 자동 만료 실패 → _usage/maintenance.log 확인"
     fi
@@ -500,39 +499,20 @@ else
     CAND_ROWS=$(awk -F'\t' 'NF>0 && $1!="id" {n++} END {print n+0}' "$CAND_FILE" 2>/dev/null); CAND_ROWS=${CAND_ROWS:-0}
     if [ "$CAND_ROWS" -eq 0 ] 2>/dev/null; then
         warn "CANDIDATES_EMPTY: _evolve/candidates.tsv 데이터 0행 → T12·T40·T41 기록 경로 점검 (pattern-detect.sh·correction-detect.sh 훅 등록 여부)"
-    else
-        CUT7=$(date -d '-7 days' +%Y-%m-%d 2>/dev/null || date -v-7d +%Y-%m-%d 2>/dev/null || echo "")
-        # WHY: 미결 상태 3종을 모두 센다 (2026-09-14 재감사 B2). 종전엔 `pending` 만 세서, 스킬이 상태를
-        # 정본 어휘(pending-bench→pending-approval)로 올리는 첫 순간 후보가 경보에서 사라졌다 —
-        # 판정을 시작한 후보일수록 안 보이는 역전. 어휘 정본: pending → pending-bench →
-        # pending-approval → accepted | rejected.
-        CAND_PEND=$(awk -F'\t' -v c="$CUT7" '
-            $1!="id" && ($5=="pending" || $5=="pending-bench" || $5=="pending-approval") {
-                n++; s[$5]++; ty[$2]++; if (c!="" && $3<c) m++
-                if (length($3)==10 && (mn=="" || $3<mn)) mn=$3
-            } END { print (n+0)"\t"(m+0)"\t"(s["pending"]+0)"\t"(s["pending-bench"]+0)"\t"(s["pending-approval"]+0)"\t"(ty["T12"]+0)"\t"(ty["T40"]+0)"\t"(ty["T41"]+0)"\t"mn }' \
-            "$CAND_FILE" 2>/dev/null)
-        CP_N=$(printf '%s' "$CAND_PEND" | cut -f1); CP_M=$(printf '%s' "$CAND_PEND" | cut -f2)
-        CP_A=$(printf '%s' "$CAND_PEND" | cut -f3); CP_B=$(printf '%s' "$CAND_PEND" | cut -f4)
-        CP_C=$(printf '%s' "$CAND_PEND" | cut -f5)
-        CP_T12=$(printf '%s' "$CAND_PEND" | cut -f6); CP_T40=$(printf '%s' "$CAND_PEND" | cut -f7); CP_T41=$(printf '%s' "$CAND_PEND" | cut -f8)
-        CP_MIN=$(printf '%s' "$CAND_PEND" | cut -f9)
-        CP_N=${CP_N:-0}; CP_M=${CP_M:-0}; CP_A=${CP_A:-0}; CP_B=${CP_B:-0}; CP_C=${CP_C:-0}
-        CP_T12=${CP_T12:-0}; CP_T40=${CP_T40:-0}; CP_T41=${CP_T41:-0}
-        [ "$CP_N" -ge 1 ] 2>/dev/null && warn "CANDIDATES_PENDING: ${CP_N}건(신규 ${CP_A} · 벤치 대기 ${CP_B} · 승인 대기 ${CP_C} · 7일 초과 ${CP_M}건 · T12 ${CP_T12}·T40 ${CP_T40}·T41 ${CP_T41}) → /learn-from-feedback 로 판정 (스킬화·편입·룰화·기각)"
-        # WHY: 마커가 아예 없을 때는 «미결 후보의 가장 이른 생성일이 30일 초과» 일 때만 경보한다(마커 도입 첫날의 오경보 방지). 마커가 있으면 mtime 30일(43200분).
-        if [ "$CP_N" -ge 1 ] 2>/dev/null; then
-            CP_MARK="$USAGE_DIR/candidates-reviewed-last"
-            if [ ! -e "$CP_MARK" ]; then
-                CUT30=$(date -d '-30 days' +%Y-%m-%d 2>/dev/null || date -v-30d +%Y-%m-%d 2>/dev/null || echo "")
-                if [ -n "$CP_MIN" ] && [ -n "$CUT30" ] && [[ "$CP_MIN" < "$CUT30" ]]; then
-                    warn "CANDIDATES_UNJUDGED_30D: 30일 넘게 판정 0건(판정 기록 없음, 미결 ${CP_N}건) → /learn-from-feedback"
-                fi
-            elif [ -n "$(find "$CP_MARK" -mmin +43200 2>/dev/null)" ]; then
-                warn "CANDIDATES_UNJUDGED_30D: 30일 넘게 판정 0건(미결 ${CP_N}건) → /learn-from-feedback"
-            fi
-        fi
     fi
+fi
+# WHY: 2026-12-08 개정 1 개-4(intent/2026-12-08-monthly-feedback-review.md): 매일 보고하는 항목(대기 건수 경보 · 미결 5건 줄 · 30일 무판정 경보)을 없앴다.
+#   묻는 것은 계열의 3의 배수 물음(상태 띠)과 월간 보고뿐이고, 여기서는 계열 묶기 · 첫 요약 할 일을 한 세션에만 알린다(feedback_family.py notice 의 선점).
+#   이 줄은 사용자 보고가 아니라 세션이 조용히 처리할 일이다(문구에 «사용자 보고 없이» 가 들어 있다).
+FAM_PY="$CLAUDE_DIR/scripts/feedback_family.py"
+if [ -f "$CAND_FILE" ] && [ -f "$FAM_PY" ]; then
+    if [ "$HAVE_TIMEOUT" = 1 ]; then FAM_TO=(timeout 5); else FAM_TO=(); fi
+    FAM_OUT=$(${FAM_TO[@]+"${FAM_TO[@]}"} python3 -I "$FAM_PY" notice 2>>"$MAINT_LOG" < /dev/null)
+    FAM_LINE=$(printf '%s\n' "$FAM_OUT" | grep -m1 '^FEEDBACK_FAMILY_TODO: ')
+    [ -n "$FAM_LINE" ] && echo "ℹ $FAM_LINE"
+    # WHY: 등록부가 깨지면 계열 횟수 · 물음 · 알림이 모두 멈춘다(2026-12-08 1차 검수 차단 B). 일간 보고가 아니라 고장 알림이라 경보(⚠)로 낸다.
+    FAM_BROKEN=$(printf '%s\n' "$FAM_OUT" | grep -m1 '^FEEDBACK_FAMILY_BROKEN: ')
+    [ -n "$FAM_BROKEN" ] && warn "$FAM_BROKEN"
 fi
 
 # WHY: 30건 문턱: 주 30회 미만 소집이면 표본이 작아 0건이 정상일 수 있어 경보를 내지 않는다(2026-09-14 신설, 09-14 실측 분모 652 / 분자 0).
@@ -562,26 +542,6 @@ if [ -f "$T41_HIST" ]; then
         | sort | head -5 | paste -sd, - 2>/dev/null)
     if [ -n "$T41_REP" ]; then
         warn "T41_REPEAT: ${T41_REP} (최근 30일) → agent-eval §3 개선 제안 게이트 진입 대상 (agents/*.md 회피 가이드 제안)"
-    fi
-fi
-
-# WHY: 사람이 후보를 보는 경로가 /learn-from-feedback 수동 호출뿐이라 pending 이 55건까지 쌓여 하루 1회 5건을 요약해 보인다(2026-10-17 G2·결정 B1).
-#     건수 3→5(2026-11-12): 하루 약 13건 유입에 3건/일로는 7일 만료 안에 21건밖에 못 봤다.
-#     미결이 5건을 넘으면 `--skip` 을 날짜의 연중 일수로 돌려 날마다 다른 5건을 보인다. T41_REPEAT 축을 알아야 해서 그 계산 뒤에 둔다.
-# REF: skills/learn-from-feedback/SKILL.md 트리거 표 «세션 시작(T03)» 행
-if [ "${CP_N:-0}" -ge 1 ] 2>/dev/null && claim_daily candidates-digest; then
-    T41_AXES_RAW=$(printf '%s' "$T41_REP" | sed -E 's/ ×[0-9]+//g')
-    T41_AXES=""
-    IFS=',' read -ra AX_ARR <<< "$T41_AXES_RAW"
-    for AX1 in ${AX_ARR[@]+"${AX_ARR[@]}"}; do T41_AXES+="${T41_AXES:+,}$(norm_axis "$AX1")"; done
-    DIGEST_SKIP=0
-    [ "$CP_N" -gt 5 ] 2>/dev/null && DIGEST_SKIP=$(( (10#$(date +%j) % ((CP_N + 4) / 5)) * 5 ))
-    DIGEST=$(bash "$CLAUDE_DIR/scripts/candidates-append.sh" oldest-pending --limit 5 --skip "$DIGEST_SKIP" --t41-axes "$T41_AXES" 2>/dev/null)
-    if [ -n "$DIGEST" ]; then
-        printf '%s\n' "$DIGEST" | while IFS=$'\t' read -r DID DTYPE DSUM; do echo "  · ${DID} [${DTYPE}] ${DSUM}"; done
-        echo "  → 첫 작업성 응답 끝에 결정 팝업 하나로 판정을 묻는다(후보마다 accepted/rejected/보류, 모바일 모드면 AskUserQuestion) — learn-from-feedback T03 행"
-    else
-        release_daily candidates-digest
     fi
 fi
 

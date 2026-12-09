@@ -43,6 +43,13 @@ DF_ARGS = ["df", "-B1", "-l", "-P", "-x", "tmpfs", "-x", "devtmpfs", "-x", "squa
 # NEVER: 캐시에 경로·명령줄 원문을 쓰지 않는다(이름·최대 에폭·체크포인트 에폭/지표 값만 쓴다).
 RUN_NAME = re.compile(r"memguard-([A-Za-z0-9._-]{1,60})-(\d{1,10})\.scope")
 NAME_OK = re.compile(r"[A-Za-z0-9._-]{1,60}")      # NEVER: 아래 정규식을 fullmatch 또는 \Z 의 끝 고정 없이 쓰지 않는다
+# WHY: 배선 학습 판 이름 꼴은 공개 미러에 프로젝트 이름을 싣지 않으려고 비공개 config 파일에서 읽는다(2026-12-08 사용자 결정).
+# 파일이 없거나 잘못되면 그 진행 표시만 꺼진다(load_wirefit_name 이 None).
+WIREFIT_NAME_FILE = pathlib.Path(__file__).resolve().parents[1] / "config" / "band-wirefit-run-name.txt"
+MAX_WIREFIT_NAME_FILE_BYTES = 4096
+MAX_WIREFIT_NAME_PATTERN = 512
+WIREFIT_STEP = re.compile(rb"WF_STEP ([1-9][0-9]{0,6}) (?:feature|task)_loss ")
+WIREFIT_LOG_TAIL_BYTES = 64 * 1024
 METRIC_OK = re.compile(r"[A-Za-z0-9_./-]{1,40}")
 MAX_EPOCHS = re.compile(r"max_epochs=(\d{1,6})\Z")
 CKPT_NAME = re.compile(r"epoch=(\d{1,6})(?!\d)(.*)\.ckpt\Z")
@@ -69,7 +76,7 @@ MAX_STATE_FILES = 128
 MAX_STATE_BYTES = 1 << 16
 MAX_ROOT_HOPS = 12
 MAX_SCAN_ENTRIES = 8192
-MAX_STATE_DEPTH = 3   # WHY: .scratch/<잡>/launch/<판>/launch-state-*.json 까지(2026-11-12 qa 실측: project-C 판)
+MAX_STATE_DEPTH = 3   # WHY: .scratch/<잡>/launch/<판>/launch-state-*.json 까지(2026-11-12 qa 실측)
 # NEVER: 띠가 읽는 server.json 에 pid 를 넣지 않는다(러너 기억은 server.watched 에만 둔다).
 WATCHED_FILE = "server.watched"
 MAX_WATCHED = 256
@@ -561,6 +568,134 @@ def _arg_dirs(args, mounts):
     return sorted(dirs)
 
 
+def load_wirefit_name(path):
+    # WHY: 파일 꼴은 빈 줄과 # 줄을 뺀 정규식 한 줄이다. 그 밖(없음 · 링크 · 남의 파일 · 크기 · 여러 줄 · 문법 오류 · 빈 이름에 맞음)은
+    # None 으로 꺼서 넓게 맞는 쪽으로 실패하지 않는다(2026-12-08 사용자 결정, read_progress 와 같은 파일 방어).
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            return None
+        raw = os.read(fd, MAX_WIREFIT_NAME_FILE_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(raw) > MAX_WIREFIT_NAME_FILE_BYTES:
+        return None
+    try:
+        lines = [s for s in (line.strip() for line in raw.decode("utf-8").split("\n")) if s and not s.startswith("#")]
+    except UnicodeDecodeError:
+        return None
+    if len(lines) != 1 or len(lines[0]) > MAX_WIREFIT_NAME_PATTERN or CTRL.search(lines[0]):
+        return None
+    try:
+        pattern = re.compile(lines[0])
+    except (re.error, RecursionError, OverflowError, ValueError):
+        return None
+    return None if pattern.fullmatch("") else pattern
+
+
+def wirefit_spec_from_args(args, mounts):
+    # WHY: 직접 발사와 감시 발사 모두 python 뒤에 head_runner.py, 그 뒤에 판 폴더의 spec.json 을 넘긴다
+    # (2026-12-06 ps 실측: e36 판 · pilot 판 각 1건, intent/2026-12-06-band-wirefit-progress-fallback.md).
+    if len(args) < 3 or os.path.basename(args[1]) != "head_runner.py" or os.path.basename(args[2]) != "spec.json":
+        return None
+    name = os.path.basename(os.path.dirname(args[2]))
+    if len(args[2]) > 4096 or not NAME_OK.fullmatch(name) or not (pattern := load_wirefit_name(WIREFIT_NAME_FILE)) or not pattern.fullmatch(name):
+        return None
+    path = _local_real(args[2], mounts)
+    if path and path.endswith(f"/{name}/spec.json") and not path.startswith(FD_SKIP):
+        try:
+            if stat.S_ISREG(os.lstat(path).st_mode):
+                return path
+        except OSError:
+            pass
+    return None
+
+
+def _wirefit_log_tail(pid, mounts):
+    try:
+        target = os.readlink(f"/proc/{pid}/fd/1")
+        path = _local_real(target, mounts) if target.startswith("/") and not target.startswith(FD_SKIP) else None
+        if not path or path.startswith(FD_SKIP):
+            return b""
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+                return b""
+            offset = max(0, st.st_size - WIREFIT_LOG_TAIL_BYTES)
+            data = os.pread(fd, WIREFIT_LOG_TAIL_BYTES, offset)
+        finally:
+            os.close(fd)
+    except OSError:
+        return b""
+    if offset:
+        data = data.partition(b"\n")[2]
+    return data.rpartition(b"\n")[0]
+
+
+def read_wirefit_progress(pid, args, spec_path, mounts):
+    try:
+        fd = os.open(spec_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        # WHY: read_progress 와 같은 방어(security 2026-10-22): 일반 파일 · 이 사용자 소유만 받고 FIFO 는 열기만 하고 읽지 않는다.
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            return None
+        raw = os.read(fd, MAX_STATE_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(raw) > MAX_STATE_BYTES:
+        return None
+    try:
+        spec = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    if not isinstance(spec, dict) or spec.get("stage1") != "wirefit":
+        return None
+    total = spec.get("max_iter")
+    if "--max-iter-override" in args:
+        i = args.index("--max-iter-override") + 1
+        if i >= len(args) or not re.fullmatch(r"[1-9][0-9]{0,2}", args[i]):
+            return None
+        total = int(args[i])
+    per_epoch = spec.get("iters_per_epoch")
+    if spec.get("wire_loss") == "F" and spec.get("wire_protocol") in (None, "pilot"):
+        # WHY: pilot 판의 feature 손실은 걸음마다 micro 배치 하나만 쓴다(2026-12-06 학습 코드 실측). 그래서 에폭당 걸음은 spec 값이 아니라 train_images 를 micro 로 나눈 올림이다.
+        images, micro = spec.get("train_images"), spec.get("micro")
+        if type(images) is not int or type(micro) is not int or not 1 <= micro <= images:
+            return None
+        per_epoch = (images + micro - 1) // micro
+    if not all(type(v) is int and 1 <= v <= 10_000_000 for v in (total, per_epoch)):
+        return None
+    name = os.fsencode(os.path.basename(os.path.dirname(spec_path)))
+    step = None
+    for line in reversed(_wirefit_log_tail(pid, mounts).splitlines()):
+        if line.startswith(b"START "):
+            # WHY: pilot 로그는 한 GPU 의 연속 판이 이어 쓰고 판마다 "START <판 이름>" 줄로 시작한다
+            # (2026-12-06 학습 로그 실측: 한 로그의 1 · 30031 · 60061행).
+            if line[6:].strip() != name:
+                return None
+            break
+        if step is None and (match := WIREFIT_STEP.match(line)):
+            step = int(match[1])
+    if step is None or step > total:
+        return None
+    current, epochs = (step + per_epoch - 1) // per_epoch, (total + per_epoch - 1) // per_epoch
+    if not 1 <= current <= epochs <= 100000:
+        return None
+    return current, epochs, None
+
+
 def read_progress(dirs, mounts):
     # REF: rules-lazy/background-task.md (band_progress.json 진행 파일 규약, 이 함수가 정본으로 지목된다)
     for d in dirs:
@@ -685,7 +820,9 @@ def done_epochs_from_ckpt(path):
 def read_run(pid, mounts):
     args = _read_proc(pid, "cmdline", 1 << 16).split("\0")
     cgroup = _read_proc(pid, "cgroup", 4096)
-    name = run_name_from_cgroup(cgroup) or script_name_from_cmdline(args) or "?"
+    wirefit_spec = wirefit_spec_from_args(args, mounts)
+    wirefit_name = os.path.basename(os.path.dirname(wirefit_spec)) if wirefit_spec else None
+    name = run_name_from_cgroup(cgroup) or wirefit_name or script_name_from_cmdline(args) or "?"
     folder, names = _ckpt_folder(pid, mounts)
     metric, ckpts, last = parse_ckpt_names(names)
     path = pick_last_ckpt(folder, names)
@@ -693,6 +830,8 @@ def read_run(pid, mounts):
     done = done_epochs_from_ckpt(path) if path else None
     run_dirs = _fd_dirs(pid, mounts) + _arg_dirs(args, mounts)
     prog = read_progress(run_dirs, mounts)
+    if prog is None and wirefit_spec:
+        prog = read_wirefit_progress(pid, args, wirefit_spec, mounts)
     if prog:
         done, max_epochs = prog[0], prog[1]
     if prog and prog[2] is not None:

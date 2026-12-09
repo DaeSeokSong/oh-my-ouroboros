@@ -108,6 +108,10 @@ if [ "$PHASE" = "post" ]; then
     RESP=$(printf '%s' "$INPUT" | jq -r '.tool_response | if type == "string" then . else (.. | strings) end' 2>/dev/null)
     ASYNC_RX='Async agent launched|Spawned successfully|The agent is now running'
     T41_RX='^[[:space:]]*(RESULT|STATUS|status|판정)[[:space:]]*[:=][[:space:]]*(FAIL|BLOCKED|NEEDS_CONTEXT|REJECT)\b|^[[:space:]]*(FAIL|BLOCKED|NEEDS_CONTEXT)\b'
+    # WHY: 행두 단독형 뒤에 조사가 바로 붙은 줄(«FAIL 이 있으면 그 로그의 …» · «BLOCKED 로 돌려준다»)은 판정 줄이 아니라 서술이라 신호에서 뺀다
+    #   (2026-12-08: 대기 49건 중 7건이 이 꼴의 오탐). 조사 뒤는 공백 · 문장부호 · 줄 끝이어야 한다(«BLOCKED 권한 부족» · «FAIL 이유: …» 는 판정 줄로 남는다).
+    #   `RESULT:` 등 접두형은 줄 첫머리가 단독형이 아니라 이 거름에 걸리지 않는다.
+    T41_NARR_RX='^[[:space:]]*(FAIL|BLOCKED|NEEDS_CONTEXT)[[:space:]]*(이|가|은|는|을|를|로|으로|와|과|도|만|의|에|에서|이면|면|이라면|라면|이나|나|이고|이거나|이며|이라|라|인|일|이든|든|시|때)([[:space:][:punct:]]|$)'
     if [ -n "$RESP" ] && ! printf '%s\n' "$RESP" | grep -qE "$ASYNC_RX"; then
         # WHY: t41-subagent-stop.sh 와 같은 판정이다(2026-10-01 P6 검수). 마지막 RESULT 줄이 DONE·PASS 면 본문 행두 «FAIL»은 신호가 아니고,
         # «FAIL 0건»·«FAIL: 없음» 같은 0건 보고는 신호에서 뺀다.
@@ -115,7 +119,7 @@ if [ "$PHASE" = "post" ]; then
         if [ -n "$RESULT_LINE" ]; then
             SIGNAL=$(printf '%s\n' "$RESULT_LINE" | LC_ALL=C.utf8 grep -E "$T41_RX" | head -1 | san 80)
         else
-            SIGNAL=$(printf '%s\n' "$RESP" | LC_ALL=C.utf8 grep -E "$T41_RX" \
+            SIGNAL=$(printf '%s\n' "$RESP" | LC_ALL=C.utf8 grep -E "$T41_RX" | LC_ALL=C.utf8 grep -v -E "$T41_NARR_RX" \
                 | LC_ALL=C.utf8 grep -v -E '(FAIL|BLOCKED|NEEDS_CONTEXT|REJECT)[[:space:]]*[:=]?[[:space:]]*(0|없음|none|zero)([^0-9A-Za-z]|$)' | head -1 | san 80)
         fi
         # WHY: san() 이 jq 출력의 끝 개행까지 공백으로 바꾸므로 TYPE 은 "coder " 꼴이다. 안 다듬으면

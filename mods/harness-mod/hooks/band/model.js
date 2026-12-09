@@ -2,6 +2,8 @@
 // 세그먼트 = { text, tone }. tone: label base run runBold ok ask warn hot no noBadge workBadge srvBadge sep dim self btn (view.js 가 팔레트 색으로 바꾼다).
 // 규칙의 정본: intent/2026-10-15-harness-mods.md 개정 5·6-3·7, 시안 .scratch/0a1b2c3d/band_design/design.md 최종본.
 // REF: knowledge/harness/code-history/mods__harness-mod__hooks__band__model.js.md
+import { ASK_STEP } from './feedback.js'
+import { maskText } from './mask.js'
 import { cellWidth, clip, lineWidth, splitAt } from './width.js'
 
 const GB = 2 ** 30
@@ -14,6 +16,8 @@ export const TOGGLE_RESERVE = 9    // WHY: «상세 ▸»(칩 8) + 앞 간격 1.
 export const BTN_RESERVE = NEWS_RESERVE + MOBILE_RESERVE + MASK_RESERVE + TOGGLE_RESERVE
 export const DETAIL_BTN_RESERVE = MOBILE_RESERVE + MASK_RESERVE + 9 + TOGGLE_RESERVE // WHY: 펼친 보기 첫 줄 오른쪽 전체(뉴스 제외): 모바일 · 마스킹 · «크게 ⇱»(칩 8)+1 · «접기 ▾»(8) + 앞 간격 1. 오른쪽 반이 모자라면 detailButtons 가 줄인다
 export const MIN_RESERVE = TOGGLE_RESERVE
+export const FEED_MAX = 10         // WHY: 펼친 피드백 보기는 계열 10개(줄 20)까지 보이고 나머지는 «외 N계열» 한 줄로 줄인다. 더 많은 줄은 띠의 높이 · 스크롤 규칙(windowBand)이 맡는다
+const FEED_TEXT = 160              // WHY: 피드백 보기의 글 칸 하나는 한 줄이다(2026-12-08 개정 1 개-5). 넓은 터미널(약 160열)에서도 한 칸 글이 한 줄을 넘지 않을 만큼만 남기고, 줄 폭 맞춤은 clip 이 다시 한다
 const MIN_WORK = 14
 const COLLAPSED_TIERS = [[true, true, true], [true, true, false], [true, false, false], [false, false, false]]
 const tierReserve = ([n, m, k]) => TOGGLE_RESERVE + (n ? NEWS_RESERVE : 0) + (m ? MOBILE_RESERVE : 0) + (k ? MASK_RESERVE : 0)
@@ -421,7 +425,7 @@ function jiraRows(j, width) {
   return rows
 }
 
-function detailRows(work, server, selfSid, buttons, limit, split, hidden, confirmSid, todosOpen = false, jira = null, login = null) {
+function detailRows(work, server, selfSid, buttons, limit, split, hidden, confirmSid, todosOpen = false, jira = null, login = null, review = null) {
   const half = Math.floor((limit - 3) / 2)
   const leftW = half + effectiveSplit(limit + 4, split), rightW = 2 * half - leftW
   const btns = typeof buttons === 'function' ? buttons(rightW) : buttons
@@ -465,6 +469,7 @@ function detailRows(work, server, selfSid, buttons, limit, split, hidden, confir
     server.disks.forEach((d, i) => bodies.push([i ? S('       ') : S('디스크 ', 'label'), S(d.kind, 'label'), S(' '), S(d.dev),
       ...(d.mount ? [S(' '), S(d.mount)] : []), S(' '), S(`${Math.round(d.avail / GB)}/${fmtG(d.total)}`, freeTone(d))]))
   } else bodies.push(freeCell(server.mem, server.disk, 0))
+  if (review) bodies.push([], [S(review.text, review.tone)])
   const right = [rightW - RES >= 6 ? [S(' 서버 ', 'srvBadge')] : [], ...bodies]
   const wrap = (row, w, colW) => {
     const [head, rest] = splitAt(row, w)
@@ -488,12 +493,66 @@ function detailRows(work, server, selfSid, buttons, limit, split, hidden, confir
 const GAP = n => ({ text: ' '.repeat(n), tone: 'base', button: true, spacer: true })
 const CHIP = (text, key) => ({ text: ` ${text} `, tone: 'btn', button: true, key })
 const onOffBlock = (label, on, key) => [CHIP(`${label} ${on ? 'on' : 'off'}`, key), GAP(on ? 2 : 1)]
-export function buildBand({ work: rawWork, server: rawServer, selfSid, columns, expanded, split = 0, hidden = new Set(), confirmSid = null, big = false, todosOpen = false, maskOn = true, mobileOn = false, jira = null, news = '', newsState = 'max', login = null }) {
+
+// REF: 피드백 계열 보기(intent/2026-12-08-monthly-feedback-review.md 개정 1 개-5). feedback 은 band/feedback.js parseFamilies 의 값이고 null 이면 «피드백 계열 없음» 이다.
+// WHY: 세션이 쓴 글이라 정화 → 가림(mask.js maskText, 응답 · 도구 출력과 같은 것) → 칸 수 상한 순이다(2026-12-08 검수 3회차 지적 2: 자른 뒤 가리면 경계에 걸친 토큰 앞부분이 보였다).
+//   정화가 가림보다 먼저인 까닭: 폭 없는 글자(U+200B 등, STRIP_RANGES)로 토큰을 쪼개면 가림 정규식이 못 알아보고, 그 뒤 정화가 글자를 지워 온전한 토큰이 화면에 붙어 보인다.
+const feedText = (v, maskOn) => { const t = cut(typeof v === 'string' ? v : '', Infinity); return cut(maskOn ? maskText(t).text : t, FEED_TEXT) }
+// WHY: 요약 한 줄을 긴 것부터 짧은 것까지 내놓는다. 폭이 모자라면 칩을 먼저 빼고, 그래도 모자라면 계열 밖 → 머리 낱말 → 횟수 칸 차례로 줄여 남은 시간이 끝까지 남는다(2026-12-08 1차 검수 차단 D).
+export function feedbackLevels(fb, review) {
+  if (!fb) return [[S('피드백 계열 없음', 'dim')]]
+  if (fb.broken) return [[S('피드백 계열 등록부 깨짐(계열 물음 · 알림 멈춤, 세션 시작 경고 참고)', 'hot')], [S('피드백 계열 등록부 깨짐', 'hot')]]
+  const over = fb.families.filter(f => f.count >= ASK_STEP).length
+  const sep = () => S(' · ', 'dim')
+  const counts = [S(`계열 ${fb.total}`), sep(), S(`3회 이상 ${over}`, over ? 'warn' : 'base')]
+  const rv = review ? [sep(), S(review.text, review.tone)] : []
+  const head = [S('피드백', 'label'), S(' ')]
+  return [[...head, ...counts, ...(fb.unassigned ? [sep(), S(`계열 밖 ${fb.unassigned}건`)] : []), ...rv], [...head, ...counts, ...rv], [...counts, ...rv],
+    ...(review ? [[S(review.text, review.tone)], [S(review.text.replace(/^피드백 검토 /, '검토 '), review.tone)]] : [])]
+}
+export const feedbackSummary = (fb, review) => feedbackLevels(fb, review)[0]
+function feedHead(levels, sets, minSet, limit) {
+  for (const lv of levels) for (const b of sets) if (lineWidth(lv) + lineWidth(b) + 1 <= limit) return [...lv, ...b]
+  const b = lineWidth(sets[sets.length - 1]) + 1 <= limit ? sets[sets.length - 1] : minSet
+  return [...clip(levels[levels.length - 1], Math.max(0, limit - lineWidth(b) - 1)), ...b]
+}
+export function feedbackRows(fb, maskOn, width) {
+  if (!fb || fb.broken) return []
+  if (!fb.families.length) return [clip([S('  '), S('이번 주기에 쌓인 피드백 없음', 'dim')], width)]
+  const rows = []
+  const shown = fb.families.slice(0, FEED_MAX)
+  for (const f of shown) {
+    const head = [S('  '), S(`${f.count}회`, f.count >= ASK_STEP ? 'warn' : 'base'), S('  ')]
+    rows.push(clip(f.summary
+      ? [...head, ...(f.title ? [S(feedText(f.title, maskOn), 'runBold'), S(' · ', 'dim')] : []), S(feedText(f.summary, maskOn))]
+      : [...head, S(feedText(f.text, maskOn)), S('  '), S('«요약 전»', 'dim')], width))
+    if (f.summary && f.example) rows.push(clip([S('       '), S('예: ', 'label'), S(feedText(f.example, maskOn), 'dim')], width))
+  }
+  const rest = fb.total - shown.length
+  if (rest > 0) rows.push(clip([S('  '), S(`외 ${rest}계열`, 'dim')], width))
+  return rows
+}
+// WHY: 피드백 보기(켬)의 버튼 사다리(2026-12-08 1차 검수 차단 D). 뉴스 · 모바일만 빼고 📝 · 마스킹 · 상세는 남긴다. 그래도 안 들어가는 폭에서만 📝 · 상세 둘이다.
+//   📝 칩은 되돌아갈 길이라 어느 폭에서도 빼지 않는다. 놓는 차례는 📝 · 뉴스 · 모바일 · 마스킹 · 크게 · 접기다
+//   (사용자 원문 2026-12-08 «(이모지) 로 피드백을 대체하고 뉴스 왼쪽으로 위치 옮겨», 이모지 «📝»).
+const FEED_OPEN_TIERS = [['news', 'mobile', 'mask', 'feed'], ['mobile', 'mask', 'feed'], ['mask', 'feed']]
+const FEED_OPEN_DETAIL = [['news', 'mobile', 'mask', 'feed', 'big'], ['mobile', 'mask', 'feed', 'big'], ['mask', 'feed', 'big'], ['mask', 'feed']]
+const DETAIL_ORDER = ['feed', 'news', 'mobile', 'mask', 'big']
+const feedBlock = on => onOffBlock('📝', on, 'band-feed') // WHY: 뉴스 켬/끔 칩과 같은 꼴(사용자 답 2026-12-08 «📝»). on 은 피드백 보기가 켜진 상태다
+// WHY: 원래 띠(피드백 보기 끔)의 📝 칩 예약 «📝 off»(칩 8)+1 = 9칸(«📝 on» 은 칩 7+2 로 같은 폭). «상세» 처럼 늘 자리를 잡아 접힘 · 펼침 모든 폭에서 칩 무리 맨 앞에 남고,
+//   기존 칩은 9칸 좁은 폭의 출발 커밋 순서대로 먼저 빠진다. 📝 + «상세» 도 안 들어가는 폭에서만 📝 를 뺀다(사용자 원문 2026-12-08 «확정: 늘 자리를 잡음»).
+export const FEED_RESERVE = 9
+
+export function buildBand(args) {
+  const { work: rawWork, server: rawServer, selfSid, columns, expanded, split = 0, hidden = new Set(), confirmSid = null, big = false, todosOpen = false, maskOn = true, mobileOn = false, jira = null, news = '', newsState = 'max', login = null, review = null, feedback = undefined, feedbackOpen = false } = args
   const { work, server } = sanitize(rawServer, rawWork)
   const limit = columns - 4
   const button = CHIP(expanded ? '접기 ▾' : '상세 ▸', 'band-toggle')
   const maskBlock = onOffBlock('🔒 마스킹', maskOn, 'band-mask')
   const mobileBlock = onOffBlock('📱 모바일', mobileOn, 'band-mobile')
+  // NEVER: feedback 을 넘기지 않은 부름(undefined)에 버튼을 그리지 않는다. 등록부가 없을 때는 register.js 가 null 을 넘겨 버튼과 «피드백 계열 없음» 을 보인다.
+  if (feedback !== undefined && feedbackOpen) return feedBand({ limit, expanded, maskOn, news, newsState, review, feedback, big, button, maskBlock, mobileBlock })
+  const withFeed = w => feedback !== undefined && FEED_RESERVE + TOGGLE_RESERVE <= w
   if (expanded) {
     const bigBlock = [CHIP(big ? '작게 ⇲' : '크게 ⇱', 'band-big'), GAP(1)]
     const newsBlock = news ? [CHIP(news, 'band-news'), GAP(1)] : []
@@ -504,12 +563,35 @@ export function buildBand({ work: rawWork, server: rawServer, selfSid, columns, 
       }
       return [button]
     }
-    return detailRows(work, server, selfSid, detailButtons, limit, split, hidden, confirmSid, todosOpen, cleanJira(jira), login)
+    const buttons = w => (withFeed(w) ? [...feedBlock(false), ...detailButtons(w - FEED_RESERVE)] : detailButtons(w))
+    return detailRows(work, server, selfSid, buttons, limit, split, hidden, confirmSid, todosOpen, cleanJira(jira), login, review)
   }
-  const tier = COLLAPSED_TIERS.find(t => limit >= tierReserve(t) + MIN_WORK) || COLLAPSED_TIERS[COLLAPSED_TIERS.length - 1]
-  const reserve = tierReserve(tier)
+  const feed = withFeed(limit) ? feedBlock(false) : []
+  const feedRes = feed.length ? FEED_RESERVE : 0
+  const tier = COLLAPSED_TIERS.find(t => limit >= tierReserve(t) + feedRes + MIN_WORK) || COLLAPSED_TIERS[COLLAPSED_TIERS.length - 1]
+  const reserve = tierReserve(tier) + feedRes
   const newsOnOff = onOffBlock('📰', newsState !== 'off', 'band-news-toggle')
-  return [[...clip(workRow(work, server, selfSid, limit - reserve, hidden), limit - reserve), ...(tier[0] ? newsOnOff : []), ...(tier[1] ? mobileBlock : []), ...(tier[2] ? maskBlock : []), button], clip(serverRow(server, limit), limit), ...(login ? [clip([S(login.text, login.tone)], limit)] : [])]
+  // WHY: 검토 칸은 서버 줄이 제 폭으로 그려진 뒤 남는 자리에만 붙인다(2026-12-08 의뢰서 제약 4 «다른 칸을 밀어내지 않게»). 모자라면 접힌 띠에서는 빼고 펼친 보기의 서버 쪽 칸에서 본다.
+  const srv = clip(serverRow(server, limit), limit)
+  const rv = review ? [SEP(), S(review.text, review.tone)] : []
+  const srvRow = rv.length && lineWidth(srv) + lineWidth(rv) <= limit ? [...srv, ...rv] : srv
+  return [[...clip(workRow(work, server, selfSid, limit - reserve, hidden), limit - reserve), ...feed, ...(tier[0] ? newsOnOff : []), ...(tier[1] ? mobileBlock : []), ...(tier[2] ? maskBlock : []), button], srvRow, ...(login ? [clip([S(login.text, login.tone)], limit)] : [])]
+}
+
+function feedBand(o) {
+  const { limit, expanded, maskOn, review, feedback, button } = o
+  const parts = {
+    news: expanded ? (o.news ? [CHIP(o.news, 'band-news'), GAP(1)] : []) : onOffBlock('📰', o.newsState !== 'off', 'band-news-toggle'),
+    mobile: o.mobileBlock, mask: o.maskBlock, feed: feedBlock(true),
+    big: [CHIP(o.big ? '작게 ⇲' : '크게 ⇱', 'band-big'), GAP(1)],
+  }
+  const join = keys => DETAIL_ORDER.filter(k => keys.includes(k)).flatMap(k => parts[k])
+  const minSet = [...parts.feed, button]
+  if (expanded) {
+    const head = feedHead(feedbackLevels(feedback, review), FEED_OPEN_DETAIL.map(ks => [...join(ks), button]), minSet, limit)
+    return [head, ...feedbackRows(feedback, maskOn, limit)]
+  }
+  return [feedHead(feedbackLevels(feedback, review), FEED_OPEN_TIERS.map(ks => [...join(ks), button]), minSet, limit)]
 }
 
 export const MIN_HEIGHT = 4
@@ -524,11 +606,13 @@ export function windowBand(rows, { height = 0, offset = 0, maxRows = 12 } = {}) 
   const maxOff = Math.max(0, body.length - win)
   const off = Math.max(0, Math.min(maxOff, num(offset) ? Math.round(offset) : 0))
   const visible = body.slice(off, off + win)
-  const pad = Array.from({ length: Math.max(0, win - visible.length) }, () => [S(''), { ...SEP(), divider: true }])
+  const pad = padRows(win - visible.length, isDivided(rows))
   return { rows: [rows[0], ...visible, ...pad], height: H, offset: off, maxOffset: maxOff, total: body.length, win, handle, cap,
     auto: !(num(height) && height > 0), big: num(height) && height >= BIG_HEIGHT }
 }
-export const padRows = n => Array.from({ length: Math.max(0, n) }, () => [S(''), { ...SEP(), divider: true }])
+// WHY: 피드백 보기(2026-12-08 개정 1 개-5)는 좌우 구분선이 없는 한 열이라 채움 줄에도 구분선을 넣지 않는다. 넣으면 view.js 가 한 열 그림에서 « │ » 글자로 그린다.
+export const isDivided = rows => rows.some(r => Array.isArray(r) && r.some(s => s && s.divider))
+export const padRows = (n, divided = true) => Array.from({ length: Math.max(0, n) }, () => (divided ? [S(''), { ...SEP(), divider: true }] : [S('')]))
 
 // WHY: 상한보다 큰 수를 저장해 두면 windowBand 가 그때그때의 상한(이 세션의 최대 높이)으로 자른다(개정 21).
 export const BIG_HEIGHT = 10000

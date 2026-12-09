@@ -126,6 +126,48 @@ ok = rc == 0 and dt < 5
 fail += 0 if ok else 1
 print(f"{'OK ' if ok else 'FAIL'} [성능] 300파일 ~{300 * 60 * 17 // 1000}KB 통과 {dt:.2f}초{'' if ok else f' (rc={rc} {line})'}")
 
-total = len(BLOCK_CASES) + len(PASS_CASES) + len(EXTRA) + 3
+# WHY: --syntax-pair(2026-11-26 plan §3): 사본만 문법이 깨지면 exit 1, 값은 찍지 않고, 옵션이 없으면 예전 판정 그대로
+_ORIG_SH = 'X="${VAR:-/home/example/data}"\necho "$X"\n'
+_BROKEN_SH = 'X="${VAR:-/SECRETROOT/x"\necho "$X"\n'
+SYN_CASES = [
+    ("사본만 문법 실패 → 차단", {"run.sh": _ORIG_SH}, {"run.sh": _BROKEN_SH}, True, 1),
+    ("사본 이름 바뀜 → 차단", {"run.sh": _ORIG_SH}, {"run2.sh": _ORIG_SH}, True, 1),
+    ("문법 같은 사본 → 통과", {"run.sh": _ORIG_SH, "a.py": "x = 1\n"}, {"run.sh": _ORIG_SH, "a.py": "x = 1\n"}, True, 0),
+    ("옵션 없음 → 예전 동작(통과)", {"run.sh": _ORIG_SH}, {"run.sh": _BROKEN_SH}, False, 0),
+]
+for name, src_files, out_files, use_opt, want_rc in SYN_CASES:
+    with tempfile.TemporaryDirectory() as td:
+        work, src, out = (Path(td) / d for d in ("work", "src", "out"))
+        for root, files in ((src, src_files), (out, out_files)):
+            root.mkdir()
+            for rel, text in files.items():
+                (root / rel).write_text(text, encoding="utf-8")
+        work.mkdir()
+        (work / "n.txt").write_text("ok\n", encoding="utf-8")
+        cmd = [sys.executable, "-I", str(SCRIPT), str(work)] + (["--syntax-pair", str(src), str(out)] if use_opt else [])
+        r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    ok = r.returncode == want_rc and "/home/example" not in r.stdout and "SECRETROOT" not in r.stdout
+    ok = ok and (("판정: 보내지 마라" in r.stdout) if want_rc else ("판정: 통과" in r.stdout))
+    fail += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'} [문법] {name}{'' if ok else f' (rc={r.returncode})'}")
+
+# WHY: 원본과 사본이 같은 폴더거나 포개지면 문법 일치 검사가 무의미하게 통과한다(2026-11-26 검수 F6)
+SAME_CASES = [("같은 폴더 → 거부", "src", "src"), ("사본이 원본 안 → 거부", "src", "src/out"),
+              ("원본이 사본 안 → 거부", "out/src", "out")]
+for name, a, b in SAME_CASES:
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td) / "work"
+        work.mkdir()
+        (work / "n.txt").write_text("ok\n", encoding="utf-8")
+        for d in (a, b):
+            (Path(td) / d).mkdir(parents=True, exist_ok=True)
+            (Path(td) / d / "run.sh").write_text(_ORIG_SH, encoding="utf-8")
+        r = subprocess.run([sys.executable, "-I", str(SCRIPT), str(work), "--syntax-pair", str(Path(td) / a), str(Path(td) / b)],
+                           capture_output=True, text=True, check=False)
+    ok = r.returncode == 1 and "[중단]" in r.stderr
+    fail += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'} [문법] {name}{'' if ok else f' (rc={r.returncode})'}")
+
+total = len(BLOCK_CASES) + len(PASS_CASES) + len(EXTRA) + 3 + len(SYN_CASES) + len(SAME_CASES)
 print(f"\n{'ALL PASS' if fail == 0 else f'FAIL {fail}'} ({total} cases)")
 sys.exit(1 if fail else 0)

@@ -13,14 +13,19 @@
     전부 나갈 수 있다고 본다.
 
 ■ 쓰는 법
-    python3 external_send_preflight.py <작업디렉터리> [보낼파일 ...]
+    python3 external_send_preflight.py <작업디렉터리> [보낼파일 ...] [--syntax-pair <원본폴더> <사본폴더> ...]
     통과하면 exit 0, 하나라도 걸리면 exit 1 이고 무엇이 어디서 걸렸는지 찍는다.
     값은 절대 출력하지 않는다.
+    --syntax-pair(반복 가능)는 익명화 사본이 원본과 문법 판정이 같은지 본다(2026-11-26).
+    원본은 `bash -n` · compile() 을 통과하는데 사본만 실패하거나, 사본에 파일이 없거나 이름이 바뀌면 차단한다.
+    원본과 사본이 같은 폴더이거나 한쪽이 다른 쪽 안에 있으면 사용법 오류로 거부한다.
+    판정 함수는 형제 파일 anonymize_bundle.py 의 syntax_check 가 정본이다. 옵션이 없으면 동작은 예전과 같다.
 
 ■ 통과했다고 안전이 보장되지는 않는다
     패턴에 없는 형태의 식별자는 못 잡는다. 이 검사는 **아는 위험을 막는 장치**이지
     사람의 판단을 대신하지 않는다.
 """
+import importlib.util
 import os
 import re
 import sys
@@ -76,12 +81,21 @@ def walk(root, unreadable, links):
 
 
 def main():
-    if len(sys.argv) < 2:
-        sys.exit(f'사용법: python3 {os.path.basename(sys.argv[0])} <작업디렉터리> [보낼파일 ...]')
-    roots = [os.path.abspath(p) for p in sys.argv[1:]]
-    for r in roots:
+    args, pairs = sys.argv[1:], []
+    while '--syntax-pair' in args:
+        i = args.index('--syntax-pair')
+        pairs.append([os.path.abspath(p) for p in args[i + 1:i + 3]])
+        del args[i:i + 3]
+    if not args or any(len(p) != 2 for p in pairs):
+        sys.exit(f'사용법: python3 {os.path.basename(sys.argv[0])} <작업디렉터리> [보낼파일 ...] [--syntax-pair <원본폴더> <사본폴더> ...]')
+    roots = [os.path.abspath(p) for p in args]
+    for r in roots + [p for pr in pairs for p in pr]:
         if not os.path.exists(r):
             sys.exit(f'[중단] 없는 경로: {r}')
+    for src, out in pairs:
+        s, o = os.path.realpath(src), os.path.realpath(out)
+        if s == o or o.startswith(s + os.sep) or s.startswith(o + os.sep):
+            sys.exit('[중단] --syntax-pair 의 원본과 사본은 서로 다른 폴더여야 하고 한쪽이 다른 쪽 안에 있으면 안 된다')
 
     print('검사 범위 (여기 있는 것은 전부 나갈 수 있다고 본다)')
     for r in roots:
@@ -139,8 +153,26 @@ def main():
             print(f'   {name:<16} {rel[:58]:<58} {c}건')
         print()
 
+    syn_fail = []
+    if pairs:
+        # WHY: python3 -I 는 스크립트 폴더를 sys.path 에 넣지 않아 형제 파일을 경로로 불러온다(plan 2026-11-26 §3).
+        spec = importlib.util.spec_from_file_location(
+            'anonymize_bundle', os.path.join(os.path.dirname(os.path.realpath(__file__)), 'anonymize_bundle.py'))
+        ab = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ab)
+        for src, out in pairs:
+            failures, notes = ab.syntax_check(src, out)
+            syn_fail += failures
+            print(f'문법 일치 검사 (원본 {src} · 사본 {out}): 실패 {len(failures)}건 · 알림 {len(notes)}건')
+            for rel, why in notes + failures:
+                print(f'   {why:<20} {rel}')
+            print()
+
     if blocked or unchecked:
         print('판정: 보내지 마라. 이 트리 밖에서 실행하거나 해당 파일을 치워라(미검사 파일은 치우거나 8MiB 이하 텍스트로 줄여라).')
+        return 1
+    if syn_fail:
+        print('판정: 보내지 마라. 익명화 사본이 원본과 문법 판정이 다르다(치환표를 고쳐 사본을 다시 만들어라).')
         return 1
 
     print('판정: 통과 — 알려진 위험 패턴 없음')

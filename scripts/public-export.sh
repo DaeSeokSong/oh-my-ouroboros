@@ -28,7 +28,8 @@ set -euo pipefail
 HARNESS="$HOME/.claude"
 RULES="$HARNESS/config/public-export-rules.txt"
 MODE="${1:-dry-run}"
-TARGET="${2:-$HOME/workspace/oh-my-ouroboros}"
+# WHY: 아래에서 하네스로 cd 하므로 상대 경로 대상은 지금 절대 경로로 고정한다(2026-12-08 검수: 점검한 폴더와 발행된 폴더가 달라져 하네스 안에 폴더가 생겼다, scripts/public-publish-push.sh 참조).
+TARGET=$(realpath -m -- "${2:-$HOME/workspace/oh-my-ouroboros}")
 STAGE_OUT=""
 if [ "$MODE" = "--stage-out" ]; then
   [ -n "${2:-}" ] || { echo "ERROR: --stage-out 에는 출력 폴더가 필요합니다" >&2; exit 2; }

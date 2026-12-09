@@ -3,14 +3,16 @@
   의뢰서: intent/2026-11-11-plan-confirm-gate.md · 계획: docs/superpowers/plans/2026-11-11-plan-confirm-gate.md · 규칙 정본: rules-lazy/pre-work-summary.md § 계획 확정
 
 ■ 판정 순서 (계획 2.1, 2026-11-11 검수 반영)
-  0) 결정 팝업 도구(mcp__decision-popup__ask)는 설정을 읽기 전에, 판정 불가 상태에서도 언제나 통과한다. 설정이 깨지면 사용자에게
-     «잘못된 막힘인가» 를 물을 길까지 막히는 교착을 막기 위해서다.
+  0) 결정 팝업 도구(mcp__decision-popup__ask)와 양식 도구(mcp__decision-popup__form, 2026-12-08)는 설정을 읽기 전에, 판정 불가 상태에서도
+     언제나 통과한다. 설정이 깨지면 사용자에게 «잘못된 막힘인가» 를 물을 길까지 막히는 교착을 막기 위해서다. 양식 도구는 계획 확인을
+     받는 화면이라 확정 전에 막히면 확정을 받을 길이 없다. 두 도구는 창을 여는 것뿐이고 파일 · 외부 상태를 바꾸지 않는다.
   1) 훅 입력에 agent_id 가 있으면(서브에이전트 · in-process teammate) 통과한다. 단 agent_type 이 설정 readonly_agents(조회용 여섯)이면
      통과시키지 않고 main 과 같은 기준(분류 + main 흐름의 확정 상태)으로 판정한다. 확정 전에 조회용 에이전트를 소집해 실행을 시키는 길을 닫는다.
      agent_type 칸은 엔진 타입 정의(2.1.322 동봉 .claude-plugin/types/claude-code/index.d.ts: «Present when the hook fires from within a
      subagent (alongside agent_id)»)로 확인했고 실제 훅 입력 원문은 관측하지 못했다. 칸이 없으면 종전처럼 통과한다.
   2) 바꾸는 도구가 아니면 통과(아래 «바꾸는 도구»). 목록에 없는 도구는 바꾸는 것으로 본다(기본값 = 바꿈).
   3) 기록용 쓰기면 통과(아래 «기록용 쓰기»). 훅 상태 폴더 쓰기는 확정과 무관하게 언제나 막는다.
+     이어서 야간 온톨로지 갱신의 추출 소집이면 통과(아래 «야간 온톨로지 갱신 예외»).
   4) 훅 등록 전에 시작한 세션이면 막지 않는다. 5의 판정이 «확정 없음» 또는 판정 불가일 때만 경고 한 줄을 남긴다
      (_audit/plan-confirm-gate.tsv: 시각 · 세션 · 도구 · 까닭). 확정이 살아 있으면 남기지 않는다(의뢰서 성공 기준 9 «확정 없이 썼다»).
   5) main 대화 기록을 끝에서부터 읽어 가장 최근의 «부여» 또는 «소멸» 사건을 찾는다. 부여가 더 최근이면 통과, 아니면 막는다.
@@ -19,6 +21,18 @@
 ■ 부여와 소멸 (계획 2.2) — 표지와 확인 출처
   부여  · 결정 팝업 확정 답: origin 이 엔진의 {"kind":"plugin","name":"decision-popup"} 이고 머리 줄이 «[결정 팝업 확인]» 으로 시작하며,
           직접 입력이 하나도 없고 고른 선택지 하나 이상의 이름이 확정 접두(설정 confirm_prefix, 초기값 «확정:»)로 시작한다.
+        · 계획 확인 양식 답(2026-12-08 사용자 결정, 의뢰서 intent/2026-12-08-decision-popup-tabs-form-screen.md 성공 기준 8 · 제약 6,
+          같은 날 1차 검수 반송 결정 B · D 로 좁힘): 다섯이 모두 참일 때만.
+          1) origin 이 위와 같은 결정 팝업 mod 다. 2) 글의 첫 줄이 «[양식 팝업 확인]» 으로 시작한다(앞에 다른 줄이 있으면 양식 답이 아니다).
+          3) 둘째 줄이 정확히 «- 양식 꼴: 계획 확인» 이다(mod 는 kind: plan 양식의 답에만 이 줄을 쓴다).
+          4) 셋째 줄이 정확히 «- 누른 버튼: 확정: 고른 계획대로 진행» 이다(mod 가 정한 계획 확인 확정 버튼, 에이전트가 이름을 지을 수 없다).
+          5) 넷째 줄이 정확히 «- 적은 글: 없음» 이다(사용자가 고친 글 입력 칸이 없음).
+          mod(mods/decision-popup/hooks/register.tsx formAnswerText)는 이 줄들을 늘 이 자리에 쓰고 모든 칸 이름 · 값 · 사용자 글의 줄바꿈을
+          « / » 로 눌러 한 줄로 적으므로, 칸 이름이나 값에 같은 글이 들어 있어도 자리를 차지하지 못한다.
+          표시 줄이 맞는데 넷째 줄이 «- 적은 글: » 로 시작하되 «없음» 이 아니면 직접 입력이 섞인 팝업 답처럼 소멸(form_text)이다(의뢰서 전제
+          «결정 팝업의 직접 입력과 같은 취급»). 표시 줄은 맞는데 셋째 · 넷째 줄 꼴이 어긋나면 판정하지 못한 것이라 막는 쪽(소멸, form_bad)으로 읽는다.
+          그 밖(표시 줄이 없는 일반 양식 답 · 확정이 아닌 버튼 · 양식 닫힘)은 «팝업 답이지만 확정 아님» 과 같이 부여도 소멸도 아니다.
+          일반 양식은 mod 가 «확정:» 으로 시작하는 버튼 이름을 입력에서 거부한다.
         · 선택 창(AskUserQuestion) 답: tool_result 가 assistant 의 AskUserQuestion tool_use id 에 묶이고(Bash 출력 위장 차단),
           답마다 그 질문의 선택지 이름과 같으며 고른 이름 하나가 확정 접두로 시작한다.
         · 즉시 실행 문구: 사람이 직접 친 글에 설정 immediate_phrases 가 있다. immediate_phrases_word_end(«바로 해»)는 글 끝이거나
@@ -65,7 +79,10 @@
 ■ 기록용 쓰기 (계획 2.4)
   cwd 의 git 뿌리 아래 .scratch/ · ~/.claude/config/scratch-root 가 가리키는 곳 · 경로 꼴 ~/.claude/projects/<한 칸>/memory/ 아래 ·
   ~/.claude/jobs/<잡>/tmp/ 아래 · 결정 기록 파일(config/hosts/<호스트>.json 의 paths.short_term_root + decisions.md, rules-lazy/memory-write.md),
-  Bash 는 record_commands(감시 서명 oversight-append.sh) 만. 경로는 실제 경로로 풀어 비교한다(.. · 링크로 벗어나면 기록용이 아니다).
+  Bash 는 record_commands(감시 서명 oversight-append.sh · 피드백 계열 등록부 feedback_family.py, 2026-12-08 개정 1 가-6) 만.
+  feedback_family.py 는 어느 명령도 _evolve/feedback-families.json(+ 그 잠금 · 임시 파일) 밖을 쓰지 않는 것이 이 통과의 조건이다(그 파일 머리의 설계 근거).
+  그 명령 분기는 읽기 · notice · 묶기 · 요약 쓰기 · 기각/보류 답뿐이고, 물음 맡기 · 채택 답 · 반영 커밋 잇기는 확정 전에 막히는
+  feedback_review.py family-* 에만 있다(2026-12-08 1차 검수 차단 A). 경로는 실제 경로로 풀어 비교한다(.. · 링크로 벗어나면 기록용이 아니다).
   실제 경로의 어느 요소든 «.git» 이면 기록용이 아니다(기록용 폴더 안에 git 설정 폴더를 만들면 그 폴더의 git 조회가 설정의 실행 항목을 돌린다, 2026-11-11 security 상).
   훅 상태 폴더(~/.claude/_usage/plan-confirm-gate/)는 등록 시각 · «잘못된 막힘» 표시를 담으므로 도구 쓰기를 언제나 막는다.
 
@@ -93,6 +110,35 @@
   · Bash 의 상태 폴더 보호는 명령 글에 «_usage/plan-confirm-gate» 가 보일 때만 건다. 단 그런 명령도 정확 일치 · 기록용 명령이 아니면 확정이 있어야 돈다.
   · 확정이 살아 있는 동안 대화 기록 파일 자체를 고쳐 쓰는 위조는 막지 않는다. 등록 전 시작 세션을 resume 하면 계속 등록 전 세션이다.
   · AskUserQuestion 에서 선택지 이름과 글자 하나까지 같은 글을 직접 쳤으면 고른 것과 구분하지 못한다.
+
+■ Grok 이 이어받은 세션 (의뢰서 intent/2026-12-06-grok-session-gate-compat.md)
+  Grok 은 같은 훅을 부르되 tool_name 에 자기 도구 이름을, transcript_path 에 자기 updates.jsonl 을 넣는다(실측: Grok 기록의 hook_execution 줄).
+  · 도구 이름: grok_compat.claude_name() 으로 Claude 이름으로 바꾼 뒤 분류한다. 이름 표는 grok_compat.py 에만 있다.
+  · 대화 기록: Grok 기록이면 grok_compat.claude_entries() 가 같은 뜻의 Claude 항목으로 옮기고, 판정은 위 규칙 그대로 한다
+    (선택 창 «확정:» 답 · 직접 입력 · 거절 · 사용자 취소 · «바로 해줘» · 최종 보고 줄). 줄별 대응은 grok_compat.py 머리에 있다.
+  · 확정 없이 통과시키지 않는 Grok 호출(grok_compat.must_confirm): 잘린 입력(toolInputTruncated 가 false 가 아님)과 resume_from 이 있는
+    spawn_subagent. 통과 · 기록용으로 분류돼도 «바꾸는 호출» 로 올린다(상태 폴더 쓰기는 그대로 언제나 막는다).
+  · Grok 쓰기 호출의 상대 경로는 workspaceRoot 기준으로 푼다(grok_compat.write_input). workspaceRoot 가 절대 경로 문자열이 아니면 기록용이 아니다.
+  · grok_compat.py 를 못 불러오면 Claude 이름 · Claude 기록의 판정은 종전과 같고, Grok 이름은 표 밖 도구(바꾸는 호출)로,
+    Grok 기록은 사건 없는 기록(확정 없음)으로 읽혀 막힌다. 잘린 입력 검사는 이때도 한다.
+
+■ 야간 온톨로지 갱신 예외 (의뢰서 intent/2026-12-07-plan-gate-nightly-ontology-exception.md)
+  매일 새벽 claude-ontology-refresh.service 가 scripts/ontology-refresh.sh 로 띄우는 헤드리스 세션은 확정 답을 받을 사람이 없다.
+  그 세션의 추출 소집이 2026-11-25 부터 «이 세션에 확정 답이 없습니다» 로 막혀 갱신이 매일 실패했다. 그래서 판정 순서 3 다음,
+  대화 기록을 읽기 전에 아래 넷이 모두 참인 «바꾸는 호출» 만 확정 없이 통과시킨다(nightly_extract).
+    1) Claude 이름으로 바꾼 도구가 Agent · Task 이고 team_name · isolation 이 없다(teammate 소집과 원격 · 격리 실행 소집은 언제나 확정이 필요하다).
+    2) subagent_type 이 general-purpose 이거나 없다. 3) description 이 앞뒤 공백을 떼고 소문자로 «graphify extract» 로 시작한다.
+    4) scripts/agent-type-gate.py 의 in_nightly_unit() 이 참이다(cgroup 정확 대조 + 유닛 실행 중).
+  2) · 3) 의 판정(is_extract_call)과 4) 는 agent-type-gate.py 에만 있고 파일 경로로 불러 쓴다. 불러오기 · 판정 중 예외가 나면
+  (SystemExit 같은 Exception 밖의 종료 포함) 예외는 열리지 않는다. 두 판정이 정확히 True 를 돌려줄 때만 연다.
+  systemctl 조회는 1) ~ 3) 이 맞을 때만 돈다. 잘린 입력 · resume_from 소집(위 must_confirm)은 이 예외로 풀지 않는다.
+  소집 종류 게이트의 마커 파일 경로(대화형 /graphify)는 이 예외를 열지 않는다. 대화형 세션은 종전처럼 확정이 필요하다.
+  남은 위험은 agent-type-gate.py 머리의 REMAINING RISK 와 같다(유닛 cgroup 으로 옮겨진 같은 사용자 프로세스 · 야간 세션이 읽는 파일 속
+  문구가 같은 설명을 흉내 냄). 이 예외로 그 위험이 «소집 종류 통과» 를 넘어 «확정 없는 소집 통과» 까지 닿는다.
+  이 예외로 통과한 소집이 만든 서브에이전트의 도구 호출은 판정 순서 1 의 서브에이전트 면제로 이 게이트를 거치지 않는다(general-purpose 는
+  readonly_agents 밖이다). 예외로 통과한 호출은 따로 기록하지 않는다(_audit 에 남지 않는다).
+  agent-type-gate.py 는 HOOK_FILES 에 넣지 않는다. 그 파일의 고장은 판정 불가가 아니라 예외가 닫히는 쪽(종전 판정)으로만 나타나서
+  «잘못된 막힘» 표시로 고칠 일이 생기지 않고, 넣으면 다른 게이트 파일까지 쓰기 길이 넓어진다.
 시험: scripts/tests/test_plan_confirm_gate.py (pytest, 합성 대화 기록). 이 파일을 고치면 먼저 돌린다.
 REF: knowledge/harness/code-history/scripts__plan-confirm-gate.py.md
 """
@@ -114,10 +160,20 @@ UTC = timezone.utc   # noqa: UP017
 HARNESS = Path(__file__).resolve().parent.parent
 CONFIG = HARNESS / "config/plan-confirm-gate.json"
 EXTERNAL_GATE = HARNESS / "scripts/external-model-gate.py"
-HOOK_FILES = (HARNESS / "scripts/plan-confirm-gate.py", CONFIG,
+GROK_COMPAT = HARNESS / "scripts/grok_compat.py"
+AGENT_TYPE_GATE = HARNESS / "scripts/agent-type-gate.py"
+HOOK_FILES = (HARNESS / "scripts/plan-confirm-gate.py", CONFIG, GROK_COMPAT,
               HARNESS / "scripts/tests/test_plan_confirm_gate.py", HARNESS / "rules-lazy/pre-work-summary.md")
 TAG = "[계획 확정 게이트]"
 POPUP_TOOL = "mcp__decision-popup__ask"
+FORM_TOOL = "mcp__decision-popup__form"
+# NEVER: 아래 꼴은 mods/decision-popup/hooks/register.tsx formAnswerText · PLAN_MARK · PLAN_BUTTONS[0] 과 글자까지 같아야 한다(양쪽 시험이 글자를 대조한다).
+FORM_MARK = "[양식 팝업 확인]"
+FORM_PLAN_MARK = "- 양식 꼴: 계획 확인"
+FORM_PLAN_CONFIRM = "확정: 고른 계획대로 진행"
+FORM_BUTTON = "- 누른 버튼: "
+FORM_TEXT = "- 적은 글: "
+FORM_TEXT_NONE = "- 적은 글: 없음"
 # WHY: 사건 없이 읽는 상한. 실측(2026-11-11, 검수 반영판): 이 서버 실제 기록 351MB~1,021MB 3개는 최근 사건을 0.05~0.09초에 찾았고, 사건이 없는 116MB
 # 합성 기록(사람 글 · main 글 · 도구 결과 섞음)에서 64MB 까지 읽고 멈추는 최악이 0.54초였다(훅 timeout 10초 대비 여유). 그보다 오래된 확정은 최종 보고 없이 64MB 를 넘긴 작업뿐이라 다시 확정받게 한다.
 SCAN_LIMIT_BYTES = 64 * 1024 * 1024
@@ -186,6 +242,39 @@ def load_external_gate():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def load_grok_compat():
+    try:
+        spec = importlib.util.spec_from_file_location("grok_compat", GROK_COMPAT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def load_agent_type_gate():
+    spec = importlib.util.spec_from_file_location("agent_type_gate", AGENT_TYPE_GATE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def nightly_extract(tool: str, ti: dict) -> bool:
+    sub, desc = ti.get("subagent_type") or "general-purpose", ti.get("description") or ""
+    # WHY: isolation(원격 · 격리 실행)이 붙은 소집은 야간 지시문(scripts/ontology-extract-prompt.md)에 없는 꼴이라 열지 않는다(2026-12-07 security 검수 N2)
+    if (tool not in AGENT_TOOLS or ti.get("team_name") or ti.get("isolation")
+            or not isinstance(sub, str) or not isinstance(desc, str)):
+        return False
+    try:
+        atg = load_agent_type_gate()
+        # WHY: systemctl 조회(최대 2초)는 종류 · 설명이 맞을 때만 돈다(and 의 단락 평가). 보통 소집은 조회 비용이 없다.
+        return atg.is_extract_call(sub, desc) is True and atg.in_nightly_unit() is True
+    # WHY: 불러온 모듈이 sys.exit() 를 부르면 SystemExit 는 Exception 밖이라 훅이 출력 없이 끝나 통과가 된다(2026-12-07 security 검수 N3).
+    # 그래서 BaseException 까지 잡아 종전 판정(확정 없으면 거부)으로 보낸다.
+    except BaseException:  # noqa: BLE001
+        return False   # NEVER: 불러오기 · 판정에 실패하면 예외를 열지 않는다(종전 판정으로 간다)
 
 
 def real(p: str, cwd: str) -> str:
@@ -279,6 +368,13 @@ def mcp_readonly(tool: str, cfg: dict) -> bool:
 
 
 def classify_call(tool: str, ti: dict, cfg: dict, cwd: str) -> str:
+    if tool == "write":
+        tool = "Write"
+    elif tool == "search_replace":
+        tool = "Edit"
+    elif tool == "run_terminal_command":
+        tool = "Bash"
+
     if tool in WRITE_TOOLS:
         p = ti.get("file_path") or ti.get("notebook_path")
         if not isinstance(p, str) or not p:
@@ -301,7 +397,13 @@ def classify_call(tool: str, ti: dict, cfg: dict, cwd: str) -> str:
     return "change"
 
 
-def _parse_ts(s) -> datetime | None:
+def _parse_ts(s, epoch_int: bool = False) -> datetime | None:
+    if epoch_int and isinstance(s, int) and not isinstance(s, bool):
+        # WHY: Grok 기록의 최상위 timestamp 는 epoch 초 정수다(실측 2026-12-06). Grok 기록으로 판별된 때만 읽는다(session_started 의 grok 인자).
+        try:
+            return datetime.fromtimestamp(s, UTC)
+        except (OverflowError, OSError, ValueError):
+            return None
     if not isinstance(s, str) or not s:
         return None
     try:
@@ -331,7 +433,7 @@ def registered_at() -> datetime | None:
         return None
 
 
-def session_started(tp: Path) -> datetime | None:
+def session_started(tp: Path, grok: bool = False) -> datetime | None:
     with open(tp, "rb") as fh:
         for _ in range(50):
             raw = fh.readline()
@@ -341,7 +443,7 @@ def session_started(tp: Path) -> datetime | None:
                 d = json.loads(raw)
             except ValueError:
                 continue
-            ts = _parse_ts(d.get("timestamp")) if isinstance(d, dict) else None
+            ts = _parse_ts(d.get("timestamp"), grok) if isinstance(d, dict) else None
             if ts:
                 return ts
     return None
@@ -361,10 +463,10 @@ def warn_pre_registration(sid: str, tool: str, why: str) -> None:
 
 
 class Lines:
-    def __init__(self, path: Path, limit: int = SCAN_LIMIT_BYTES):
+    def __init__(self, path: Path, limit: int = SCAN_LIMIT_BYTES, raws: list[bytes] | None = None):
         self.truncated = False
         self._back: list[bytes] = []
-        self._gen = self._reverse(path, limit)
+        self._gen = self._reverse(path, limit) if raws is None else iter(reversed(raws))
 
     def __iter__(self):
         return self
@@ -524,6 +626,25 @@ def popup_verdict(d: dict, prefix: str, gate):
     return ("grant", "popup") if confirmed else None
 
 
+def form_verdict(d: dict, gate):
+    # WHY: 계획 확인 양식 답의 자리 고정 네 줄(머리 · 표시 · 누른 버튼 · 적은 글)만 본다. 칸 줄은 모델이 쓴 이름과 사용자 글이라 읽지 않는다
+    # (2026-12-08, intent/2026-12-08-decision-popup-tabs-form-screen.md 제약 6 · 1차 검수 반송 결정 B · D, 모듈 머리 «부여» 의 양식 항).
+    if d.get("origin") != gate.POPUP_ORIGIN or d.get("isMeta"):
+        return None
+    c = _texts(_content(d))
+    if not c:
+        return None
+    lines = c.split("\n")
+    if not lines[0].startswith(FORM_MARK) or lines[1:2] != [FORM_PLAN_MARK]:
+        return None
+    button, written = (lines[2:4] + ["", ""])[:2]
+    if not button.startswith(FORM_BUTTON) or not written.startswith(FORM_TEXT):
+        return ("revoke", "form_bad")
+    if written != FORM_TEXT_NONE:
+        return ("revoke", "form_text")
+    return ("grant", "form") if button == FORM_BUTTON + FORM_PLAN_CONFIRM else None
+
+
 def ask_verdict(tur: dict, prefix: str) -> str | None:
     if tur.get("afkTimeoutMs") is not None or tur.get("followUp"):
         return None
@@ -581,7 +702,7 @@ def entry_event(d: dict, cfg: dict, gate, later_main: bool, boundary_after: bool
         if is_scheduled(d):
             return ("grant", "scheduled")
         if d.get("origin") == gate.POPUP_ORIGIN:
-            return popup_verdict(d, cfg["confirm_prefix"], gate)
+            return popup_verdict(d, cfg["confirm_prefix"], gate) or form_verdict(d, gate)
         tur = d.get("toolUseResult")
         if isinstance(tur, dict) and isinstance(tur.get("questions"), list):
             c = _content(d)
@@ -598,8 +719,13 @@ def entry_event(d: dict, cfg: dict, gate, later_main: bool, boundary_after: bool
     return ("grant", "immediate") if has_immediate(text, cfg) else None
 
 
-def latest_event(tp: Path, cfg: dict, gate):
-    it = Lines(tp)
+def latest_event(tp: Path, cfg: dict, gate, compat=None):
+    grok = compat.claude_entries(tp, SCAN_LIMIT_BYTES) if compat else None
+    if grok is None:
+        it = Lines(tp)
+    else:
+        it = Lines(tp, raws=[json.dumps(e, ensure_ascii=False, separators=(",", ":")).encode("utf-8") for e in grok[0]])
+        it.truncated = grok[1]
     parsed = 0
     later_main = False
     boundary_after = False
@@ -642,7 +768,9 @@ def marker_allows(inp: dict) -> bool:
     m = marker_path(str(inp.get("session_id") or ""))
     ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
     p = ti.get("file_path")
-    if not m or not m.is_file() or inp.get("tool_name") not in ("Write", "Edit") or not isinstance(p, str) or not p:
+    compat = load_grok_compat()
+    tool = compat.claude_name(inp.get("tool_name")) if compat else inp.get("tool_name")
+    if not m or not m.is_file() or tool not in ("Write", "Edit") or not isinstance(p, str) or not p:
         return False
     return real(p, str(inp.get("cwd") or os.getcwd())) in {os.path.realpath(f) for f in HOOK_FILES}
 
@@ -658,11 +786,13 @@ def clear_marker(sid: str) -> None:
 
 WHY = {
     "final": "가장 최근 사건이 끝난 턴의 최종 보고(행두 result: · failed: 줄)입니다. 확정은 최종 보고를 낼 때까지만 유효합니다.",
-    "esc": "가장 최근 사건이 Esc 중단입니다. 중단하면 확정이 사라집니다.",
+    "esc": "가장 최근 사건이 Esc 중단입니다(Grok 세션은 턴 취소 · 선택 창 거절 포함). 중단하면 확정이 사라집니다.",
     "stop": "가장 최근 사람 글에 중단 문구가 있습니다. 중단 요청으로 확정이 사라졌습니다.",
     "direct": "가장 최근 결정 팝업 · 선택 창 답에 직접 입력이 섞였습니다. 그 입력을 반영한 계획을 다시 올려 확정받으십시오.",
     "ambiguous": ("가장 최근 결정 팝업 답의 한 줄에서 답 부분을 가려낼 수 없었습니다(항목 제목이나 선택지 이름에 «: 번호) » 꼴이 또 들어 있음). "
                   "제목과 선택지 이름에서 그 꼴을 빼고 확정 항목을 다시 띄우십시오."),
+    "form_text": "가장 최근 양식 팝업 답에 사용자가 적은 글(고칠 곳 등)이 있습니다. 그 글을 반영한 계획을 다시 올려 확정받으십시오.",
+    "form_bad": "가장 최근 양식 팝업 답의 «누른 버튼» · «적은 글» 줄을 알아볼 수 없었습니다. 계획 확인을 다시 띄우십시오.",
     "none": "이 세션에 확정 답이 없습니다.",
     "limit": f"대화 기록 끝 {SCAN_LIMIT_BYTES // (1024 * 1024)}MB 안에 확정 답이 없습니다.",
 }
@@ -670,7 +800,8 @@ WHY = {
 
 def no_grant_message(tool: str, code: str, cfg: dict) -> str:
     return (f"{TAG} 계획 확정이 살아 있지 않아 «{tool}» 호출을 막았습니다. 까닭: {WHY.get(code, code)}\n"
-            "  푸는 방법: 계획을 보고하고 사용자와 의견을 주고받은 뒤 결정 팝업(mcp__decision-popup__ask, 모바일 모드면 AskUserQuestion)으로 "
+            "  푸는 방법: 계획을 보고하고 사용자와 의견을 주고받은 뒤 계획 확인 양식(mcp__decision-popup__form, kind: plan)이나 결정 팝업"
+            "(mcp__decision-popup__ask, 모바일 모드면 AskUserQuestion)으로 "
             f"확정 항목을 띄우십시오. 확정 선택지 이름은 «{cfg['confirm_prefix']}» 으로 시작해야 하고, 직접 입력이 하나라도 섞인 답은 확정이 아닙니다. "
             "채팅의 «진행해» 는 확정이 아니므로 그 말을 받으면 확정 항목 하나를 띄우십시오.\n"
             f"  확정을 받았는데도 막혔다면 잘못된 막힘인지 물으십시오(선택지 이름 «{cfg['wrong_block_label']}» · «정상 막힘»). "
@@ -692,27 +823,38 @@ def state_message() -> str:
 
 def judge(inp: dict) -> None:
     tool = str(inp.get("tool_name") or "")
-    if tool == POPUP_TOOL:
+    if tool in (POPUP_TOOL, FORM_TOOL):
         return
     cfg = load_config()
     if inp.get("agent_id") and inp.get("agent_type") not in cfg["readonly_agents"]:
         return
     gate = load_external_gate()
+    compat = load_grok_compat()
     ti = inp.get("tool_input") if isinstance(inp.get("tool_input"), dict) else {}
     cwd = str(inp.get("cwd") or os.getcwd())
-    kind = classify_call(tool, ti, cfg, cwd)
-    if kind in ("pass", "record"):
+    name = compat.claude_name(tool) if compat else tool
+    if compat:
+        wti = compat.write_input(tool, inp, ti)
+        kind = classify_call(name, ti if wti is None else wti, cfg, cwd)
+        held = wti is None or compat.must_confirm(tool, inp)
+    else:
+        kind = classify_call(tool, ti, cfg, cwd)
+        # WHY: 모듈을 못 불러와도 잘린 입력은 통과 · 기록용으로 두지 않는다. grok_compat.input_truncated() 와 같은 판정이다(Grok 문서 docs/user-guide/10-hooks.md 464행).
+        held = "toolInputTruncated" in inp and inp["toolInputTruncated"] is not False
+    if kind in ("pass", "record") and not held:
+        return
+    if kind == "change" and not held and nightly_extract(name, ti):
         return
     if kind == "state":
         deny(state_message())
     sid = str(inp.get("session_id") or "")
-    tp = gate.main_transcript(str(inp.get("transcript_path") or ""), sid)
+    tp = gate.main_transcript(str(inp.get("transcript_path") or ""), sid, compat)
     if tp is None:
         raise Undecidable("대화 기록을 찾지 못했습니다")
-    reg, started = registered_at(), session_started(tp)
+    reg, started = registered_at(), session_started(tp, bool(compat) and compat.is_grok_record(tp))
     pre = bool(reg and started and started < reg)
     try:
-        ev = latest_event(tp, cfg, gate)
+        ev = latest_event(tp, cfg, gate, compat)
     except Undecidable as e:
         if pre:
             warn_pre_registration(sid, tool, f"판정 불가({e})")

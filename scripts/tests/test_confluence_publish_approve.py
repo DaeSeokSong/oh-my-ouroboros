@@ -7,6 +7,7 @@
 ■ 케이스 (plan 개정 1 «문서·시험»): 승인 없음·다른 보기·자유 입력·sidechain 기록·subagents 폴더 기록·결박 안 된 tool_result·
   질문 줄 형식 오류·대상/알림/버전 설명 불일치·1시간 지남·미래 시각 → 불통. 정상 통과·재사용 불통·여러 페이지 한 질문 → 페이지별 소모·
   한 AskUserQuestion 의 여러 질문 각각 판정·큰 파일 끝 읽기·동시 소모·새 페이지·페이지 ID 정규화·stamp 폐지.
+  2026-11-28: 한 질문의 승인 줄 여러 개(줄마다 버전 설명 결박·대상별 소모·같은 대상 중복·해석 불가 줄·상한 50·혼합·사람 메시지 무효).
 REF: knowledge/harness/code-history/scripts__tests__test_confluence_publish_approve.py.md
 """
 import json
@@ -131,7 +132,8 @@ try:
     approve("게시 승인 요청 page=1008 알림=notify 버전 설명=실험 결과 추가")
     blocked("질문 줄 형식 오류 → 불통", check_page("1008"))
     approve(page_line("1009") + "\n" + page_line("1010"))
-    blocked("승인 줄이 두 줄 → 불통", check_page("1009"))
+    rc, o = check_page("1009")
+    expect("승인 줄이 두 줄 → 줄마다 승인(2026-11-28 개정 전에는 불통)", rc == 0 and o["ok"], o)
     approve(page_line("abc"))
     blocked("승인 줄의 페이지 ID 가 숫자 아님 → 불통", check_page("1011"))
     approve(page_line("1012", notify="notify"))
@@ -517,6 +519,69 @@ try:
 
     expect("is_approval_question: 새 필드 든 승인 질문 인정",
            cpa.is_approval_question({"questions": [{"question": "확인\n" + L_TP, "options": [{"label": OK_LABEL}, {"label": "취소"}]}]}))
+
+    # REF: 2026-11-28 개정, 한 질문 안의 승인 줄 여러 개(intent/2026-11-28-confluence-batch-publish-approval.md 2절 성공 기준)
+    approve("페이지 A: 결과 표 추가\n" + page_line("9101", msg="설명 a") + "\n페이지 B: 링크 정리\n" + page_line("9102", msg="설명 b"))
+    blocked("여러 줄: A 를 B 줄의 버전 설명 b 로 → 불통", check_page("9101", msg="설명 b"))
+    blocked("여러 줄: B 를 A 줄의 버전 설명 a 로 → 불통", check_page("9102", msg="설명 a"))
+    rc, o = check_page("9101", msg="설명 a", consume=True)
+    expect("여러 줄: A 는 a 로 소모 통과", rc == 0 and o["ok"], o)
+    blocked("여러 줄: A 소모 뒤 A 재사용 → 불통", check_page("9101", msg="설명 a", consume=True), "이미")
+    rc, o = check_page("9102", msg="설명 b", consume=True)
+    expect("여러 줄: A 소모 뒤에도 B 는 b 로 소모 통과", rc == 0 and o["ok"], o)
+    blocked("여러 줄: B 소모 뒤 B 재사용 → 불통", check_page("9102", msg="설명 b", consume=True), "이미")
+    approve(page_line("9103", msg="설명 a") + "\n" + page_line("9104", notify="quiet", msg="설명 b"))
+    blocked("여러 줄: A 를 B 줄의 알림 quiet 로 → 불통", check_page("9103", notify="quiet", msg="설명 a"))
+
+    approve(page_line("9111", msg="a") + "\n" + page_line("9111", msg="b"))
+    blocked("같은 페이지가 두 줄(설명 a) → 불통", check_page("9111", msg="a"))
+    blocked("같은 페이지가 두 줄(설명 b) → 불통", check_page("9111", msg="b"))
+    approve(page_line("9112,9113", msg="a") + "\n" + page_line("9113", msg="b"))
+    blocked("목록 줄과 한 페이지 줄이 겹침 → 겹치지 않은 페이지도 불통", check_page("9112", msg="a"))
+    approve(page_line("9114,9114"))
+    blocked("한 줄 안에서 같은 페이지 반복 → 불통", check_page("9114"))
+    expect("한 줄 안 반복은 해석 불가(parse_approval_line · parse_approval_lines 둘 다)",
+           cpa.parse_approval_line(page_line("9114,0009114")) is None and cpa.parse_approval_lines(page_line("9114,9114")) is None)
+    approve(new_line("S9", "P9", "같은 새 페이지") + "\n" + new_line("S9", "P9", "같은 새 페이지"))
+    blocked("같은 새 페이지가 두 줄 → 불통", run("check", "--new", "--space", "S9", "--parent", "P9", "--title", "같은 새 페이지"))
+
+    approve(page_line("9121") + "\n" + page_line("9122", notify="loud"))
+    blocked("줄 하나가 해석 불가(알림 값 잘못) → 멀쩡한 다른 줄도 불통", check_page("9121"))
+    approve(page_line("9123") + "\n게시 승인 요청 page=9124")
+    blocked("줄 하나가 형식 오류 → 멀쩡한 다른 줄도 불통", check_page("9123"))
+
+    q50 = "\n".join(page_line(str(9200 + i)) for i in range(50))
+    q51 = "\n".join(page_line(str(9300 + i)) for i in range(51))
+    expect("줄 50개 해석 · 51개 해석 불가", len(cpa.parse_approval_lines(q50) or []) == 50 and cpa.parse_approval_lines(q51) is None)
+    approve(q50)
+    rc, o = check_page("9249", consume=True)
+    expect("줄 50개 질문: 마지막 줄 페이지 통과", rc == 0 and o["ok"], o)
+    approve(q51)
+    blocked("줄 51개 질문 → 불통", check_page("9300"))
+
+    approve(page_line("9131", msg="a") + "\n" + new_line("S9", "P9", "묶음 새 페이지") + "\n" + L_T.replace("8001", "9132"))
+    rc, o = check_page("9131", msg="a", consume=True)
+    expect("page · new · 새 제목 줄 혼합: 기존 페이지 통과", rc == 0 and o["ok"], o)
+    rc, o = run("check", "--consume", "--new", "--space", "S9", "--parent", "P9", "--title", "묶음 새 페이지")
+    expect("page · new · 새 제목 줄 혼합: 새 페이지 통과", rc == 0 and o["ok"], o)
+    rc, o = chg("9132", "--set-title", "새 이름", consume=True)
+    expect("page · new · 새 제목 줄 혼합: 제목 변경 줄 통과", rc == 0 and o["ok"], o)
+    blocked("혼합: 제목 변경 줄의 페이지를 필드 없이 → 불통", chg("9132"))
+
+    approve(page_line("9141", msg="a") + "\n" + page_line("9142", msg="b"), session="hm9141")
+    raw("hm9141", turn("user", iso(), content="잠깐 보류해 주세요"))
+    blocked("여러 줄 승인 뒤 사람 메시지 → 줄 A 불통", check_page("9141", msg="a"))
+    blocked("여러 줄 승인 뒤 사람 메시지 → 줄 B 불통", check_page("9142", msg="b"))
+    approve(page_line("9151", msg="a") + "\n" + page_line("9152", msg="b"), answer="취소")
+    blocked("여러 줄 질문에 «취소» → 불통", check_page("9151", msg="a"))
+
+    opts = [{"label": OK_LABEL}, {"label": "취소"}]
+    two = page_line("9161", msg="a") + "\n" + page_line("9162", msg="b")
+    expect("is_approval_question: 여러 줄 승인 질문 인정", cpa.is_approval_question({"questions": [{"question": two, "options": opts}]}))
+    expect("is_approval_question: 같은 페이지 두 줄은 불인정",
+           not cpa.is_approval_question({"questions": [{"question": two.replace("9162", "9161"), "options": opts}]}))
+    expect("parse_approval_line: 승인 줄 두 줄이면 여전히 None(정확히 한 줄만)", cpa.parse_approval_line(two) is None)
+    expect("parse_approval_line: 한 줄이면 종전 dict", (cpa.parse_approval_line(page_line("9163")) or {}).get("keys") == ["page:9163"])
 finally:
     shutil.rmtree(TMP_HOME, ignore_errors=True)
 

@@ -26,13 +26,45 @@ Like the mythic serpent coiled into a ring, this harness **feeds on its own outp
 >
 > 🇰🇷 The rules and skills are written in **Korean** — this is a real production config, not a localized demo. The architecture, file layout, and this README are English; the patterns (budget hooks, audit loop, two-tier rules) read the same in any language.
 
+## 🧭 Review that is short and clear
+
+The Claude Code mods turn human review into **one decision at a time, with the trade-offs already on screen**, instead of a long reply you have to dig through. You see the question, the options, and the pros/cons table together, and nothing changes until you confirm a plan.
+
+**Decision screen** — one item per page, 2 to 5 options, no "recommended" mark, a free-text slot on every item. Hover or move the cursor to an option and its row in the pros/cons table lights up. The answer returns to the session in a fixed shape.
+
+```text
+ Decision 2/4              [pick] example terms
+ Problem: one line of context
+ > 1) Option A
+   2) Option B
+   Your own answer: [______]
+ -- pros / cons (bottom of every tab) --
+ > A | pro: ...  | con: ...    <- follows cursor
+   B | pro: ...  | con: ...
+```
+
+**Plan-confirm form** — before an agent changes anything, it lists its plans as checkboxes. Each plan carries six lines (who · when · where · what · how · why) plus one example, shown when you point at it. Tick what may proceed. Typing in "Fix this" is not a confirmation: the agent revises and asks again. Until you confirm, a hook blocks main's write and execute tools. Only the mod can emit the confirm reply, so an agent cannot fake it.
+
+```text
+ Confirm plans            (nothing ticked = cannot confirm)
+ [x] 1. Plan A
+ [ ] 2. Plan B        <- cursor here
+ [x] 3. Plan C
+ who / when / where / what / how / why
+ example: one line
+ Fix this: [______]        [ Confirm ]
+```
+
+The real screens are in Korean. There is also a general **form screen** for entering values or picking from lists (never used for pros/cons decisions), and a status band above the prompt with a mobile-mode toggle (see below). The band also has a 📝 feedback view: switch it on and the band becomes a feedback-only view, folded to a one-line summary (family count, families at 3+ hits, time left until the next monthly review) or unfolded to one entry per family with its count, title, one-line summary and one-line example. When you switch mobile mode on, any open decision screen, form screen or review prompt is closed and the session is told so, and it asks the same question again through a picker.
+
 ## ✨ Why it's different
 
 - 🧮 **Token budget with a zero-sum habit** — always-on context (`CLAUDE.md` + `rules/`) has a byte ceiling that a commit hook checks on every commit. Going over it raises a warning rather than a block (a deliberate choice: losing a key rule sentence to fit the ceiling costs more), and the audit's diet cycle pays the overage back. The context never bloats silently.
 - 🔍 **A self-audit loop with recorded baselines** — a monthly audit skill measures inventory drift, pointer integrity, doc/implementation mismatch, and *built-but-unused rot* against numbers written down last cycle. Fixes are classified (structural vs parameter) and hit-tracked next time.
 - 🧾 **Evidence-gated "done"** — no success claims without verification output; subagent claims that change downstream actions are re-checked against `file:line` before adoption.
 - 🧠 **Judgment rationale lives in artifacts** — trade-offs, failure-mode definitions, and tool-selection measurements are written into the rule/skill/script that embodies them, so any future session can reproduce the reasoning from files alone.
-- 🧭 **Decisions as a UI, not a wall of text** — a decision-popup mod shows one decision at a time with a pros/cons table, an experiment summary table (what / how / why per run) and a concrete example per option. The tool refuses a call whose text names a run (by its run-name shape) without a row for it in that table, because a written rule alone was missed twice; aliases it cannot detect stay a pre-send check.
+- 🧭 **Decisions as a UI, not a wall of text** — see the section above. The decision-popup mod adds tabs (pick · example · terms, plus experiments when relevant), an experiment summary table (what / how / why per run) and a concrete example per option. The tool refuses a call whose text names a run (by its run-name shape) without a row for it in that table, because a written rule alone was missed twice; aliases it cannot detect stay a pre-send check.
+- 🔁 **Feedback families, asked at every third hit** — hooks log corrections, repeated patterns and agent-failure signals, and the skill groups them into families, each with a title, a one-line summary and a one-line example written once and reused. There is no daily candidate alert: a family is put to you only when its count reaches a multiple of 3 (accept, reject or defer), and the proposed sanction gets stronger as the multiple rises (a rule sentence, then an always-on doc plus a self-check, then machine enforcement). Nothing is adopted or applied automatically; the decision is always yours.
 - ✍️ **Korean prose gates** — a style checker blocks inserted dashes and a dictionary of always-wrong spellings in Confluence publishes, and a Stop hook returns a final report with typos to be fixed before it reaches the user.
 - 🛡️ **User sovereignty by construction** — pushes, pulls, and deploys are always user-executed, even when the user has just said yes (a hook blocks push and pull on approved commands too); data and environment changes run only after the user confirms in that turn; training runs only go up through a guarded launch set; cross-session peer messages cannot escalate permissions; untrusted web content is quarantined to read-only agents.
 
@@ -57,8 +89,8 @@ The tail feeds the mouth: waste found by the audit becomes the budget for the ne
 | 💤 `rules-lazy/` | 54 lazy-loaded policies: QA process, context management, error handling, untrusted-content quarantine, secret handling, decision sovereignty, … |
 | 🤖 `agents/` | 12 specialized subagents (scout · coder · qa · security · reviewer · planner · researcher · searcher · docs · gitops · citation-verifier · tutor) with spawn-prompt contracts. Agents never call each other: main relays between them. Figures are made by main through the `figure` skill, not by an agent |
 | 🧰 `skills/` | 33 skills: intent docs, experiment workflow, paper reading, multi-perspective discussion, harness audit & bench, weight-edit logging, wandb/checkpoint cleanup, cost breakdown, … |
-| 🔩 `scripts/` | Hooks & automation: commit gates, session-start pattern mining, nightly ontology refresh, cost snapshots, this export pipeline |
-| 🧩 `mods/` | Two Claude Code mods. `harness-mod` draws a band above the prompt: session and server status, training epochs, todos, a `/jira` group of your open issues (buttons only fill the prompt; posting stays behind preview and approval), a screen-only mask toggle for emails and tokens, and Mermaid blocks in replies drawn as ASCII. `decision-popup` is the decision tool described above |
+| 🔩 `scripts/` | 52 hook scripts & automation: plan-confirm gate, commit gates, session-start pattern mining, nightly ontology refresh, cost snapshots, this export pipeline |
+| 🧩 `mods/` | Two Claude Code mods that make review short and clear. `decision-popup` provides the decision screen, the form screen, the plan-confirm form and the monthly-review prompt. `harness-mod` draws a band above the prompt: session and server status, training epochs, todos, time left until the next monthly feedback review, a 📝 feedback view switch, a news-line on/off switch, a mobile-mode toggle (mobile mode asks with a picker instead of a popup, and offers to delete pages posted meanwhile when switched off), a `/jira` group of your open issues (buttons only fill the prompt; posting stays behind preview and approval), a screen-only mask toggle for emails and tokens, and Mermaid blocks in replies drawn as ASCII |
 | ⚙️ `settings.json` | The receipts: the actual hook wiring |
 
 <details>
@@ -94,7 +126,7 @@ The tail feeds the mouth: waste found by the audit becomes the budget for the ne
 | `workflow` | Phase-based workflow design with auto-generated rubric gates |
 | `harness-audit` | The monthly self-audit: baselines, pointer integrity, recurring-defect catalog |
 | `harness-bench` | Before/after measurement tool for rule changes, run on a temporary branch before approval; self-reported; two benches are on record so far (the October 2026 audit and a fixed 24-question sheet from November 2026) |
-| `learn-from-feedback` | Hooks log corrections and repeated patterns into a candidate ledger; 3+ hits become rule proposals the user accepts or rejects |
+| `learn-from-feedback` | Groups hook-logged signals into families and asks the user (accept, reject, defer) each time a family's count hits a multiple of 3, with stronger proposed sanctions at higher multiples; the rest is judged in the monthly review |
 | `weight-edit` | Logs one no-retraining weight edit (pruning, quantization, targeted edits) as a procedure with a before-edit decision rule and a cumulative ledger with comparison tables; guarantees the record, not an accuracy gain |
 | `intent` | Writes the "why" doc (problem, outcome, constraints, open questions, premises) before non-trivial work; feature commits must cite it |
 | `paper-read` | 9-source parallel paper search + full-PDF close reading + review doc |
@@ -138,7 +170,7 @@ Read it as a **reference architecture**. The pieces most worth stealing:
 1. ✂️ the zero-sum always-on budget hook (commit gate + byte ceiling),
 2. 🔍 the audit skill and its baseline/history discipline,
 3. 💤 the two-tier rule layout (always-on summary → lazy detail) with pointer-integrity checks,
-4. 📋 the spawn-prompt 4-element contract (objective / output format / tools / task boundary).
+4. 📋 the spawn-prompt 5-element contract (objective / output format / tools and sources / task boundary / the user's instruction quoted or linked).
 
 Paths and identifiers are genericized. Private layers are intentionally absent: project knowledge, internal document formats and the skeleton gate built on them, the audit history, and personal memory. Some pointers to them are left dangling on purpose; `scripts/confluence_patch_page.py` still expects that gate's stamp, so it refuses to apply edits in this mirror.
 

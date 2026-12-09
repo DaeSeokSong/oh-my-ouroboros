@@ -121,7 +121,9 @@ def _strip_cells(html: str) -> str:
 
 
 def _blocks(html: str):
-    for m in re.finditer(r"<(p|li|h[1-6])[^>]*>(.*?)</\1>", html, flags=re.DOTALL):
+    # WHY: 여는 태그는 이름 뒤에 공백+속성이 있거나 바로 끝나야 하고 `/>` 로 끝나는 자기 닫힘 `<p />` 는 열린 문단이 아니다. 종전 `[^>]*` 는 `<p />` 를
+    #   다음 `</p>` 까지 한 덩어리로 묶고(오탐·미탐), `<pre>`·`<param>` 도 `<p` 로 읽었다(2026-11-28 project-B 2.0.0 세션 실측, confluence_skeleton_check 은 2026-10-07 에 같은 수정을 했다).
+    for m in re.finditer(r"<(p|li|h[1-6])(?:\s[^>]*)?(?<!/)>(.*?)</\1>", html, flags=re.DOTALL):
         inner = m.group(2)
         inner = re.sub(r"<(ul|ol)[^>]*>.*?</\1>", " ", inner, flags=re.DOTALL)
         yield m.group(1), inner

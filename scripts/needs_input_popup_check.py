@@ -4,8 +4,9 @@ Intent: intent/2026-10-28-needs-input-popup-gate.md.
 
 Rule: outside code fences, a line that starts (after leading spaces and bold marks) with "needs input:" (case-insensitive)
 is a target. No target -> pass. Every target has "(결정 아님)" -> pass (auth/access/run requests are not choices).
-Otherwise the transcript tail must show a popup basis: after the LAST user entry containing "[결정 팝업 확인]" there is an
-assistant tool_use named mcp__decision-popup__ask (or AskUserQuestion in mobile mode, 2026-10-29) whose tool_result is not is_error and lacks "입력 오류". A tool_result not yet
+Otherwise the transcript tail must show a popup basis: after the LAST user entry containing "[결정 팝업 확인]" or "[양식 팝업 확인]" there is an
+assistant tool_use named mcp__decision-popup__ask or mcp__decision-popup__form (form: 2026-12-08, intent/2026-12-08-decision-popup-tabs-form-screen.md)
+(or AskUserQuestion in mobile mode, 2026-10-29) whose tool_result is not is_error and lacks "입력 오류". A tool_result not yet
 written (race with the Stop hook) counts as success. No confirm message at all -> search the whole tail window.
 Why the open-popup exception: a turn may legitimately end with a popup still waiting for an answer, then write needs input.
 Remaining gap: if the user closes a popup without answering, no confirm message follows, so a later needs input passes
@@ -21,8 +22,8 @@ import sys
 
 TAIL_LINES = 4000
 TAIL_BYTES = 16 * 1024 * 1024
-POPUP_TOOLS = ("mcp__decision-popup__ask", "AskUserQuestion")
-CONFIRM = "[결정 팝업 확인]"
+POPUP_TOOLS = ("mcp__decision-popup__ask", "mcp__decision-popup__form", "AskUserQuestion")
+CONFIRMS = ("[결정 팝업 확인]", "[양식 팝업 확인]")
 NOT_DECISION = "(결정 아님)"
 TARGET = re.compile(r"^\s*(?:\*+\s*)*needs input:", re.IGNORECASE)
 REASON = (
@@ -84,7 +85,7 @@ def has_popup_basis(objs):
     start = 0
     for i, obj in enumerate(objs):
         if obj.get("type") == "user" and any(
-            b.get("type") == "text" and CONFIRM in str(b.get("text", "")) for b in blocks_of(obj)
+            b.get("type") == "text" and any(c in str(b.get("text", "")) for c in CONFIRMS) for b in blocks_of(obj)
         ):
             start = i + 1
     use_ids, results = [], {}

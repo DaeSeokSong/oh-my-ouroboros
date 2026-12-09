@@ -9,7 +9,7 @@ waiting for the answer is exempt.
   - exempt only when the LAST tool_use after the last real user message is a publish-approval AskUserQuestion and no
     tool_result with that tool_use id is recorded yet (asked, answer pending). Any later tool_use, an answered question,
     a question from an earlier turn, another tool, or a tool_use without a string id gives no exemption;
-  - "publish approval" is whatever confluence_publish_approve.is_approval_question accepts (one valid approval line plus a
+  - "publish approval" is whatever confluence_publish_approve.is_approval_question accepts (one or more valid approval lines plus a
     «게시 승인» option); the condition is defined there, not copied here. That module is loaded at most once per run, and only
     when the last tool_use is an AskUserQuestion;
   - any error while judging (module load, odd entry shape) means "not exempt", i.e. the pre-existing behavior.

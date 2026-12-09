@@ -150,7 +150,7 @@
         ]
       },
       {
-        "matcher": "Write|Edit|NotebookEdit|Agent|Task|TeamCreate|Workflow|CronCreate|CronDelete|RemoteTrigger|ScheduleWakeup|EnterWorktree|ExitWorktree|Artifact|Bash|Monitor|mcp__.*",
+        "matcher": "Write|Edit|NotebookEdit|Agent|Task|TeamCreate|Workflow|CronCreate|CronDelete|RemoteTrigger|ScheduleWakeup|EnterWorktree|ExitWorktree|Artifact|Bash|Monitor|mcp__.*|monitor|workflow|scheduler_create|scheduler_delete|image_gen|image_edit|image_to_video|reference_to_video",
         "hooks": [
           {
             "type": "command",
@@ -167,6 +167,21 @@
           {
             "type": "command",
             "command": "HDW_SH=$HOME/.claude/scripts/hook-deny-wrap.sh; if [ -f \"$HDW_SH\" ] && [ \"$(bash \"$HDW_SH\" --ping </dev/null 2>/dev/null)\" = \"hook-deny-wrap ok\" ]; then set -- bash \"$HDW_SH\" --log-only agent-spawn-log --; else set --; fi; \"$@\" bash $HOME/.claude/scripts/agent-spawn-log.sh post",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "bash $HOME/.claude/scripts/search-budget-log.sh post",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "TaskStop",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash $HOME/.claude/scripts/search-budget-log.sh cancel",
             "timeout": 5
           }
         ]
@@ -258,6 +273,11 @@
             "type": "command",
             "command": "HDW_SH=$HOME/.claude/scripts/hook-deny-wrap.sh; if [ -f \"$HDW_SH\" ] && [ \"$(bash \"$HDW_SH\" --ping </dev/null 2>/dev/null)\" = \"hook-deny-wrap ok\" ]; then set -- bash \"$HDW_SH\" --log-only t41-subagent-stop --; else set --; fi; \"$@\" bash $HOME/.claude/scripts/t41-subagent-stop.sh",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "bash $HOME/.claude/scripts/search-budget-log.sh stop",
+            "timeout": 5
           }
         ]
       },
