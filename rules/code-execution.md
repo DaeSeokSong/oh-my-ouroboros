@@ -1,7 +1,5 @@
 # 코드 작성 및 실행 규칙
 
-> **로드 시점**: 코드 작성 및 실행이 필요한 모든 작업 시 (항상 적용)
-
 ## Hook 차단 시 처리 규칙 (MANDATORY)
 
 Bash 명령이 hook(bash-write-check.sh 등)에 차단되면 **"터미널에서 직접 실행하세요"라고 일방 통보하지 않는다**. 반드시 아래 형식으로 목적과 명령어를 밝히고 실행 여부를 묻는다. 차단된 명령이 여러 개면 번호를 매겨 한 번에 묻는다.
@@ -69,7 +67,7 @@ Bash 명령이 hook(bash-write-check.sh 등)에 차단되면 **"터미널에서 
 ## 예외: main 의 tmux 학습 발사
 - main 세션만(subagent·teammate 불가), 사용자가 이번 사이클에 발사를 지시한 학습만 tmux 세션 창에서 `launch-set.sh launch` 로 올린다. 발사 세트·GPU 사용자 배정·verify 증거 규칙(CLAUDE.md § 연구 환경 규칙)은 그대로다. 절차·여전히 사용자 몫인 것: `rules-lazy/background-task.md` § main 의 tmux 직접 발사
 - **대기 목록 자동 발사**: 판 > GPU 일 때 사용자가 승인한 목록의 판만 와쳐가 빈 GPU 에 올린다. 목록이 바뀌면 멈추고 main 은 스스로 재승인하지 않는다 — 동 파일 § 대기 목록 자동 발사
-- **tmux 세션·창 종료(kill·`exit`·`C-d`)는 대상마다 매번 사용자 재확인**(창이 닫히면 학습이 죽는다)
+- **tmux 세션·창 종료(kill·`exit`·`C-d`)는 대상마다 매번 사용자 재확인**(창이 닫히면 학습이 죽는다). 예외: 발사 확인 때 그 창과 «끝나면 닫음»을 밝혀 허가받은 학습 창은 판 종료와 `pgrep -s <pane_pid>` 가 pane_pid 하나뿐임을 확인한 뒤 그 답을 인용해 닫고 최종 보고에 적는다(2026-12-10 사용자 결정, 상세: `rules-lazy/background-task.md`)
 
 ## 예외: Figure 스크립트 AI 직접 실행 허용
 - **대상·조건**: `docs/paper/figures/scripts/` 하위 `gen_*.py`(논문·Confluence 삽입 이미지 생성용, 학습·데이터처리·일반분석 코드는 이 예외 적용 불가)를 `uv run python` 으로 실행

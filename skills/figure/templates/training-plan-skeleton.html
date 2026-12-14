@@ -7,7 +7,7 @@
 채움[F01] title: 계획 이름 (2 ~ 4 낱말, 설명을 붙이지 않는다)
 채움[F02] PLAN.meta: 제목 · 의뢰서 경로 · 커밋 · 상태 · 작성
 채움[F03] PLAN.conclusion: 결론 2줄
-채움[F04] PLAN.flow: 전체 흐름 ASCII 도해
+채움[F04] PLAN.flow: 전체 흐름 그림 칸 { img: 그림 상대 경로, alt: 그림 설명, cap: 그림 아래 한 줄 }
 채움[F05] PLAN.stages: 단계 표
 채움[F06] PLAN.base: 기준판 구조도 (블록과 연결)
 채움[F07] PLAN.blockInfo: 기준판 블록 설명 (무엇 · 어떻게 · 왜 · 그림)
@@ -32,6 +32,11 @@
  - decisions 는 개수 제한이 없고, 없으면 빈 배열이다 (견본의 두 줄은 예시).
  - 블록 예시 그림(blockInfo · diffs 의 img)은 생성형(Codex 이미지 생성 · Grok)으로만 만든다. 코드로 그린 그림을 넣지 않는다.
    채운 계획서에 img: null 이 남으면 --filled 검사가 실패한다.
+ - 전체 흐름(flow)은 글 도해가 아니라 그림이다. 블록 예시 그림과 달리 세션이 figure 스킬(코드: matplotlib · TikZ · drawio)로 그리고 그릴 주체는 묻지 않는다.
+   그린 파일은 게시할 때 함께 올리고 flow.img 에 상대 경로(예: img/flow.png), alt 에 그림이 보여 주는 것, cap 에 그림 아래 한 줄을 적는다.
+   img 가 null 이거나 비면 코드가 자리값 그림을 그린다. 채운 계획서에서 img · alt · cap 가운데 빈 것이 있으면 --filled 검사가 실패한다.
+   옛 꼴(ASCII 줄 글)을 남겨도 글로 그리지 않는다.
+ - 그림(블록 예시 · 이해용 · 흐름 · 구조도의 빈 자리)은 끌지 않고 누르거나 포커스를 두고 Enter 를 누르면 크게 보기가 열린다. 4px 넘게 끌면 옮기기만 한다.
  - blockInfo · diffs 의 before / after 에 capSum(요약) · capEx(예시) 글을 넣으면 그림 상자 바로 아래에 보인다. 선택 칸이라 없으면 아무것도 그리지 않고 새 채움 번호는 없다.
  - PLAN.cards 에는 대조판(기준판) 카드를 두지 않는다. 대조판 정보는 flow · stages · terms 에 둔다.
  - plan-code 는 JSON 이다(큰따옴표 · 끝 쉼표 없음 · 코드 속 `"` 와 `\` 는 `\"` · `\\` 로, `</script>` 는 `<\/script>` 로 적는다).
@@ -45,7 +50,7 @@
 
 게시 방법:
  1) 선언 capabilities: {db: {}, user: {}} 로 게시한다 (메모 저장에 쓴다).
- 2) 실제 그림은 게시할 때 함께 올리는 파일로 두고 상대 경로를 img 에 적는다. img 가 null 이면 코드가 자리값 그림을 만든다. 코드 이해용 그림도 같은 방식으로 올리고 plan-code 의 aid.img 에 상대 경로를 적는다.
+ 2) 실제 그림은 게시할 때 함께 올리는 파일로 두고 상대 경로를 img 에 적는다. img 가 null 이면 코드가 자리값 그림을 만든다. 흐름 그림(flow.img)과 코드 이해용 그림도 같은 방식으로 올리고 plan-code 의 aid.img 에 상대 경로를 적는다.
  3) 계획서 확인이 끝나면 메모 저장소를 세션 임시 폴더에 백업한 뒤 아티팩트를 지운다
     (정본: rules-lazy/background-task.md 의 학습 계획서 보고 양식 절, 확인 뒤 삭제 · 삭제 전 백업 항목).
 -->
@@ -111,7 +116,7 @@ header h1 { padding-right: 250px; }
 .concl { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); padding: 12px 16px; margin-top: 18px; }
 .concl p { margin: 4px 0; }
 .scroll { overflow-x: auto; max-width: 100%; }
-pre.flowtxt { margin: 0; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); overflow-x: auto; max-width: 100%; font-family: var(--mono); font-size: .85rem; line-height: 1.5; }
+.flowfig { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 table { border-collapse: collapse; width: 100%; font-size: .9rem; background: var(--panel); }
 th, td { border: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
 th { background: var(--bg); font-weight: 600; }
@@ -182,6 +187,9 @@ svg .ah { fill: var(--muted); }
 .cdsec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cdmeta { font-family: var(--mono); font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
 .cdmsg { color: var(--muted); }
+.cdfold > summary { cursor: pointer; }
+.cdfold > summary h4, .cdfold > summary .cdmeta { display: inline; margin: 0 8px 0 0; }
+.cdfold[open] > summary { margin-bottom: 6px; }
 .cdtab { border: 1px solid var(--line); min-width: 0; }
 .cdln { display: grid; grid-template-columns: 2.8rem minmax(0, 1.05fr) minmax(0, 1fr) 176px; gap: 4px 12px; align-items: start; padding: 7px 10px; border-top: 1px solid var(--line); min-width: 0; }
 .cdln:first-child { border-top: 0; }
@@ -309,7 +317,7 @@ body.memomode .wrap :hover { outline: 1px dashed var(--accent); outline-offset: 
   <div class="concl" id="concl"></div>
 
   <h2>2. 전체 흐름</h2>
-  <pre class="flowtxt" id="flow" tabindex="0" aria-label="전체 흐름 도해"></pre>
+  <div class="flowfig" id="flow"></div>
 
   <h2>3. 단계 표</h2>
   <div class="scroll"><table>
@@ -437,11 +445,8 @@ const PLAN = {
     "<여기에 결정이 필요한 항목 수와 제목을 적는다>",
   ],
   // 채움[F04]
-  flow: [
-    "[단계 1] ------> [단계 2]",
-    " 설정 2판          설정 N판",
-    " 넘어가는 조건: <여기에 조건을 적는다>",
-  ].join("\n"),
+  // 흐름 그림은 세션이 figure 스킬(코드)로 그린 파일이다. img 는 상대 경로(예: "img/flow.png"), null 이면 자리값 그림.
+  flow: { img: null, alt: "<여기에 흐름 그림이 보여 주는 것(단계 · 판 수 · 넘어가는 조건)을 적는다>", cap: "<여기에 그림 아래 한 줄 설명을 적는다>" },
   // 채움[F05]
   stages: [
     { name: "단계 1", question: "<여기에 이 단계가 답하는 질문을 적는다>", count: "<여기에 판 수를 적는다>", precondition: "<여기에 선행 조건을 적는다>", status: "<여기에 상태를 적는다>" },
@@ -596,7 +601,7 @@ function zoomHtml(id, label) {
 }
 // WHY: 2026-12-03 끌기가 있었음을 모든 상자와 메모의 document capture 처리기가 함께 보도록 모듈 수준 변수 하나로 둔다
 let panMoved = false;
-function bindZoom(z, target) {
+function bindZoom(z, target, onTap) {
   const r = z.querySelector("input"), o = z.querySelector("output");
   const box = target.parentElement;
   let tx = 0, ty = 0;
@@ -631,6 +636,11 @@ function bindZoom(z, target) {
   box.addEventListener("pointercancel", end);
   box.addEventListener("click", (e) => { if (panMoved) { panMoved = false; e.stopPropagation(); e.preventDefault(); } }, true);
   box.addEventListener("dragstart", (e) => e.preventDefault());
+  if (!onTap) return;
+  // WHY: 2026-12-10 의뢰서 개정 6 가-24: 끌지 않고 누르면 크게 본다. 끈 뒤의 click 은 위 capture 처리기가 preventDefault 로 표시하고, 메모 모드의 누름은 메모 자리 고르기라 열지 않는다
+  box.tabIndex = 0;
+  box.addEventListener("click", (e) => { if (!e.defaultPrevented && !memoMode) onTap(e); });
+  box.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === box) { e.preventDefault(); onTap(e); } });
 }
 /** 그림 아래 글 칸: info.capSum(요약) · info.capEx(예시)가 있을 때만 */
 function capHtml(info) {
@@ -664,6 +674,7 @@ function openImg(img, label, title) {
   o.setAttribute("aria-label", title + " 그림 크게 보기");
   o.innerHTML = '<div class="figbar"><h3>' + esc(title) + "</h3>" + zoomHtml("zimg", "그림") + '<button type="button" class="close">닫기</button></div><div class="imgbox">' + imgTag(img, label, title + " 크게") + "</div>";
   pushOv(o);
+  // WHY: 2026-12-10 덮개 안 그림은 누름을 받지 않는다(onTap 없음). 끌어 옮긴 끝에 잘못 닫히지 않게 하려는 것이고 닫기는 닫기 단추 · Esc 로 한다
   bindZoom(o.querySelector(".zoom"), o.querySelector("img"));
   const c = o.querySelector(".close");
   c.addEventListener("click", popOv);
@@ -768,13 +779,16 @@ function showCode(p, fig, id, d, after) {
     const key = "cl-" + fig.dataset.zid + "-" + id + "-" + (d ? (after ? "a" : "b") : "x");
     let rows = "";
     for (let i = 0; i < lines.length; i++) rows += codeRow(key, lines, i);
-    host.innerHTML = '<h4>실제 코드</h4><p class="cdmeta">' + esc(code.path) + " · L" + toInt(lines[0].n) + " ~ L" + toInt(lines[lines.length - 1].n) + " · 커밋 " + esc(code.commit) + "</p>" +
-      '<div class="cdtab"><div class="cdln cdhd"><span>줄</span><span>코드</span><span>해설</span><span>이해용 그림</span></div>' + rows + "</div>";
+    // WHY: 2026-12-10 의뢰서 개정 6 가-22: 표는 접힌 채 시작한다(블록 설명을 먼저 읽게). showInfo 가 전/후 토글마다 창을 다시 그리므로 토글 뒤에도 다시 접힌다
+    host.innerHTML = '<details class="cdfold"><summary><h4>실제 코드</h4><span class="cdmeta">' + esc(code.path) + " · L" + toInt(lines[0].n) + " ~ L" + toInt(lines[lines.length - 1].n) + " · 커밋 " + esc(code.commit) + "</span></summary>" +
+      '<div class="cdtab"><div class="cdln cdhd"><span>줄</span><span>코드</span><span>해설</span><span>이해용 그림</span></div>' + rows + "</div></details>";
     host.addEventListener("click", (e) => {
       const r = e.target.closest(".cdref"), a = e.target.closest(".cdbtn");
       if (r) {
         const row = document.getElementById(r.dataset.to);
         if (!row) return;
+        const fold = row.closest(".cdfold");
+        if (fold) fold.open = true;
         const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         row.scrollIntoView({ block: "center", behavior: calm ? "auto" : "smooth" });
         row.classList.add("cdhit");
@@ -811,11 +825,12 @@ function showInfo(fig, id, side) {
   p.innerHTML = '<div class="dtxt ' + (after ? "after" : "before") + '">' + (d ? '<span class="kbadge">' + (after ? K.t : "기준판") + "</span>" : "") +
     "<h4>" + esc(title) + "</h4>" + wwh(info) + "</div>" +
     '<div class="figbar">' + tog + zoomHtml("zi-" + fig.dataset.zid, "블록 그림") + '<button type="button" class="bigimg">그림 크게 보기</button></div>' +
-    '<div class="imgbox' + ovc + '">' + imgTag(info.img, "그림 자리 · " + phName, title + " 예시 그림") + stamp + "</div>" + capHtml(info) +
+    '<div class="imgbox' + ovc + '" role="button" aria-label="' + esc(title) + ' 그림 크게 보기">' + imgTag(info.img, "그림 자리 · " + phName, title + " 예시 그림") + stamp + "</div>" + capHtml(info) +
     '<div><button type="button" class="x">닫기</button></div>' +
     '<div class="cdsec"></div>';
-  bindZoom(p.querySelector(".zoom"), p.querySelector(".imgbox img"));
-  p.querySelector(".bigimg").addEventListener("click", () => openImg(info.img, "그림 자리 · " + phName, title));
+  const big = () => openImg(info.img, "그림 자리 · " + phName, title);
+  bindZoom(p.querySelector(".zoom"), p.querySelector(".imgbox img"), big);
+  p.querySelector(".bigimg").addEventListener("click", big);
   p.querySelector(".x").addEventListener("click", () => closeInfo(fig));
   p.querySelectorAll(".tog.ba button").forEach((btn) => btn.addEventListener("click", () => {
     showInfo(fig, id, btn.dataset.s);
@@ -836,11 +851,12 @@ function buildFig(fig, c, view, big) {
     '<button type="button" data-v="base" aria-pressed="' + (view === "base") + '">기준판</button>' +
     '<button type="button" data-v="this" aria-pressed="' + (view !== "base") + '">이 판</button></div>' +
     zoomHtml("z-" + zid, "구조도") + (big ? "" : '<button type="button" class="big">크게 보기</button>') + "</div>" +
-    '<div class="figbox"><svg class="dia" id="svg-' + zid + '" viewBox="0 0 960 240" aria-label="' + esc(c.name) + ' 구조도"></svg></div>' +
+    '<div class="figbox"' + (big ? "" : ' role="group" aria-label="' + esc(c.name) + ' 구조도 (빈 자리를 누르거나 Enter 로 크게 보기)"') + '><svg class="dia" id="svg-' + zid + '" viewBox="0 0 960 240" aria-label="' + esc(c.name) + ' 구조도"></svg></div>' +
     '<span class="hint">블록을 누르면 예시 그림과 설명이 열립니다. 색칠된 블록은 이 판에서 달라진 점과 전/후 비교가 나옵니다.</span><div class="info" hidden></div>';
   const svg = fig.querySelector("svg");
   draw(svg, specFor(c, view));
-  bindZoom(fig.querySelector(".fbar .zoom"), svg);
+  // WHY: 2026-12-10 블록을 누르면 설명 창이 열리므로 크게 보기는 블록이 아닌 빈 자리를 누를 때만 연다. 크게 본 덮개 안(big)에서는 열지 않는다
+  bindZoom(fig.querySelector(".fbar .zoom"), svg, big ? null : (e) => { if (!(e.target.closest && e.target.closest("g.nd"))) openBig(c, fig.dataset.view); });
   fig.querySelectorAll(".fbar .tog button").forEach((btn) => btn.addEventListener("click", () => {
     fig.dataset.view = btn.dataset.v;
     fig.querySelectorAll(".fbar .tog button").forEach((x) => x.setAttribute("aria-pressed", String(x === btn)));
@@ -875,7 +891,14 @@ function renderPage() {
   const m = PLAN.meta;
   $("hd").innerHTML = "<h1>" + esc(m.title) + '</h1><div class="meta"><span>의뢰서 <code>' + esc(m.intentPath) + "</code></span><span>커밋 " + esc(m.commit) + "</span><span>상태: " + esc(m.status) + "</span><span>작성 " + esc(m.written) + "</span></div>";
   $("concl").innerHTML = PLAN.conclusion.map((t) => "<p>" + esc(t) + "</p>").join("");
-  $("flow").textContent = PLAN.flow;
+  // WHY: 2026-12-10 의뢰서 개정 6 가-23: 흐름은 세션이 코드로 그린 그림 파일이다. 옛 꼴(ASCII 줄 글 · 배열)은 빈 칸으로 보고 글로 그리지 않는다
+  const fl = PLAN.flow && typeof PLAN.flow === "object" && !Array.isArray(PLAN.flow) ? PLAN.flow : {}, fh = $("flow");
+  const flBig = () => openImg(fl.img || null, "그림 자리 · 전체 흐름", "전체 흐름");
+  fh.innerHTML = '<div class="figbar">' + zoomHtml("zflow", "흐름 그림") + '<button type="button" class="bigimg">그림 크게 보기</button></div>' +
+    '<div class="imgbox" role="button" aria-label="전체 흐름 그림 크게 보기">' + imgTag(fl.img, "그림 자리 · 전체 흐름", fl.alt || "전체 흐름 그림") + "</div>" +
+    (fl.cap ? '<figure class="dcap"><figcaption>' + esc(fl.cap) + "</figcaption></figure>" : "");
+  bindZoom(fh.querySelector(".zoom"), fh.querySelector(".imgbox img"), flBig);
+  fh.querySelector(".bigimg").addEventListener("click", flBig);
   $("stages").innerHTML = PLAN.stages.map((s) => "<tr><td>" + esc(s.name) + "</td><td>" + esc(s.question) + "</td><td>" + esc(s.count) + "</td><td>" + esc(s.precondition) + "</td><td>" + esc(s.status) + "</td></tr>").join("");
   const host = $("cards");
   PLAN.cards.forEach((c) => {
@@ -1171,6 +1194,8 @@ function goMemo(m) {
     if (t && m.inInfo && card && !card.contains(t)) t = null;
     if (!t && card) t = (m.inInfo && card.querySelector(".info:not([hidden])")) || card;
     if (!t) { setStat("위치를 찾지 못했습니다."); return; }
+    // WHY: 2026-12-10 코드 표가 접힌 채 그려져(가-22) 그 안에 단 메모의 자리가 보이지 않는다. 위치로 갈 때 감싼 펼치기를 연다
+    for (let f = t.closest && t.closest("details"); f; f = f.parentElement && f.parentElement.closest("details")) f.open = true;
     setTimeout(() => {
       t.scrollIntoView({ block: "center" });
       t.classList.add("mflash");

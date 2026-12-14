@@ -1,7 +1,9 @@
 """Stop hook check: block a working turn when the session handoff file is missing or stale.
 
 Format and location are defined in rules-lazy/session-handoff.md.
-Contract: stdin = Stop hook JSON; prints one {"decision":"block","reason":...} line or nothing.
+Contract: stdin = Stop hook JSON; prints one {"decision":"block","reason":...} line, or one
+{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":...}} line (non-blocking size notice, only when the
+file is fresh and larger than MAX_BYTES), or nothing.
 Fail-open: any error prints nothing so this hook never blocks work by itself.
 
 Review-turn exemption: a turn that ends by asking a Confluence publish-approval question and
@@ -24,6 +26,8 @@ import sys
 import time
 
 TAIL_BYTES = 2 * 1024 * 1024
+# WHY: 2026-12-13 one session's file grew to 616,079 B by prepending (other sessions: median 3,122 B, next 26,687 B); 64 KB is the user's chosen value.
+MAX_BYTES = 64 * 1024
 APPROVE_MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "confluence_publish_approve.py")
 
 
@@ -99,11 +103,17 @@ def main():
     except ValueError:
         limit = 30
     path = os.path.join(root, ".scratch", "handoff", str(sid)[:8] + ".md")
-    if os.path.exists(path) and time.time() - os.path.getmtime(path) <= limit * 60:
+    if not (os.path.exists(path) and time.time() - os.path.getmtime(path) <= limit * 60):
+        reason = (f"작업 현황 파일을 갱신하십시오: {path}. 토큰이 떨어져도 Grok 이 이 파일만 보고 이어받을 수 있게 "
+                  "형식(rules-lazy/session-handoff.md)대로 지금 상태를 적고 끝내십시오.")
+        print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
         return
-    reason = (f"작업 현황 파일을 갱신하십시오: {path}. 토큰이 떨어져도 Grok 이 이 파일만 보고 이어받을 수 있게 "
-              "형식(rules-lazy/session-handoff.md)대로 지금 상태를 적고 끝내십시오.")
-    print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
+    size = os.stat(path).st_size
+    if size > MAX_BYTES:
+        note = (f"작업 현황 파일이 {size / 1024:.0f}KB 로 문턱 {MAX_BYTES // 1024}KB 를 넘었습니다: {path}. "
+                "규칙(rules-lazy/session-handoff.md)대로 덮어써서 지금 상태만 남기고 "
+                "지난 기록은 .scratch/handoff/archive/ 로 옮길 수 있습니다.")
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": note}}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

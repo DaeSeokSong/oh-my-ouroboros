@@ -4,6 +4,8 @@
 계약(2026-11-12 추가): 이번 턴의 마지막 tool_use 가 게시 승인 질문(AskUserQuestion, 승인 줄 + «게시 승인» 보기)이고 그 id 의
       tool_result 가 아직 없으면(묻고 답을 기다리며 끝나는 턴) 카드가 없거나 묵어도 통과. 답이 온 뒤 · 질문 뒤 다른 tool_use ·
       이전 턴의 승인 질문 · 승인이 아닌 질문 · id 없음 · 판정 오류는 면제가 아니다.
+계약(2026-12-13 추가): 문턱 이내로 새로 고친 현황 파일이 64KB(65536B) 를 넘으면 decision 없이 hookSpecificOutput.additionalContext
+      한 줄(비차단). 정확히 64KB · 묵은 파일(종전 block) · stop_hook_active · 일하지 않은 턴은 크기 안내 없음.
 계약: 일한 턴(마지막 사용자 메시지 뒤 assistant tool_use 1개 이상)에 <뿌리>/.scratch/handoff/<세션 앞 8자>.md 가
       없거나 문턱(HANDOFF_STALE_MIN, 기본 30분)보다 오래되면 decision:block 한 줄. 그 밖의 모든 경우와 오류는 무출력.
 """
@@ -204,6 +206,66 @@ def test_malformed_ask_input_blocks(tmp_path):
         {"type": "tool_use", "id": "a4", "name": "AskUserQuestion", "input": "not a dict"}]}}
     _, home, payload = setup(tmp_path, jl(USER, bad))
     assert blocked(run(payload, home))
+
+
+MAX_BYTES = 64 * 1024
+
+
+def sized(root, nbytes, age_min=1):
+    f = handoff(root, age_min)
+    f.write_bytes(b"x" * nbytes)
+    t = time.time() - age_min * 60
+    os.utime(f, (t, t))
+    return f
+
+
+def test_fresh_small_file_no_size_notice(tmp_path):
+    repo, home, payload = setup(tmp_path)
+    sized(repo, 3000)
+    assert run(payload, home).strip() == ""
+
+
+def test_fresh_large_file_notice_not_block(tmp_path):
+    repo, home, payload = setup(tmp_path)
+    f = sized(repo, MAX_BYTES + 1)
+    out = run(payload, home)
+    assert out.count("\n") == 1
+    j = json.loads(out)
+    assert "decision" not in j and set(j) == {"hookSpecificOutput"}
+    h = j["hookSpecificOutput"]
+    assert h["hookEventName"] == "Stop"
+    assert str(f) in h["additionalContext"] and "64KB" in h["additionalContext"] and "archive/" in h["additionalContext"]
+
+
+def test_exactly_64kb_no_notice(tmp_path):
+    repo, home, payload = setup(tmp_path)
+    sized(repo, MAX_BYTES)
+    assert run(payload, home).strip() == ""
+
+
+def test_old_large_file_still_blocks(tmp_path):
+    repo, home, payload = setup(tmp_path)
+    sized(repo, MAX_BYTES + 1, age_min=40)
+    out = run(payload, home)
+    assert blocked(out) and "hookSpecificOutput" not in out
+
+
+def test_stop_hook_active_large_file_silent(tmp_path):
+    repo, home, payload = setup(tmp_path)
+    sized(repo, MAX_BYTES + 1)
+    assert run({**payload, "stop_hook_active": True}, home).strip() == ""
+
+
+def test_chat_only_turn_large_file_silent(tmp_path):
+    repo, home, payload = setup(tmp_path, CHAT_ONLY)
+    sized(repo, MAX_BYTES + 1)
+    assert run(payload, home).strip() == ""
+
+
+def test_pending_publish_question_large_file_silent(tmp_path):
+    repo, home, payload = setup(tmp_path, jl(USER, PUBLISH_ASK))
+    sized(repo, MAX_BYTES + 1)
+    assert run(payload, home).strip() == ""
 
 
 GUARD = SCRIPT.with_name("toolcall-text-guard.sh")

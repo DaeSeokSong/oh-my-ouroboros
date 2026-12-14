@@ -405,13 +405,21 @@ async function loadMobile($) {
   }
 }
 
-// NEVER: 자격 증명 파일을 열지 않는다. scripts/login-expiry-export.sh 가 쓴 ~/.claude/_usage/login-expiry(숫자 한 줄)만 10분마다 읽는다(2026-11-16, intent/2026-11-16-login-expiry-band-warning.md).
+// NEVER: 자격 증명 파일을 열지 않는다. 만료 숫자만 뽑는 scripts/login-expiry-export.sh 를 주기마다 부르고, 그 스크립트가 쓴 ~/.claude/_usage/login-expiry(숫자 한 줄)만 읽는다(2026-11-16, intent/2026-11-16-login-expiry-band-warning.md).
+// WHY: 내보내기는 값이 같으면 쓰지 않고 끝나 가볍고, 재로그인 뒤 1분 안에 모든 세션의 경보가 사라지게 한다(2026-12-11 사용자 결정). 실패 · 시간 초과(timeout 4 의 종료 124)는 무시하고 캐시 읽기는 그대로 한다.
 let loginExpiry = null
+let loginBusy = false
 async function loadLogin($) {
   let next = null
   try {
     const home = String((await $.env.get('HOME')) || '')
-    if (home.startsWith('/') && home !== '/') next = parseExpiry(await $.fs.read(`${home}/.claude/_usage/login-expiry`))
+    if (home.startsWith('/') && home !== '/') {
+      if (!loginBusy) {
+        loginBusy = true
+        try { await $.process.run(['timeout', '4', 'bash', `${home}/.claude/scripts/login-expiry-export.sh`]) } catch { } finally { loginBusy = false }
+      }
+      next = parseExpiry(await $.fs.read(`${home}/.claude/_usage/login-expiry`))
+    }
   } catch {
     next = null
   }
@@ -610,7 +618,7 @@ export function register(on) {
         void refresh($)
         $.clock.every(5000, () => { void refresh($) })
         void loadLogin($)
-        $.clock.every(600000, () => { void loadLogin($) })
+        $.clock.every(60000, () => { void loadLogin($) })
       }
     } finally {
       // NEVER: next(e) 를 건너뛰지 않는다. 어떤 예외가 나도 다음 핸들러 사슬은 반드시 부른다.

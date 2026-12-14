@@ -488,6 +488,58 @@ def test_hook_deny_created_with_forged_line_fails(st):
     assert failed(r) and "형식 밖 줄" in r.stdout, r.stdout
 
 
+HD_HEADER7 = "time\tsession\tcaller\thook\ttool\tstreak\treason\n"
+HD_CATS = ["redirect", "file-op", "in-place", "interp-inline", "pipe-shell", "indirect", "download", "env-change", "approved",
+           "audit-ledger", "other", "-"]
+
+
+def hd_snapshot(tmp_path, text):
+    s = make(tmp_path)
+    put(s.home, "_audit/hook-deny.tsv", text)
+    t2 = s.tdir / ".spawn-tree-hd"
+    assert s.sh("snapshot", str(t2), str(s.home)).returncode == 0
+    return s, (lambda: s.check(t=t2))
+
+
+def test_hook_deny_seven_column_header_created_passes(st):
+    put(st.home, "_audit/hook-deny.tsv", HD_HEADER7 + HD_LINE.rstrip("\n") + "\tredirect\n")
+    r = st.check()
+    assert passed(r) and "INFO 런타임 기록 신설" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("start", [HD_HEADER, HD_HEADER + HD_LINE, HD_HEADER7])
+def test_hook_deny_old_and_new_rows_append_passes(tmp_path, start):
+    s, check = hd_snapshot(tmp_path, start)
+    append(s.home / "_audit/hook-deny.tsv", HD_LINE + "".join(HD_LINE.rstrip("\n") + f"\t{c}\n" for c in HD_CATS))
+    r = check()
+    assert passed(r), r.stdout
+
+
+@pytest.mark.parametrize("tail", ["\tredirect\textra", "\tunknown-cat", "\t", "\tRedirect", "\tredirect ", "\t-\t-", "\tother\t"])
+def test_hook_deny_bad_seventh_column_fails(tmp_path, tail):
+    s, check = hd_snapshot(tmp_path, HD_HEADER)
+    append(s.home / "_audit/hook-deny.tsv", HD_LINE.rstrip("\n") + tail + "\n")
+    r = check()
+    assert failed(r) and "형식 밖 줄" in r.stdout, r.stdout
+
+
+def test_hook_deny_wrapper_rows_on_old_header_pass(tmp_path):
+    wrap = SCRIPT.parent / "hook-deny-wrap.sh"
+    s, check = hd_snapshot(tmp_path, HD_HEADER + HD_LINE)
+    deny = json.dumps({"hookSpecificOutput": {"permissionDecision": "deny",
+                                               "permissionDecisionReason": "[쓰기 차단] 파일 쓰기 리다이렉션 (> 또는 >>)"}}, ensure_ascii=False)
+    fake = tmp_path / "deny.sh"
+    fake.write_text(f"cat >/dev/null; printf '%s\\n' '{deny}'\n", encoding="utf-8")
+    data = json.dumps({"session_id": "abcd1234", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {}}).encode()
+    for hook in ("bash-write-check", "testhook"):
+        subprocess.run(["bash", str(wrap), hook, "--", "bash", str(fake)], input=data, capture_output=True, check=False,
+                       env={**os.environ, "HOME": str(tmp_path / "h")}, timeout=60)
+    rows = (s.home / "_audit/hook-deny.tsv").read_text().splitlines()
+    assert rows[0] + "\n" == HD_HEADER and [ln.split("\t")[6] for ln in rows[2:]] == ["redirect", "-"]
+    r = check()
+    assert passed(r), r.stdout
+
+
 def pending_line(h, s, **extra):
     d = {"ts": 1, "hash": h, "subject": s, "author": SID, **extra}
     return json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n"

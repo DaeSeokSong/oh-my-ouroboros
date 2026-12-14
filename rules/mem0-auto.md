@@ -1,6 +1,5 @@
 # Mem0 자동 사용 규칙
 
-> **로드 시점**: 항상 (모든 대화에 적용)
 > **핵심 원칙**: Mem0 저장/검색은 자동 트리거 — 사용자 명시 불필요
 > **entity scope**: user_id는 MCP 서버가 자동 주입. agent_id/run_id/enable_graph 사용 금지
 
@@ -14,7 +13,7 @@
 
 첫 Mem0 호출 전 `ToolSearch("select:mcp__mem0__…")` 1회(세션당 캐싱), 실패·MCP 미연결·오류 시 → `rules-lazy/mcp-fallback-mem0.md` 적용.
 
-주 사용: `add_memory`·`search_memories`·`get_memories`·`update_memory`·`delete_memory`, `delete_all_memories` 는 신중히(limit §1.3). 나머지 도구·스키마는 ToolSearch 로드 시 제공.
+`delete_all_memories` 는 신중히(limit §1.3). 도구 이름·스키마는 ToolSearch 로드 시 제공.
 
 ---
 

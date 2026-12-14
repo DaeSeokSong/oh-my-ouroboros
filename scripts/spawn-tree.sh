@@ -73,7 +73,8 @@
 #   $HOME/.claude/_audit/plan-confirm-gate.tsv     ISO 시각 \t 세션 \t 도구 \t `등록 전 시작 세션이라 막지 않음: …`(scripts/plan-confirm-gate.py:389)
 #   $HOME/.claude/_audit/ntfy-send.tsv             `YYYY-MM-DDTHH:MM:SSZ` + 탭 칸 5개(scripts/claude-notify.sh:255-258)
 #   $HOME/.claude/_audit/agent-prompt-gate.tsv     ISO 시각 + 탭 칸 6개(scripts/agent-prompt-gate.py:102). 2MB 넘으면 앞 절반을 잘라 회전
-#   $HOME/.claude/_audit/hook-deny.tsv             머리줄 `time\tsession\tcaller\thook\ttool\tstreak` 또는 `%Y-%m-%dT%H:%M:%S%z` + 탭 칸 4개 + 숫자(scripts/hook-deny-wrap.sh). 2MB 넘으면 회전
+#   $HOME/.claude/_audit/hook-deny.tsv             머리줄 `time\tsession\tcaller\thook\ttool\tstreak` 이나 그 뒤 `\treason` 을 더한 것, 또는 `%Y-%m-%dT%H:%M:%S%z` + 탭 칸 4개 + 숫자
+#                                                  + (옛 줄은 여기서 끝, 새 줄은) 탭 + 범주 하나(scripts/hook-deny-wrap.sh 의 REASON_CATS 이름 또는 `-`). 한 파일에 두 꼴이 섞인다. 2MB 넘으면 회전
 #   $HOME/.claude/_audit/oversight.tsv             `YYYY-MM-DD HH:MM` \t 프로젝트 \t 게이트(허용 어휘) \t 대상 \t 근거 \t 행위자(scripts/oversight-append.sh:12,48)
 # 한계(정직 표기): 형식·해시·transcript 는 모두 "쓰기 흔적" 검사다. subagent 의 Bash 경유 쓰기는 bash-write-check 훅이 막고, 훅이 놓친 경로는 ③ 이 잡되
 #   같은 크기 덮어쓰기는 ctime 으로만 보인다(내용 비교는 `plugins/store/`·`skills/synced/` 만). 내용 비교는 창 끝의 상태만 보므로 창 안에서 바꿨다 되돌린 변경은 못 본다.
@@ -155,7 +156,7 @@ line_ok() {
         plancg)     printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^\t]+\t[^\t]*\t[^\t]*\t등록 전 시작 세션이라 막지 않음: [^\t]*$' ;;
         ntfysend)   printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z(\t[^\t]*){5}$' ;;
         apgate)     printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^\t]+(\t[^\t]*){6}$' ;;
-        hookdeny)   printf '%s\n' "$2" | grep -qE $'^(time\tsession\tcaller\thook\ttool\tstreak|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{4}(\t[^\t]*){4}\t[0-9]+)$' ;;
+        hookdeny)   printf '%s\n' "$2" | grep -qE $'^(time\tsession\tcaller\thook\ttool\tstreak(\treason)?|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{4}(\t[^\t]*){4}\t[0-9]+(\t(redirect|file-op|in-place|interp-inline|pipe-shell|indirect|download|env-change|approved|audit-ledger|other|-))?)$' ;;
         oversight)  printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\t[^\t]*\t(commit|launch|external-send|publish|data-change|deploy|audit|approve|delete|other)(\t[^\t]*){3}$' ;;
         *) return 0 ;;
     esac

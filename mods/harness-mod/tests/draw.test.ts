@@ -230,13 +230,18 @@ test('넘김: 띠가 칸을 꽉 채워 넘치면 트리가 엔진 칸보다 한 
   const ui = await $.ui.mount({ ...SITE, surface: 'terminal', props: { ...SITE.props, maxRows: 12, scroll: { offset: 0, bodyRows: 11 } } })
   await ui.press({ key: 'band-toggle' })
   const label = async () => String((await ui.find({ key: 'band-height' })).props.props.label)
+  // WHY: 2.1.321·322 의 drawn() 은 엔진 그림을 자리표시({type:'engine'}) 자리에 끼워 넣지만 2.1.323 은 자리표시를 그대로 두고 엔진 그림을 형제로 덧붙인다(2026-12-14 세 판 실측, 이 시험 232 통과·1 실패는 323 뿐).
+  // 그래서 자리표시 수를 빼 «엔진 그림 한 번 + 띠 트리» 줄 수로 센다. 띠 자신의 트리는 두 판 모두 maxRows + 2 = 14.
+  const rows = async () => { const d = await ui.drawn(); const refs = (n: any): number => (!n || typeof n !== 'object' ? 0 : (n.type === 'engine' ? 1 : 0) + (n.children ?? []).reduce((a: number, c: any) => a + refs(c), 0)); return treeRows(d) - refs(d) }
   expect(await label()).toMatch(/스크롤 1~/)
-  expect(treeRows(await ui.drawn())).toBe(14)                                     // maxRows 12 + 2(다른 그림 어림이 한 줄 넘쳐도 maxRows 보다 크게): 엔진이 넘김 대상으로 본다
-  const top = await ui.drawn()
-  expect(JSON.stringify(top.children?.[0] ?? top.props?.children?.[0])).toContain('drawn by Claude Code')   // 넘김 모드에서 다른 그림은 띠 위
+  expect(await rows()).toBe(14)                                                   // maxRows 12 + 2(다른 그림 어림이 한 줄 넘쳐도 maxRows 보다 크게): 엔진이 넘김 대상으로 본다
+  const top = JSON.stringify(await ui.drawn())
+  const engineAt = top.search(/drawn by Claude Code|"type":"engine"/)
+  expect(engineAt).toBeGreaterThanOrEqual(0)
+  expect(engineAt).toBeLessThan(top.indexOf('band-height'))                         // 넘김 모드에서 다른 그림은 띠 위
   await ui.post({ height: 99 }, { in: 'band-height' })                              // 상한까지 끌어도(저장 높이 = vis) 넘김 모드가 유지된다
   await settle(clock)
-  expect(treeRows(await ui.drawn())).toBe(14)
+  expect(await rows()).toBe(14)
   await ui.post({ scroll: 1 }, { in: 'band-height' })                               // 띠 안 넘김(휠과 같은 SCROLL 경로)
   await settle(clock)
   expect(await label()).not.toMatch(/스크롤 1~/)                                  // 띠 안 내용이 넘어갔다

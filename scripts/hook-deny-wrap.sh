@@ -36,8 +36,15 @@
 #   stdout 앞 64KB 에 deny · block 낱말이 없으면 jq 를 띄우지 않는다(통과 경로를 가볍게).
 #   JSON 꼴은 jq 판정 뒤 python3 의 표준 JSON 검사(NaN · Infinity 거부)도 통과해야 센다(3차 N4: jq 1.6 은 NaN 을 받아 주므로
 #   Claude Code 가 무효로 볼 출력을 거부로 세고 다시 쓸 수 있었다). python3 이 없으면 JSON 꼴은 세지 않는다.
-# 기록: ~/.claude/_audit/hook-deny.tsv — time · session(8자) · caller · hook · tool · streak. tool_input 내용은 싣지 않는다
+# 기록: ~/.claude/_audit/hook-deny.tsv — time · session(8자) · caller · hook · tool · streak · reason. tool_input 내용은 싣지 않는다
 #   (명령 · 경로에 시크릿이 있을 수 있다). 모드 600, 2MB 를 넘으면 뒤쪽 절반만(_audit/.hook-deny.* 임시 → mv).
+#   reason(2026-12-14, intent/2026-12-13-bash-deny-reason-column.md 개정 1): bash-write-check 줄은 REASON_CATS 의 이름 하나,
+#   다른 훅 줄은 «-». 거부로 판정된 뒤에만 정한다. 원천은 stdout JSON 의 hookSpecificOutput.permissionDecisionReason 머리
+#   («[쓰기 차단] » 뒤 앞 구절)와 reason_cat 의 짝 표다(짝 표는 여기 한 곳뿐이고, scripts/tests/test_hook_deny_reason.py 가 훅의
+#   차단 문구 전부를 의뢰서 표에서 옮긴 문구별 기대값과 따로 대조한다). 사유 글을 못 얻거나(jq 없음 · 종료 코드 2 뿐 · JSON 아님) 짝이 없으면 other. 사유 글 자체는
+#   어디에도 쓰지 않는다. 옛 머리줄(여섯 칸)인 기존 파일은 그대로 두고 새 줄만 일곱 칸으로 붙인다. 새 파일과 회전한 파일의
+#   머리줄은 일곱 칸이다(회전 뒤 남은 옛 줄은 여섯 칸 그대로). 읽는 쪽: scripts/spawn-tree.sh(hookdeny 형식 검사) ·
+#   scripts/rule_reduction_metrics.py(앞 네 칸) · scripts/hook_deny_reason_table.py.
 #   잠금 hook-deny.tsv.lock 은 flock -w 0.5 이고, 못 잡으면 기록 · 계수를 건너뛴다(flock 이 없으면 잠금 없이).
 #   계수: ~/.claude/_cache/hook-deny/<세션 8자>.<호출 주체>.<훅 이름>. 호출 주체 = agent_id 앞 8자, 없으면 main.
 #   계수 파일은 같은 폴더의 .tmp.* 에 쓴 뒤 mv 한다. 이름은 [A-Za-z0-9_.-] 만 남긴다. 세션이나 훅 이름이 비면 기록만 하고
@@ -87,7 +94,8 @@
 } 2>/dev/null
 
 MAX=2097152
-HEADER=$'time\tsession\tcaller\thook\ttool\tstreak'
+HEADER=$'time\tsession\tcaller\thook\ttool\tstreak\treason'
+REASON_CATS=" redirect file-op in-place interp-inline pipe-shell indirect download env-change approved audit-ledger other "
 
 ident() {
     local a='' t='' j re
@@ -124,9 +132,38 @@ STRICT='import json, sys
 def r(c): raise ValueError(c)
 json.loads(sys.stdin.buffer.read().decode("utf-8"), parse_constant=r)'
 
+# REF: intent/2026-12-13-bash-deny-reason-column.md 개정 1 의 범주 표. 훅이 낸 사유 글은 짝을 맞추는 데만 쓰고 버린다.
+# 패턴은 scripts/bash-write-check.sh 의 고정 문구 · REASON 갈래 머리다. scripts/tests/test_hook_deny_reason.py 는 훅의 문구가 생기거나
+#   없어질 때와 문구별 범주가 의뢰서 표와 달라질 때 실패한다(머리가 같은 채 뒤쪽 글만 바뀌는 것은 잡지 않는다).
+# 결과는 반환값이 아니라 호출한 post 의 지역 변수 CAT 에 쓴다. post 의 LC_ALL=C 안에서만 부른다(접두 길이 ${#p} 를 바이트로 자른다).
+# WHY: .[0:80] — 가장 긴 머리(«[쓰기 차단] # APPROVED 는 리터럴 경로의 단순 셸 명령에만 허용»)가 접두를 합쳐 41글자다. jq 의 문자열
+#   자르기는 글자(코드포인트) 단위라 80이면 넉넉하고, 41 아래로 내리면 그 문구가 other 가 된다. 바이트로는 «실행 컨텍스트 …» 머리가
+#   84바이트로 가장 길어 바이트 단위 80 이었다면 모자랐다(2026-12-14 세어 확인).
+reason_cat() {
+    local r='' p='[쓰기 차단] '
+    CAT=-
+    [ "$hook" = bash-write-check ] || return
+    CAT=other
+    [ "$json" -eq 1 ] && r=$(printf '%s' "$OUT" | jq -r '(.hookSpecificOutput.permissionDecisionReason)? | strings | .[0:80]')
+    [[ $r == "$p"* ]] || return
+    r=${r:${#p}}
+    case $r in
+        "파일 쓰기 리다이렉션"*|"파일 쓰기 (tee)"*|"awk print 리다이렉션"*) CAT=redirect ;;
+        "파일 조작 명령"*|"tar 추출"*|"아카이브 생성"*|"파일 생성 도구"*|"원격 파일 복사"*|"find 쓰기 액션"*) CAT=file-op ;;
+        "파일 내 수정"*) CAT=in-place ;;
+        "인라인 인터프리터 코드 내 파일 쓰기"*|"인터프리터 코드가 인자로 치환"*) CAT=interp-inline ;;
+        "파이프-투-셸/인터프리터"*) CAT=pipe-shell ;;
+        "명령 위치 변수"*|"명령 위치 토큰에 셸 전개 문자"*|"실행 컨텍스트 내부 명령 위치 토큰에 셸 전개 문자"*|"eval 간접 실행"*) CAT=indirect ;;
+        "파일 다운로드"*) CAT=download ;;
+        "권한/소유권 변경"*|"패키지 설치"*|"패키지·환경 변경"*|"환경 상태 변경"*) CAT=env-change ;;
+        "# APPROVED 는 리터럴 경로의 단순 셸 명령에만 허용"*|"APPROVED 인용이 "*) CAT=approved ;;
+        "감사 원장"*|"감사 로그 기록기 직접 호출"*) CAT='audit-ledger' ;;
+    esac
+}
+
 post() {
     local LC_ALL=C
-    local hook s8='' re ohead deny=0 json=0 f any='' cdir audit log cf n streak=0 now tmp last='' mark today msg x
+    local hook s8='' re ohead deny=0 json=0 f any='' cdir audit log cf n streak=0 now tmp last='' mark today msg x CAT=-
     [ -n "$NOCOUNT" ] && return
     hook=${HOOK_RAW//[^A-Za-z0-9_.-]/}
     hook=${hook:0:64}
@@ -160,6 +197,9 @@ post() {
     fi
 
     ident
+    reason_cat
+    # NEVER: 닫힌 목록(REASON_CATS) 밖의 값을 기록에 쓰지 않는다(제약 2: 기록 직전 한 번 더 확인).
+    [ "$CAT" = - ] || [[ $REASON_CATS == *" $CAT "* ]] || CAT=other
     umask 077
     audit="$HOME/.claude/_audit"
     log="$audit/hook-deny.tsv"
@@ -217,7 +257,7 @@ post() {
             fi
             if [ -f "$log" ] && one_link "$log"; then
                 printf -v now '%(%Y-%m-%dT%H:%M:%S%z)T' -1
-                printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$now" "${s8:--}" "$CALLER" "${hook:--}" "$TOOL" "$streak" >> "$log"
+                printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$now" "${s8:--}" "$CALLER" "${hook:--}" "$TOOL" "$streak" "$CAT" >> "$log"
             fi
         fi
     } 9<> "$log.lock"

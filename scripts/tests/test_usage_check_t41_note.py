@@ -337,6 +337,24 @@ def test_memory_index_long_and_prune():
         (md / "MEMORY.md").write_text("- 줄\n" * 161, encoding="utf-8")
         out = run_usage(home, proj)
         check("MEMORY.md 161줄은 MEMORY_INDEX_LONG(161줄)", "MEMORY_INDEX_LONG(161줄)" in out, out)
+        check("161줄 · 소용량은 MEMORY_INDEX_LARGE 없음", "MEMORY_INDEX_LARGE" not in out, out)
+        line = "x" * 149 + "\n"
+        (md / "MEMORY.md").write_text(line * 150, encoding="utf-8")
+        out = run_usage(home, proj)
+        check("정확히 22,500B(150줄)는 두 경보 모두 없음",
+              (md / "MEMORY.md").stat().st_size == 22500 and "MEMORY_INDEX_LARGE" not in out and "MEMORY_INDEX_LONG" not in out, out)
+        (md / "MEMORY.md").write_text(line * 149 + "x" * 150 + "\n", encoding="utf-8")
+        out = run_usage(home, proj)
+        check("22,501B(149줄)는 MEMORY_INDEX_LARGE(22501B)만",
+              "MEMORY_INDEX_LARGE(22501B)" in out and "MEMORY_INDEX_LONG" not in out, out)
+        (md / "MEMORY.md").write_text(("- " + "가" * 60 + "\n") * 130, encoding="utf-8")
+        out = run_usage(home, proj)
+        check("긴 한글 130줄(23,790B)은 MEMORY_INDEX_LARGE(23790B)만",
+              "MEMORY_INDEX_LARGE(23790B)" in out and "MEMORY_INDEX_LONG" not in out, out)
+        (md / "MEMORY.md").write_text(("y" * 139 + "\n") * 170, encoding="utf-8")
+        out = run_usage(home, proj)
+        check("170줄 · 23,800B 는 두 경보 모두",
+              "MEMORY_INDEX_LARGE(23800B)" in out and "MEMORY_INDEX_LONG(170줄)" in out, out)
     with tempfile.TemporaryDirectory() as tmp:
         home, proj = make_env(tmp, projname=".dot.proj")
         md = mem_dir(home, proj)
@@ -1560,6 +1578,39 @@ def test_rule_reduction_window_alert():
 
 
 test_rule_reduction_window_alert()
+
+
+def test_coder_table_missing_alert():
+    name = "CODER_TABLE_MISSING"
+    with tempfile.TemporaryDirectory() as tmp:
+        home, proj = make_env(tmp)
+        f = home / ".claude/_usage/coder-table-notice.tsv"
+
+        def got(rows):
+            f.write_text("".join(f"{t}T10:00:00+0900\tabcd1234\t{a}\t{e}\n" for t, a, e in rows), encoding="utf-8")
+            return [ln for ln in run_usage(home, proj).splitlines() if f"⚠ {name}(" in ln]
+
+        out = run_usage(home, proj)
+        check("CT: 기록 파일 없음 → 경보 없음", f"⚠ {name}(" not in out, out[-300:])
+        check("CT: 0건 → 경보 없음", got([]) == [])
+        check("CT: 2건 → 경보 없음", got([(d(1), "a1", "still-missing"), (d(2), "a2", "still-missing")]) == [])
+        ls = got([(d(1), "a1", "still-missing"), (d(2), "a2", "still-missing"), (TODAY, "a3", "still-missing")])
+        check("CT: 3건 → «(최근 14일 3건)» 경보 한 줄", len(ls) == 1 and f"⚠ {name}(최근 14일 3건)" in ls[0], str(ls))
+        rows = [(d(1), "a1", "still-missing"), (d(2), "a2", "still-missing"), (d(20), "a3", "still-missing")]
+        check("CT: 14일 밖 한 건은 세지 않음(3줄 중 2건) → 경보 없음", got(rows) == [])
+        rows = [(d(1), "a1", "still-missing"), (d(2), "a2", "still-missing"), (d(3), "a3", "notified"), (d(3), "a4", "notified")]
+        check("CT: notified 는 세지 않음 → 경보 없음", got(rows) == [])
+        rows = [(d(1), "a1", "still-missing"), (d(1), "a1", "still-missing"), (d(2), "a2", "still-missing")]
+        ls = got(rows)
+        check("CT: 같은 서브에이전트 id 두 줄은 두 건(줄 수) → 3건 경보", len(ls) == 1 and "(최근 14일 3건)" in ls[0], str(ls))
+        rows = [(d(1), "a1", "still-missing"), (d(2), "a2", "still-missing"), (d(2), "a3", "resolved"), (d(3), "a4", "resolved")]
+        check("CT: resolved 는 세지 않음 → 경보 없음", got(rows) == [])
+        rows = [(d(1), "", "still-missing"), (d(1), "", "still-missing"), (d(2), "a2", "still-missing")]
+        ls = got(rows)
+        check("CT: id 가 빈 줄은 줄마다 한 건 → 3건 경보", len(ls) == 1 and "(최근 14일 3건)" in ls[0], str(ls))
+
+
+test_coder_table_missing_alert()
 
 fail = 0
 for name, ok, detail in results:

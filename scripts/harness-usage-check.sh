@@ -545,13 +545,28 @@ if [ -f "$T41_HIST" ]; then
     fi
 fi
 
+# WHY: coder 가 보고 반환 앞 안내(scripts/coder-table-notice.sh) 뒤에도 확인 표 없이 보고를 낸 건이 최근 14일에 3건 이상이면 알린다
+#     (intent/2026-12-14-coder-return-table-stop-notice.md, 사용자 답 «세 건 이상»). still-missing 줄 수로 센다: 안내 하나에
+#     still-missing 은 많아야 한 줄이고(보고마다 한 번, 2026-12-14), 같은 id 를 다시 깨운 차례의 안내는 별개 건이다.
+CTN_FILE="$USAGE_DIR/coder-table-notice.tsv"
+if [ -f "$CTN_FILE" ] && [ ! -L "$CTN_FILE" ]; then
+    CUT14D=$(date -d '-14 days' +%Y-%m-%d 2>/dev/null || date -v-14d +%Y-%m-%d 2>/dev/null || echo "")
+    if [ -n "$CUT14D" ]; then
+        CTN_N=$(awk -F'\t' -v c="$CUT14D" 'substr($1,1,10)>=c && $4=="still-missing" {n++} END {print n+0}' "$CTN_FILE" 2>/dev/null); CTN_N=${CTN_N:-0}
+        [ "$CTN_N" -ge 3 ] 2>/dev/null && warn "CODER_TABLE_MISSING(최근 14일 ${CTN_N}건): coder 가 보고 반환 앞 안내 뒤에도 «돌려주기 전 확인 세 가지» 표 없이 보고함 → agents/coder.md 회피 가이드 · _usage/coder-table-notice.tsv 확인"
+    fi
+fi
+
 # WHY: MEMORY.md 는 세션마다 통째로 올라가는 상시 비용이라 160줄을 넘으면 알린다(2026-10-17 G5-1). 프로젝트 폴더 이름은
 #     Claude Code 와 같은 규칙(영숫자 아닌 글자 → `-`)으로 cwd 에서 만든다.
+# WHY: 한글 위주라 줄보다 바이트가 먼저 찬다(2026-12-13 실측 20,975B·152줄 = 읽히는 한도 25KB 의 84%). 바이트는 22500(90%) 초과에 알린다.
 MEM_PROJ=$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9]/-/g')
 MEM_DIR="$CLAUDE_DIR/projects/$MEM_PROJ/memory"
 if [ -f "$MEM_DIR/MEMORY.md" ]; then
     MI_LINES=$(wc -l < "$MEM_DIR/MEMORY.md" 2>/dev/null | tr -d ' ')
     [ "${MI_LINES:-0}" -gt 160 ] 2>/dev/null && warn "MEMORY_INDEX_LONG(${MI_LINES}줄): 현재 프로젝트 MEMORY.md 가 160줄 초과 → 종료된 항목을 목차 한 줄로 묶거나 정리 (rules-lazy/memory-write.md § 자동 메모리 색인)"
+    MI_BYTES=$(wc -c < "$MEM_DIR/MEMORY.md" 2>/dev/null | tr -d ' ')
+    [ "${MI_BYTES:-0}" -gt 22500 ] 2>/dev/null && warn "MEMORY_INDEX_LARGE(${MI_BYTES}B): 현재 프로젝트 MEMORY.md 가 읽히는 한도 25KB 의 90% 초과 → 종료된 항목을 목차 한 줄로 묶거나 정리 (rules-lazy/memory-write.md § 정기 정리)"
 fi
 # WHY: decisions 정리 대상은 short-term 고정 루트(서버 등록부 paths.short_term_root, rules-lazy/memory-write.md 의 실제 기록 위치)와 cwd 기반 현재 프로젝트 두 곳이다.
 # 현재 프로젝트만 정리하면 다른 프로젝트에서 시작한 세션이 고정 루트를 영영 못 치운다.

@@ -19,6 +19,8 @@
   8) `--filled` 일 때 choice 를 더 본다: 코드 항목의 바깥 선언 줄(앞 공백이 가장 짧은 선언 줄, class 안의 메서드는 그 class 에 묶임) 전부에
      choice.why 와 refs 가 있는지 · 참고 자료마다 title 이 비었는지 · url 이 http(s) 로 시작하지 않는지 · check(검증 기록)가 비었는지.
      선언 줄이 없는 코드 항목에는 요구하지 않고, aid 가 있다는 이유로도 요구하지 않는다.
+  9) `--filled` 일 때 PLAN 의 흐름 그림 칸(`flow: { img, alt, cap }`)을 본다: img(그림 상대 경로) · alt(그림 설명) · cap(그림 아래 한 줄)
+     가운데 빈 것(null · 빈 글 · 글이 아닌 값)이 있거나 칸이 객체 꼴이 아니면 실패다. 옵션이 없으면 보지 않는다.
   왜 JSON 칸인가: 검사 도구가 계획서의 자바스크립트를 실행하지 않고도 구조를 읽을 수 있게 하려는 것.
 종료 코드: 0 모두 통과, 1 하나라도 실패, 2 사용법 오류 · 읽을 수 없는 파일 · node 없음.
 사용법: python3 -I skills/figure/templates/check_template.py [--filled] <html 파일>  (옵션은 경로 앞뒤 어느 쪽이든 된다)
@@ -129,6 +131,60 @@ def check_images(text: str) -> bool:
         return True
     shown = ", ".join(str(n) for n in hits[:10])
     print(f"FAIL 그림 칸 {len(hits)}곳이 비어 있습니다 (줄 번호 {shown}{' ...' if len(hits) > 10 else ''}, 최대 10개)")
+    return False
+
+
+FLOW_RE = re.compile(r"^[ \t]*flow\s*:\s*", re.MULTILINE)
+FLOW_PAIR_RE = re.compile(r"""(\w+)\s*:\s*(null|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')""")
+
+
+def check_flow(text: str) -> bool:
+    found = None
+    for m in SCRIPT_RE.finditer(text):
+        if has_src(m.group(1)) or attr_value(m.group(1), "type") == "application/json":
+            continue
+        f = FLOW_RE.search(m.group(2))
+        if f:
+            found = (m.group(2), f.end(), m.start(2))
+            break
+    if not found:
+        print("FAIL 흐름 그림 칸: PLAN 에 flow 칸이 없습니다")
+        return False
+    src, i, base = found
+    line = text.count("\n", 0, base + i) + 1
+    # WHY: 2026-12-10 의뢰서 개정 6 가-23. 옛 꼴(ASCII 줄 목록 · 글)이 남은 채운 계획서는 흐름 그림 칸이 빈 것과 같아 실패로 본다(견본은 옛 꼴을 그리지 않는다)
+    if not src.startswith("{", i):
+        print(f"FAIL 흐름 그림 칸: flow 가 {{ img, alt, cap }} 꼴이 아닙니다 (줄 번호 {line}). 옛 글 도해는 그려지지 않습니다")
+        return False
+    depth, quote, j = 0, "", i
+    while j < len(src):
+        ch = src[j]
+        if quote:
+            if ch == "\\":
+                j += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if not depth:
+                break
+        j += 1
+    vals: dict[str, object] = {}
+    for p in FLOW_PAIR_RE.finditer(src[i + 1 : j]):
+        raw = p.group(2)
+        try:
+            vals[p.group(1)] = None if raw == "null" else json.loads(raw) if raw.startswith('"') else raw[1:-1]
+        except json.JSONDecodeError:
+            vals[p.group(1)] = raw[1:-1]  # WHY: JS 만 받는 이스케이프(\x41 등)는 JSON 이 거절한다. 빈지 여부만 보므로 따옴표 안 글을 그대로 쓴다
+    empty = [k for k in ("img", "alt", "cap") if not is_text(vals.get(k))]
+    if not empty:
+        print("OK   흐름 그림 칸(img · alt · cap)이 채워져 있습니다")
+        return True
+    print(f"FAIL 흐름 그림 칸: {' · '.join(empty)} 이 비어 있습니다 (줄 번호 {line})")
     return False
 
 
@@ -321,6 +377,7 @@ def main() -> int:
     if filled:
         results.append(check_filled(text))
         results.append(check_images(text))
+        results.append(check_flow(text))
     print("PASS" if all(results) else "FAIL")
     return 0 if all(results) else 1
 

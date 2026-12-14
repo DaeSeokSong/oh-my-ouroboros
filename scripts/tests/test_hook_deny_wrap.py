@@ -150,9 +150,9 @@ def test_deny_streak_and_record(env, fake):
         else:
             assert r.stderr == base.stderr
     rows = env.rows()
-    assert rows[0] == ["time", "session", "caller", "hook", "tool", "streak"]
-    assert [r[1:] for r in rows[1:]] == [["sess1234", "main", "testhook", "Bash", str(i)] for i in (1, 2, 3, 4)]
-    assert all(len(r) == 6 for r in rows)
+    assert rows[0] == ["time", "session", "caller", "hook", "tool", "streak", "reason"]
+    assert [r[1:] for r in rows[1:]] == [["sess1234", "main", "testhook", "Bash", str(i), "-"] for i in (1, 2, 3, 4)]
+    assert all(len(r) == 7 for r in rows)
     assert LEAK_MARK not in env.tsv.read_text(encoding="utf-8")
     assert all(LEAK_MARK not in p.read_text() for p in env.cdir.iterdir())
     assert stat.S_IMODE(env.tsv.stat().st_mode) == 0o600
@@ -228,7 +228,7 @@ def test_no_jq(env, fake):
         assert r.returncode == b.returncode and r.stdout == b.stdout
         assert r.stderr == b.stderr or (fake.startswith("exit2") and r.stderr.startswith(b.stderr))
     if fake.startswith("exit2"):
-        assert [x[1:] for x in env.rows()[1:]] == [["sess1234", "main", "testhook", "Bash", str(i)] for i in (1, 2, 3)]
+        assert [x[1:] for x in env.rows()[1:]] == [["sess1234", "main", "testhook", "Bash", str(i), "-"] for i in (1, 2, 3)]
 
 
 @pytest.mark.parametrize("fake", ["exit2", "json_deny", "quiet_pass", "stdin_hash"])
@@ -435,7 +435,7 @@ def test_parallel_twenty(env):
         res = list(ex.map(lambda _: env.wrapped("exit2", data), range(20)))
     assert all(r.returncode == 2 for r in res)
     rows = env.rows()
-    assert len(rows) == 21 and all(len(r) == 6 for r in rows)
+    assert len(rows) == 21 and all(len(r) == 7 for r in rows)
     assert sorted(int(r[5]) for r in rows[1:]) == list(range(1, 21))
     assert (env.cdir / "sess1234.main.testhook").read_text() == "20\n"
 
@@ -451,7 +451,7 @@ def test_name_sanitising(env):
         [".claude/_audit/hook-deny.tsv", ".claude/_audit/hook-deny.tsv.lock", ".claude/_cache/hook-deny/.pruned",
          ".claude/_cache/hook-deny/....abtc...q.....evilname", str(runs.relative_to(env.h))])
     rows = env.rows()
-    assert all(len(r) == 6 for r in rows)
+    assert all(len(r) == 7 for r in rows)
     assert rows[1][1:5] == ["....abtc", "..q", "....evilname", "Bash"]
     runs_rows = [ln.split("\t") for ln in runs.read_text().splitlines()]
     assert len(runs_rows) == 3 and all(len(r) == 9 for r in runs_rows)
@@ -495,7 +495,7 @@ def test_prune_and_trim(env):
     assert not old.exists() and fresh.exists() and link.is_symlink() and target.read_text() == "keep"
     assert env.tsv.stat().st_size < 1100000
     rows = env.rows()
-    assert rows[0][0] == "time" and rows[-1][1:] == ["sess1234", "main", "testhook", "Bash", "1"]
+    assert rows[0][0] == "time" and rows[-1][1:] == ["sess1234", "main", "testhook", "Bash", "1", "-"]
     old.write_text("5\n")
     os.utime(old, (time.time() - 8 * 86400,) * 2)
     env.wrapped("exit2", env.payload())

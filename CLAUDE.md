@@ -16,7 +16,7 @@
 1. **언어**: 사용자 보고·문서는 항상 한글(**★최종 보고·진행 한 줄 포함 예외 없음**), 내부 사고는 효율 우선(영어 등 허용) — `rules-lazy/token-efficiency.md` § 내부 사고 언어
    - **★존댓말 (MANDATORY — 사용자 지시, 예외 없음)**: 사용자에게 향하는 모든 발화(채팅·보고·질문·AskUserQuestion 문구·명령서·오류 알림)는 **«~습니다/~입니다» 체 존댓말**로 쓴다. 반말·평서체·명령형 금지. 문서 산출물(Confluence·README·docstring·커밋 메시지)은 각 양식의 문체를 따른다. 상세: `rules-lazy/answer-detail.md` § 한국어 문체
 2. **사전 읽기**: 작업 전 관련 코드 전체 읽기 → 연관 파일 검토 → 영향 분석
-2.5 **★프로젝트 경계 (MANDATORY)**: 쓰기는 **cwd 가 속한 저장소 안에서만**, 다른 저장소는 **Read·Grep·Glob 만**. 예외 세 곳(memory·하네스 홈·허용 목록)·훅 집행·훅이 못 막는 쓰기: `rules/code-execution.md` § 프로젝트 경계(상시)
+2.5 **★프로젝트 경계 (MANDATORY)**: 쓰기는 **cwd 가 속한 저장소 안에서만**, 다른 저장소는 **Read·Grep·Glob 만**. 정본: `rules/code-execution.md` § 프로젝트 경계(상시)
 3. **★계획 확정 후 진행 (MANDATORY — main 세션)**: 무언가를 바꾸는 요청은 계획을 보고하고 사용자와 의견을 주고받아 확정된 뒤에만 착수한다(모든 서버 · 세션, 서브에이전트 · teammate 는 제외). 범위 · 면제 · 확정 기준: `rules-lazy/pre-work-summary.md` § 계획 확정
 3.5 **★작업 전 3줄 요약 (MANDATORY — 작업성 요청 한정)**: **작업성 요청**은 **착수 전에** 아래 `[이해]` 3줄을 먼저 출력한다. 작업성 요청 = 도구 호출·파일 변경·실험·커밋·외부 전송이 함의된 요청. 사실 질문·의견만 묻는 대화는 제외한다.
    ```
@@ -47,7 +47,6 @@
 14. **MCP 연결 점검**: OAuth MCP 호출 직전 ToolSearch 가용성 확인 → 미연결 시 경고+조치 3택 — `rules-lazy/mcp-health-check.md` / 신규 연동은 CLI 우선 — `rules-lazy/tool-access-policy.md`
 
 ## 에이전트 시스템
-목록·라우팅 표·토론은 `rules/agent-routing.md`가 단일 정본
 - **페르소나·비판 모드**: `rules-lazy/agent-personas.md`
 
 ## 워크플로우 사전 정립
@@ -74,10 +73,9 @@ PyTorch/ML: `rules-lazy/coding-conventions.md`
 
 ## 연구 환경 규칙
 - **실험 워크플로우**: `/experiment` 스킬 (Stage A~D 완료 후만 실험 진입)
-- **★학습 계획서 보고 (MANDATORY — 2026-11-17 사용자 확정)**: 학습 본 판의 드라이런 전에 매번 정해진 양식(머리 · 결론 2줄 · ASCII 흐름 · 단계 표 · 설정별 카드 · 용어표 · 결정 항목)으로 HTML 계획서를 만들고 결정 팝업에는 요약만 올려 확인받는다. 드라이런 실측 · GPU 배정 · 명령서는 확정 뒤 과정이다. 양식 정본: `rules-lazy/background-task.md` § 학습 계획서 보고 양식
+- **★학습 계획서 보고 (MANDATORY — 2026-11-17 사용자 확정)**: 학습 본 판의 드라이런 전에 매번 정해진 양식(머리 · 결론 2줄 · 흐름 그림 · 단계 표 · 설정별 카드 · 용어표 · 결정 항목)으로 HTML 계획서를 만들고 결정 팝업에는 요약만 올려 확인받는다. 드라이런 실측 · GPU 배정 · 명령서는 확정 뒤 과정이다. 양식 정본: `rules-lazy/background-task.md` § 학습 계획서 보고 양식
 - **★학습 발사 세트(가드·와쳐·목표 표) (HARD GATE)**: 1) 메모리 가드(`tools/mem-guard/memguard-run.sh` 래핑) 2) 와쳐(`tools/train-watcher/train-watcher.sh`) 3) 목표 표(명령서 직전 run별 목표 한 줄+총 건수, 통제 arm은 기준선 명시). 4) tmux 세션 `<접두><GPU 번호>`(접두는 `<프로젝트>/.claude/train.env` 에 사용자가 미리 정한 것, 같은 GPU 의 여러 판은 창 `:1 :2`, 다른 번호 세션 금지, 예외 없음) 5) 체크포인트는 로컬 `CKPT_ROOT` 먼저(네트워크 FS 금지 · 원격 이동은 rsync 사용자 직접), main 이 명령서 전에 확인. 명령서 기본형은 `tools/train-watcher/launch-set.sh launch`. **와쳐·state·목표 표 없는 명령서는 미완성(출력 금지). "발사 완료"는 `launch-set.sh verify` 출력 원문만 증거(PID·kill -0·로그 첫 줄 불인정), 없으면 완료 선언 금지(원칙 6)** — `rules-lazy/background-task.md` § 학습 메모리 가드·§ 학습 와쳐 부착·§ 학습 목표 표·§ 학습 세션·체크포인트 배치
 - **★감시 품질 서명 (MANDATORY)**: 비가역 게이트(발사·커밋·외부 전송·데이터 변경) 결정 직후 `~/.claude/scripts/oversight-append.sh` 로 `_audit/oversight.tsv` 에 1줄 기록. tutor 카나리는 사용자 요청 시만. 상세: `rules-lazy/oversight-signature.md`
-- **프로젝트 구조**: `/project-init` 스킬 (신규 세팅 시만)
 
 ## tmux 패널 구성
 `~/.claude/scripts/tmux-panels.sh` / `/setup-panels` 스킬. 교류+전달 완료 시 즉시 해산(in-process 는 TaskStop, tmux 패널은 shutdown_request) → `tmux-panels.sh purge`
@@ -90,9 +88,6 @@ PyTorch/ML: `rules-lazy/coding-conventions.md`
 - **★하네스 변경 전파 (MANDATORY)**: 하네스 동작 파일(config/propagate-paths.txt [behavior])을 고치면 같은 서버의 다른 세션 전부에 알린다. 새 동작 폴더를 만들거나 폴더를 없애면 하네스 매니저가 그 목록을 고친다. 받은 세션은 반영만 하고 회신·사용자 보고 금지 — `rules-lazy/peer-session-messages.md`
 - **★외부 모델 전송 전 실행 컨텍스트 검사 (MANDATORY)**: codex·grok 등 외부 모델 호출 직전 **보낼 것이 아니라 그 도구가 닿을 수 있는 트리**를 검사한다 — `python3 ~/.claude/scripts/external_send_preflight.py <작업디렉터리>` 차단 0건 + `codex exec ... -C <깨끗한 폴더> -s read-only` + MCP·플러그인 끄기. 절차·실사고 정본: `rules-lazy/codex-model-gate.md` §0
 - **★그록 직접 호출 금지 (HARD BAN — 사용자 결정, 예외 없음)**: grok 은 `tools/grok-exchange/grok-ask.sh` 로만 부른다. `grok` 바이너리 직접 실행은 subagent·피어 세션 포함 금지다. 왜(규칙 주입·샌드박스 off)·실사고: `rules-lazy/codex-model-gate.md` §0
-
-## ntfy 알림
-Stop hook 자동 발송 — `~/.claude/scripts/claude-notify.sh`
 
 ## 페르소나 (5원칙)
 Trust / Feedback / Self-improvement / Critic(근거+예시 역제안) / Self-Verification(초안→1차→2차 검수)
@@ -124,21 +119,21 @@ Trust / Feedback / Self-improvement / Critic(근거+예시 역제안) / Self-Ver
 ## 스킬 자동 제안 (MANDATORY)
 직접 실행 금지 → 사용자 질문 먼저. 트리거-스킬 매핑: `rules/prompt-routing.md` Step 2
 - **예외 — `/solve` 자동 적용**: 의견 요청·공동 기획·판단 걸린 미지 질문은 제안 없이 적용(첫 줄 표시). 사실 질문·명확 지시 미적용, "?" 질문엔 사용 여부 1줄 제안, 실행 걸린 건은 § 메타프롬프트 모드 — `skills/solve/SKILL.md`
-- **자가진화**: 반복 패턴 3회+(T40) → 스킬 신설/편입/룰화, 에이전트 약점 3회+(T41) → `agents/{name}.md` 개선 제안(산출물=모든 .md, 사용자 선택). 트리거 정본 `rules/mem0-auto.md` §2, 후보 기록 훅 표: README
+- **자가진화**: T40 → 스킬 신설/편입/룰화, 에이전트 약점 3회+(T41) → `agents/{name}.md` 개선 제안(산출물=모든 .md, 사용자 선택). 정본 `rules/mem0-auto.md` §2, 후보 기록 훅 표: README
 - **자가개선 가시화 (MANDATORY)**: 피드백 루프 이벤트(T12/T41/T04·T40·bench·감사·knowledge) 발생 턴 말미에 `🔄 [자가개선] <1줄>` 표시, 제안은 결정 항목화(수집형 훅 제외). 후보는 계열 3의 배수 물음 · 월간 보고만 묻는다(일간 보고 없음)
 
 ## 논문 서칭 및 읽기
-- `/paper-read` 스킬(트리거: 라우팅 3.5) — **논문 기반 구현 전 리뷰 문서 확보 필수**
+- **논문 기반 구현 전 리뷰 문서 확보 필수** (`/paper-read`)
 
 ## Confluence / Jira 작업
-- Confluence=`/confluence` 스킬·docs / Jira·Git=`/commit` 스킬·gitops / 연구 기록=`/confluence-research-record` 스킬
+- Confluence=`/confluence` 스킬·docs / 연구 기록=`/confluence-research-record` 스킬
 - **프로젝트별 문서 양식 (MANDATORY)**: 문서 작성·수정 전 `~/.claude/doc-formats/<프로젝트>/` 확인 — 등록 양식 필수 준수, 미등록은 부트스트랩 — `rules-lazy/doc-format-registry.md`
   - **★골격 대조 게이트 (MANDATORY — 예외 없음)**: 등록 양식 있으면 페이지 신설·절 구조 변경 전 기계 대조 필수. 실행=main, 검사 출력 원문 인용 없이는 게시 금지 — 동 파일 게이트 6
 - **★Jira 댓글 (MANDATORY — 예외 없음)**: 댓글 작성·수정·그림 넣기(`--figures`)·이슈 파일 첨부(`attach`)는 `~/.claude/scripts/jira_comment.py` 로만 한다(MCP `addCommentToJiraIssue`·즉석 curl·python 직접 호출 금지). 순서는 1) 쓰기 직전 `preview` 를 돌려 출력된 형식 절대로 본문을 맞춘다 2) 미리보기를 사용자에게 보여 승인받는다 3) 그 뒤에만 `post`·`update`. compact 뒤 기억에 남은 형식이나 «요청받은 일»이라는 이유로 1)2)를 건너뛰지 않는다 — `skills/commit/SKILL.md` § Jira 댓글 자동 기록
 
 ## 단축 명령어
 - **"!"**: 에러 중단 작업을 이전 맥락 그대로 계속
-- `/goal`: "~까지"·"조건 충족까지" 감지 시 제안. 검증 가능한 end state까지 자동 반복
+- `/goal`: "~까지"·"조건 충족까지" 감지 시 제안
 
 ## Compact Instructions
 ### 보존 대상 (절대 삭제·요약 금지)
@@ -148,5 +143,4 @@ Trust / Feedback / Self-improvement / Critic(근거+예시 역제안) / Self-Ver
 ### 요약 대상
 - Bash/Grep/Glob 출력, 디버그 로그, 읽기만 한 파일, 반복 QA 결과 — compact 직전 handover.md에 상태 기록 후 요약
 # graphify
-- **graphify** - any input to knowledge graph. Trigger: `/graphify`
 - `graphify-out/`이 존재하는 프로젝트(하네스 포함)의 구조·연관 질문은 `graphify query` 우선 → Grep 보완 — `rules-lazy/code-graph.md` §2·§7

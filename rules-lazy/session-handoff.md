@@ -17,6 +17,7 @@
 3. compact 전(handover.md 와 함께).
 - 예외: Confluence 게시 검토 턴은 다음 턴에 갱신한다(`skills/confluence/SKILL.md` § 검토 턴의 분리).
 - Stop 훅(`scripts/handoff_check.py`, `toolcall-text-guard.sh` 가 부름)이 일한 턴인데 파일이 없거나 30분 넘게 오래됐으면 한 번 돌려보낸다(`HANDOFF_STALE_MIN` 으로 문턱 변경). 예외: Confluence 게시 승인 질문(AskUserQuestion)을 띄우고 답을 기다리며 끝나는 검토 턴만 돌려보내지 않는다(2026-11-12). 답이 온 뒤에는 카드를 쓴다.
+- 현황 파일이 64KB 를 넘으면 같은 훅이 차단 없이 알린다(2026-12-13). 그때는 지난 기록을 `.scratch/handoff/archive/` 로 옮기고 현황 파일은 덮어써서 지금 상태만 남긴다.
 
 ## 형식 (이 순서, 각 절은 짧게. 덮어써서 늘 «지금» 만 남긴다)
 

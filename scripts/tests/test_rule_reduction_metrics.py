@@ -486,3 +486,18 @@ def test_row_caps(tmp_path, capsys, monkeypatch):
     assert len(tags) == 3 and tags[-1] == "M4 대화 기록 훅 차단 [그 밖 2종 합계] (작업성 100턴당)"
     assert "아무 문장" not in out
     assert "| 그 밖 1개 합계 | 1 | 1 | 0 |" in out and "| P3 |" not in out
+
+
+# REF: docs/superpowers/plans/2026-12-14-bash-deny-reason-column.md: hook-deny.tsv mixes six-column and seven-column rows.
+def test_hook_deny_seven_column_rows(home, capsys):
+    (home / "_audit/hook-deny.tsv").write_text(
+        "time\tsession\tcaller\thook\ttool\tstreak\treason\n"
+        "2026-11-18T10:00:00+0900\tabcd1234\tmain\tbash-write-check\tBash\t1\n"
+        "2026-11-18T11:00:00+0900\tabcd1234\tmain\tbash-write-check\tBash\t2\tredirect\n"
+        "2026-11-18T12:00:00+0900\tabcd1234\tmain\tgit-guardrails\tBash\t1\t-\n", encoding="utf-8")
+    rc, out, err = run(capsys, "--since", SINCE, "--until", UNTIL, "--home", str(home))
+    r = rows(out)
+    assert rc == 0, err
+    assert r["M4 hook-deny bash-write-check (작업성 100턴당)"][:3] == ["50.00", "2", "4"]
+    assert r["M4 hook-deny git-guardrails (작업성 100턴당)"][1] == "1"
+    assert "redirect" not in out
