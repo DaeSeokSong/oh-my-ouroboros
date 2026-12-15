@@ -416,8 +416,8 @@ def test_t41_append():
 
 def test_t41_auto_mode():
     cases = [
-        ("qa", "RESULT: FAIL 검증 2건 불일치", "coder/구현 정확성"),
-        ("reviewer", "판정: REJECT 설계와 불일치", "coder/구현 정확성"),
+        ("qa", "RESULT: FAIL 검증 2건 불일치", "unattributed/구현 정확성"),
+        ("reviewer", "판정: REJECT 설계와 불일치", "unattributed/구현 정확성"),
         ("scout", "BLOCKED 대상 경로 없음", "scout/범위 준수"),
         ("qa", "NEEDS_CONTEXT 입력 부족", "qa/범위 준수"),
         ("coder", "RESULT: FAIL 계획 대비 2건 누락", "coder/결과 실패"),

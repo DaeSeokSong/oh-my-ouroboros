@@ -14,8 +14,13 @@
   {"version": 1, "cycle": 주기 시작 초, "seq": 마지막 계열 번호,
    "families": {"fam-N": {"key": 기계 열쇠|null, "title": 글|null, "summary": 글|null, "example": 글|null,
                           "asked": 마지막으로 물은 3의 배수, "asked_at": 초|null, "asked_by": 세션 id|null, "created": 초,
-                          "decisions": [{"cycle": 초, "mult": 3의 배수, "answer": "adopt"|"reject"|"hold", "at": 초, "commit": 해시|null, "subject": 커밋 제목|null}]}},
+                          "decisions": [{"cycle": 초, "mult": 3의 배수, "answer": "adopt"|"reject"|"hold", "at": 초, "commit": 해시|null, "subject": 커밋 제목|null,
+                                         선택 칸(쓰는 쪽은 셋을 함께 적거나 하나도 적지 않는다) "by": "user"|"manager", "note": 한 줄|null,
+                                         "consulted": [{"sid8": 세션 id 앞 8자, "via": "origin"|"handoff"|"none", "replied": 참|거짓, "from": 원래 세션 앞 8자(handoff 만)}]}]}},
    "map": {후보 id: 계열 id}, "base": {후보 id: 주기 시작 때의 횟수}, "notice": {"sig": 40자 16진, "at": 초}|null}
+  결정의 선택 칸(2026-12-15 개정 3, 매니저가 스스로 정한 답): 읽을 때 by 가 없거나 모르는 값이면 user, note 가 한 줄 꼴이 아니면 null,
+  consulted 가 배열이 아니거나 50개를 넘거나 항목 꼴이 하나라도 틀리면 빈 것으로 본다(등록부를 깨짐으로 읽지 않는다). 쓰는 쪽은 그런 값을 거부한다.
+  선택 칸을 주지 않은 답은 옛 꼴(여섯 칸)으로 적히고, 옛 꼴로 쌓인 결정은 고쳐 쓰지 않는다.
   저장 직전에 읽기와 같은 검증(valid)을 돌려 통과하지 못하면 쓰지 않는다(exit 5). 쓰기가 만든 등록부를 읽기가 «깨짐» 으로 읽는 길이 없다.
 계열 열쇠(기계): 요약이 «<역할>/<축>: 자동 집계 YYYY-MM ×N» 인 줄은 "auto:<source>:<역할>/<축>"(달이 바뀌어도 같은 계열),
   source 가 T40 인 줄은 "pattern:<끝의 ×N 을 뗀 요약>". 열쇠가 금지 글자 · 길이 검증을 통과하지 못하면 그 줄은 열쇠 없는 줄(계열 밖 후보)이다.
@@ -33,18 +38,26 @@
   todo                            세션이 읽는 목록(계열 밖 후보 · 요약 전 계열 · 기존 계열). 등록부가 없거나 깨졌으면 exit 2
   show <계열>                      계열 하나의 JSON(요약 · 횟수 · 다음 배수 · 후보 id 전부 · 이번 주기 답 · 지난 주기 포함 반영 이력 · 최근 줄)
   monthly                         잠금 안에서 기계 줄을 계열에 넣고 저장한 뒤 월간 보고 대상 JSON(processed(after = 반영 배수 뒤 더 쌓인 건수) · targets · counts).
+                                  이번 주기에 by 가 manager 인 결정이 있으면 manager 칸(계열 · 배수 · 답 · note · 커밋 · 물은 세션 수 consulted · 답한 세션 수 replied ·
+                                  그 계열의 지금 살아 있는 답인지 live, 기준은 processed · targets 와 같은 best_decision)을 더하고, 없으면 그 칸을 싣지 않는다(옛 출력과 같다).
+                                  consulted 는 via 가 none 이 아닌 항목의, replied 는 replied 가 참인 항목의 서로 다른 sid8 수다(항목 수가 아니다).
                                   등록부가 없거나 깨졌으면 쓰지 않고 exit 2. 쓰지 않는 읽기(summary)는 계열 없는 기계 열쇠 무리도 id 없는 판정 대상으로 센다
   notice                          세션 시작 점검용. 기계 줄을 계열에 넣고, 할 일이 새로 생기면 한 세션에만 FEEDBACK_FAMILY_TODO 한 줄,
                                   등록부가 깨졌으면 FEEDBACK_FAMILY_BROKEN 한 줄(고치지 않음)
   new <후보> [<후보>…]              열쇠 없는 미묶음 후보로 새 계열을 만든다(stdout 에 계열 id)
   add <계열> <후보> [<후보>…]        열쇠 없는 미묶음 후보를 기존 계열에 넣는다
   describe <계열> <제목> <요약> <예시>  제목 · 요약 · 예시를 한 번만 쓴다. 셋 중 하나라도 이미 있으면 exit 3 이고 등록부는 그대로다
-  answer <계열> <배수> reject|hold  3의 배수 물음의 기각 · 보류 답(배수는 이미 물은 것만). 채택은 이 통로로 받지 않는다(exit 1)
-게이트에 막히는 통로(scripts/feedback_review.py 가 부름): claim(세션) · record_adopt(계열, 배수) · link_commit(계열, 해시) ·
+  answer <계열> <배수> reject|hold [선택 칸]  3의 배수 물음의 기각 · 보류 답(배수는 이미 물은 것만). 채택은 이 통로로 받지 않는다(exit 1)
+  선택 칸(answer 와 family-adopt 에 같다): --by user|manager · --note <한 줄> · --consulted <목록>, 각각 한 번까지 순서 자유.
+                                  --by manager 면 --note 가 있어야 하고 답은 adopt · reject 만이다. --by 없이 다른 칸만 주면 by 는 user.
+                                  목록은 항목을 쉼표로 잇고 항목은 <앞 8자>:origin|none:yes|no 또는 <앞 8자>:handoff:yes|no:<원래 세션 앞 8자>(none 은 no 만,
+                                  50개까지). 글자까지 같은 항목이 두 번 나오면 거부하고, 같은 앞 8자가 via · from 이 다른 항목으로 여러 번 나오는 것은 받는다.
+                                  하나라도 틀리면 exit 1 이고 등록부는 그대로다
+게이트에 막히는 통로(scripts/feedback_review.py 가 부름): claim(세션) · record_adopt(계열, 배수, 선택 칸) · link_commit(계열, 해시) ·
   move_candidate(후보, 계열: 월간 보고에서 사용자가 묶음을 고칠 때, 2026-12-08 2차 검수 차단 F 로 기록용 통로에서 옮김).
   link_commit 은 하네스 저장소에 있는 커밋이고 그 committer 시각이 채택 답 시각 - SKEW 이상일 때만 받으며, 이미 이어진 커밋은 덮어쓰지 않는다.
 글: 탭은 빈칸으로 바꾸고 줄바꿈 · 그 밖의 제어 문자 · 방향 제어 문자(띠의 STRIP_RANGES 와 같은 BAD_RANGES) · 홀로 선 대리 문자가 있으면 거부한다.
-  앞뒤 빈칸을 떼고 빈칸 여럿은 하나로 줄인다. 제목 40자 · 요약 200자 · 예시 200자까지(문자 단위). 빈 글은 거부한다.
+  앞뒤 빈칸을 떼고 빈칸 여럿은 하나로 줄인다. 제목 40자 · 요약 200자 · 예시 200자 · 결정의 note 80자(커밋 제목 칸과 같다)까지(문자 단위). 빈 글은 거부한다.
 종료 코드: 0 성공 · 1 사용법 · 값 오류 · 2 등록부 없음 · 깨짐 · 3 거부(없는 계열 · 후보, 이미 씀 · 묶임, 물을 것 없음) · 4 잠금 실패 · 5 저장 실패
 쓰기는 같은 폴더의 잠금 파일(fcntl.flock, 최대 LOCK_WAIT 초) 안에서 등록부를 다시 읽고 임시 파일 → os.replace 로 바꿔 넣는다.
   깨진 JSON · 모르는 version · 꼴이 틀린 값 · 미래 시각 · 링크 파일은 «깨짐» 으로 읽고 어느 명령도 고치지 않는다.
@@ -90,6 +103,12 @@ SUBJECT_MAX = 80
 ANSWERS = ("adopt", "reject", "hold")
 FAM_KEYS = {"key", "title", "summary", "example", "asked", "asked_at", "asked_by", "created", "decisions"}
 DEC_KEYS = {"cycle", "mult", "answer", "at", "commit", "subject"}
+# WHY: 매니저가 스스로 정한 답을 가르는 선택 칸(2026-12-15 의뢰서 개정 3 · 계획 2026-12-15-manager-direct-family-fix.md 3절 묶음 나 4번). 옛 결정에는 없다.
+DEC_EXTRA = {"by", "note", "consulted"}
+BYS = ("user", "manager")
+VIAS = ("origin", "handoff", "none")
+SID8 = re.compile(r"[0-9a-f]{8}")
+OPTS = {"--by", "--note", "--consulted"}
 TOP_KEYS = {"version", "cycle", "seq", "families", "map", "base", "notice"}
 # WHY: 대장 545행(2026-12-08 실측)의 base · map 이 수십 KB 다. 4MiB 는 그 수십 배이고 넘으면 깨짐으로 읽어 python 이 큰 파일을 붙잡지 않게 한다.
 MAX_BYTES = 4 << 20
@@ -148,10 +167,40 @@ def key_ok(k):
 
 
 def valid_decision(d, now):
-    return (isinstance(d, dict) and set(d) == DEC_KEYS and is_ts(d["cycle"], now + SKEW) and type(d["mult"]) is int and d["mult"] >= ASK_STEP
+    return (isinstance(d, dict) and DEC_KEYS <= set(d) <= DEC_KEYS | DEC_EXTRA and is_ts(d["cycle"], now + SKEW) and type(d["mult"]) is int and d["mult"] >= ASK_STEP
             and d["mult"] % ASK_STEP == 0 and d["answer"] in ANSWERS and is_ts(d["at"], now + SKEW)
             and (d["commit"] is None or (isinstance(d["commit"], str) and HASH.fullmatch(d["commit"]) is not None))
             and (d["subject"] is None or (d["commit"] is not None and text_ok(d["subject"], SUBJECT_MAX))))
+
+
+def consult_ok(c):
+    if not isinstance(c, dict) or c.get("via") not in VIAS:
+        return False
+    keys = {"sid8", "via", "replied"} | ({"from"} if c["via"] == "handoff" else set())
+    return (set(c) == keys and all(isinstance(c[k], str) and SID8.fullmatch(c[k]) for k in keys - {"via", "replied"})
+            and type(c["replied"]) is bool and not (c["via"] == "none" and c["replied"]))
+
+
+def dec_by(d):
+    return "manager" if d.get("by") == "manager" else "user"
+
+
+def dec_note(d):
+    n = d.get("note")
+    return n if isinstance(n, str) and text_ok(n, SUBJECT_MAX) else None
+
+
+def dec_consulted(d):
+    # WHY: 항목은 물은 세션과 그 길(via)마다 하나다. 세션 단위로 세고(monthly), 한 세션이 원래 세션이면서 이어받은 세션일 수 있어 같은 sid8 의
+    #   항목이 여럿일 수 있다. 절차(skills/learn-from-feedback/SKILL.md § 계열 물음)대로 적으면 항목은 건이 나온 원래 세션마다 하나(origin ·
+    #   handoff · none 가운데 하나)다. 상한 50 은 new · add 한 번의
+    #   상한(MAX_IDS)을 빌려 온 값이고, 한 결정에서 원래 세션 50개까지를 덮는다(넘으면 쓰는 쪽이 거부한다).
+    c = d.get("consulted")
+    return c if isinstance(c, list) and len(c) <= MAX_IDS and all(consult_ok(x) for x in c) else []
+
+
+def dec_view(d):
+    return {**d, "by": dec_by(d), "note": dec_note(d), "consulted": dec_consulted(d)} if DEC_EXTRA & set(d) else d
 
 
 def valid_family(f, now):
@@ -510,7 +559,7 @@ def add_decision(f, d, cycle):
     f["decisions"].append(d)
 
 
-def answer_go(fid, mult, ans):
+def answer_go(fid, mult, ans, extra=None):
     def go(reg, reason, rows, now):
         if (rc := need(reg, reason)):
             return rc, None, None
@@ -519,13 +568,41 @@ def answer_go(fid, mult, ans):
             return refuse(f"없는 계열 {fid}")
         if mult > f["asked"]:
             return refuse(f"{fid} 는 아직 {mult}회 물음을 맡지 않았습니다(물은 배수 {f['asked']})")
-        add_decision(f, {"cycle": reg["cycle"], "mult": mult, "answer": ans, "at": now, "commit": None, "subject": None}, reg["cycle"])
+        add_decision(f, {"cycle": reg["cycle"], "mult": mult, "answer": ans, "at": now, "commit": None, "subject": None, **(extra or {})}, reg["cycle"])
         return 0, reg, f"{fid} {mult} {ans}"
     return go
 
 
 def mult_arg(v):
     return int(v) if isinstance(v, str) and MULT.fullmatch(v) and int(v) % ASK_STEP == 0 else None
+
+
+def extra_arg(opts, ans):
+    # NEVER: 선택 칸이 없으면 None 을 돌려 옛 꼴(여섯 칸)로 적는다. 빈 칸 셋을 붙이면 옛 호출의 등록부 글자가 바뀐다(계획 2026-12-15-manager-direct-family-fix.md 3절 묶음 나 4번).
+    if not opts:
+        return None
+    kv = dict(zip(opts[::2], opts[1::2]))
+    if len(opts) % 2 or len(kv) * 2 != len(opts) or not set(kv) <= OPTS:
+        return False
+    out = {"by": kv.get("--by", "user"), "note": None, "consulted": []}
+    if "--note" in kv:
+        out["note"] = clean_text(kv["--note"])
+        if not out["note"] or len(out["note"]) > SUBJECT_MAX:
+            return False
+    if out["by"] not in BYS or (out["by"] == "manager" and (out["note"] is None or ans not in ("adopt", "reject"))):
+        return False
+    if "--consulted" in kv:
+        for item in kv["--consulted"].split(","):
+            p = item.split(":")
+            if len(p) not in (3, 4) or p[2] not in ("yes", "no"):
+                return False
+            c = {"sid8": p[0], "via": p[1], "replied": p[2] == "yes", **({"from": p[3]} if len(p) == 4 else {})}
+            if not consult_ok(c) or c in out["consulted"]:
+                return False
+            out["consulted"].append(c)
+        if len(out["consulted"]) > MAX_IDS:
+            return False
+    return out
 
 
 # NEVER: 아래 세 함수(claim · record_adopt · link_commit)를 COMMANDS 에 넣지 않는다. 게이트에 막히는 scripts/feedback_review.py 의 family-claim · family-adopt · family-link 만 부른다.
@@ -550,11 +627,12 @@ def claim(sid):
     return locked(go)
 
 
-def record_adopt(fid, mult):
+def record_adopt(fid, mult, *opts):
     m = mult_arg(mult)
-    if not fam_ok(fid) or m is None:
-        return bad("사용법 family-adopt <계열> <3의 배수>")
-    return locked(answer_go(fid, m, "adopt"))
+    extra = extra_arg(list(opts), "adopt")
+    if not fam_ok(fid) or m is None or extra is False:
+        return bad("사용법 family-adopt <계열> <3의 배수>" + (" + 선택 칸 꼴은 scripts/feedback_family.py 머리" if opts else ""))
+    return locked(answer_go(fid, m, "adopt", extra))
 
 
 def git_commit_info(h):
@@ -632,8 +710,21 @@ def cmd_monthly(args):
             return 2, None, {"state": None, "reason": reason}
         sync(reg, rows, now)
         p, t, loose = classify(reg, rows)
-        return 0, reg, {"state": "ok", "cycle": reg["cycle"], "processed": p, "targets": t, "unassigned": len(loose),
-                        "counts": {"processed": len(p), "targets": len(t), "unassigned": len(loose)}}
+        out = {"state": "ok", "cycle": reg["cycle"], "processed": p, "targets": t, "unassigned": len(loose),
+               "counts": {"processed": len(p), "targets": len(t), "unassigned": len(loose)}}
+        # WHY: 그달(이번 주기)에 매니저가 정한 것을 월간 보고에서 사용자가 유지 · 되돌림 · 고침으로 다시 본다(2026-12-15 의뢰서 개정 3 제안 결과 4).
+        #   없으면 칸을 싣지 않아 옛 출력과 글자까지 같다.
+        #   consulted · replied 는 항목 수가 아니라 서로 다른 sid8 수다. 한 세션이 원래 세션이면서 이어받은 세션이면 항목이 둘이어도 물은 세션은 하나다
+        #   (계획 3절 묶음 나 5번, 2026-12-15 검수 지적). live 는 그 결정이 그 계열의 지금 살아 있는 답인지다. 기준은 processed · targets 와 같은
+        #   best_decision 하나다(배수가 큰 답 먼저, 같으면 나중에 적힌 답. 2026-12-15 재검수: «마지막에 적힌 답» 기준은 큰 배수 뒤 작은 배수 답에서 엇갈린다).
+        mine = [{"id": fid, "title": f["title"], "mult": d["mult"], "answer": d["answer"], "note": dec_note(d), "commit": d["commit"], "subject": d["subject"],
+                 "consulted": len({c["sid8"] for c in cs if c["via"] != "none"}), "replied": len({c["sid8"] for c in cs if c["replied"]}),
+                 "live": d is best}
+                for fid, f in sorted(reg["families"].items(), key=lambda kv: int(kv[0][4:])) for best in (best_decision(f, reg["cycle"]),)
+                for d in f["decisions"] if d["cycle"] == reg["cycle"] and dec_by(d) == "manager" for cs in (dec_consulted(d),)]
+        if mine:
+            out["manager"] = mine
+        return 0, reg, out
     return locked(go)
 
 
@@ -655,7 +746,7 @@ def cmd_show(args):
                for d in f["decisions"] if d["answer"] == "adopt" and d["commit"]]
     emit({"id": fid, "key": f["key"], "title": f["title"], "summary": f["summary"], "example": f["example"], "count": g["count"],
           "asked": f["asked"], "next_mult": nxt, "next_stage": stage_of(nxt), "cycle": reg["cycle"],
-          "decisions": [d for d in f["decisions"] if d["cycle"] == reg["cycle"]], "adopted": adopted, "ids": [r["id"] for r in g["rows"]],
+          "decisions": [dec_view(d) for d in f["decisions"] if d["cycle"] == reg["cycle"]], "adopted": adopted, "ids": [r["id"] for r in g["rows"]],
           "rows": [{"id": r["id"], "source": r["source"], "status": r["status"], "text": safe_text(r["text"]), "times": times_of(r)} for r in g["rows"][-10:]]})
     return 0
 
@@ -750,14 +841,15 @@ def cmd_describe(args):
 
 
 def cmd_answer(args):
-    if len(args) != 3:
+    if len(args) < 3:
         return None
-    fid, mult, ans = args
+    fid, mult, ans = args[:3]
     m = mult_arg(mult)
+    extra = extra_arg(args[3:], ans)
     # NEVER: 이 통로에서 채택(adopt)을 받지 않는다. 채택은 사용자의 «확정:» 답 뒤 게이트에 막히는 feedback_review.py family-adopt 로만 적는다.
-    if not fam_ok(fid) or m is None or ans not in ("reject", "hold"):
-        return bad("사용법 answer <계열> <3의 배수> reject|hold (채택은 feedback_review.py family-adopt)")
-    return locked(answer_go(fid, m, ans))
+    if not fam_ok(fid) or m is None or ans not in ("reject", "hold") or extra is False:
+        return bad("사용법 answer <계열> <3의 배수> reject|hold (채택은 feedback_review.py family-adopt)" + (" + 선택 칸 꼴은 scripts/feedback_family.py 머리" if args[3:] else ""))
+    return locked(answer_go(fid, m, ans, extra))
 
 
 COMMANDS = {"status": cmd_read("status"), "todo": cmd_read("todo"), "monthly": cmd_monthly, "show": cmd_show, "notice": cmd_notice,

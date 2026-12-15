@@ -17,15 +17,15 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parent.parent / "spawn-tree.sh"
-SID = "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d"
+SID = "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c"
 
 NOISE = [
     "backups/.claude.json.backup.1795494589804",
     "_audit/agent-prompts/.last-prune",
-    "_audit/agent-prompts/20261124/133513.931883922.2451923-9d9904f7-qa.txt",
+    "_audit/agent-prompts/20261124/133513.931883922.2451923-9d9d9d9d-qa.txt",
     "_audit/hook-deny.tsv.lock",
     "_audit/.hook-deny.Ab12Cd",
-    "_cache/hook-deny/9d9904f7.main.bash-write-check",
+    "_cache/hook-deny/9d9d9d9d.main.bash-write-check",
     "_cache/hook-deny/.pruned",
     "_cache/hook-deny/.tmp.Ab12Cd",
     "_cache/band/server.json",
@@ -46,7 +46,7 @@ NOISE = [
     f"_usage/propagate/ack/{SID}",
     f"_usage/propagate/asleep/{SID}",
     f"_usage/propagate/blocked/{SID}",
-    "file-history/0c7530cd/1d791d0fb7ada293@v224",
+    "file-history/0c0c0c0c/1d791d0fb7ada293@v224",
     "sessions/1234544.json",
     "_usage/candidates-attach-retry.lock",
     "tools/mem-guard/memguard.log",
@@ -101,13 +101,15 @@ PCG_LINE = "2026-11-24T00:00:00+00:00\tsid\tEdit\t등록 전 시작 세션이라
 NTFY_LINE = "2026-11-24T00:00:00Z\tsid\tstop\t200\t120\tsent\n"
 APG_LINE = "2026-11-24T09:00:00+09:00\tsid\tqa\tfull\t-\t0\tok\n"
 OVS_LINE = "2026-11-24 09:00\tharness\tcommit\tabc\tbasis\tmain\n"
+APW_LINE = "2026-12-15T09:00:00+09:00\tabcdef12\tqa\trm,redirect\tAgent\n"
 HD_HEADER = "time\tsession\tcaller\thook\ttool\tstreak\n"
-HD_LINE = "2026-11-24T09:00:00+0900\t9d9904f7\tmain\tbash-write-check\tBash\t1\n"
+HD_LINE = "2026-11-24T09:00:00+0900\t9d9d9d9d\tmain\tbash-write-check\tBash\t1\n"
 AUDIT = {
     "_audit/plan-confirm-gate.tsv": PCG_LINE,
     "_audit/ntfy-send.tsv": NTFY_LINE,
     "_audit/agent-prompt-gate.tsv": APG_LINE,
     "_audit/oversight.tsv": OVS_LINE,
+    "_usage/agent-spawn-warn.tsv": APW_LINE,
 }
 
 
@@ -474,6 +476,28 @@ def test_agent_prompt_gate_rotation_hint(st):
     (st.home / "_audit/agent-prompt-gate.tsv").write_text("")
     r = st.check()
     assert failed(r) and "agent-prompt-gate 회전" in r.stdout, r.stdout
+
+
+def test_spawn_warn_log_created_by_real_hook_passes(tmp_path):
+    s = make(tmp_path)
+    (s.home / "_usage/agent-spawn-warn.tsv").unlink()
+    t2 = s.tdir / ".spawn-tree-w"
+    assert s.sh("snapshot", str(t2), str(s.home)).returncode == 0
+    ti = {"subagent_type": "qa", "prompt": "`rm a`\n- git push\n", "description": "d"}
+    r = subprocess.run(["python3", str(SCRIPT.parent / "agent-prompt-gate.py")], check=False, capture_output=True, text=True,
+                       input=json.dumps({"tool_name": "Agent", "session_id": "abcdef1234", "tool_input": ti}),
+                       env={**os.environ, "HOME": str(s.home.parent)})
+    assert "additionalContext" in r.stdout, r
+    assert (s.home / "_usage/agent-spawn-warn.tsv").read_text().split("\t")[3] == "push_pull,rm"
+    r = s.check(t=t2)
+    assert passed(r) and "INFO 런타임 기록 신설" in r.stdout and "agent-spawn-warn.tsv" in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("bad", ["rm,run-anything", "", "rm,", "a\tb"])
+def test_spawn_warn_line_outside_vocabulary_fails(st, bad):
+    append(st.home / "_usage/agent-spawn-warn.tsv", APW_LINE.replace("rm,redirect", bad))
+    r = st.check()
+    assert failed(r) and "형식 밖 줄" in r.stdout, r.stdout
 
 
 def test_hook_deny_created_by_writer_passes(st):

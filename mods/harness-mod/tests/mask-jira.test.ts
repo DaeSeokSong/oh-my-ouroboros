@@ -200,7 +200,7 @@ test('Jira 줄: 조회 실패는 «Jira 조회 실패: …» 한 줄, 이슈가 
 })
 
 // ---- 렌더·눌림·명령 (엔진 검증) ----
-const SID = '0c7530cd-4cc9-47a1-9df0-ab9103f6e70d'
+const SID = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c'
 const SITE = {
   plugin: 'harness-mod',
   component: 'AbovePrompt',

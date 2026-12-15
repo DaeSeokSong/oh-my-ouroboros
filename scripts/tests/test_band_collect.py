@@ -60,21 +60,21 @@ def test_parse_mem_korean_locale_is_none():
 
 def test_read_sessions_whitelist_and_clean(tmp_path):
     (tmp_path / "111.json").write_text(json.dumps(
-        {"pid": 111, "sessionId": "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d",
+        {"pid": 111, "sessionId": "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c",
          "name": "[exp] Manager\x1b]0;x\x07", "status": "busy", "messagingSocketPath": "/run/x.sock"}))
     (tmp_path / "111.abc.key").write_text("SECRET")
     (tmp_path / "notes.json").write_text("{}")
     got = srv.read_sessions(tmp_path, alive=lambda pid: True)
-    assert got == [{"sid": "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d", "name": "[exp] Manager]0;x", "status": "busy",
+    assert got == [{"sid": "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c", "name": "[exp] Manager]0;x", "status": "busy",
                     "job": None, "job_state": None, "job_detail": None}]
 
 def test_read_sessions_job_id_only_8_hex(tmp_path):
     # WHY: 개정 20: 띠의 «제거» 버튼이 `claude rm <잡 id>` 에 쓰므로 8자리 16진만 싣는다.
-    for i, job in enumerate(("0c7530cd", "0c7530cd;rm", "0C7530CD", "0c7530cd\n", 12345678)):
+    for i, job in enumerate(("0c0c0c0c", "0c0c0c0c;rm", "0C0C0C0C", "0c0c0c0c\n", 12345678)):
         (tmp_path / f"{100 + i}.json").write_text(json.dumps(
-            {"pid": 100 + i, "sessionId": f"0c7530cd-4cc9-47a1-9df0-ab9103f6e7{i:02d}", "name": "n", "status": "idle", "jobId": job}))
+            {"pid": 100 + i, "sessionId": f"0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c{i:02d}", "name": "n", "status": "idle", "jobId": job}))
     got = srv.read_sessions(tmp_path, alive=lambda pid: True, jobs_dir=tmp_path / "nojobs")
-    assert [s["job"] for s in got] == ["0c7530cd", None, None, None, None]
+    assert [s["job"] for s in got] == ["0c0c0c0c", None, None, None, None]
 
 def test_read_sessions_skips_dead(tmp_path):
     (tmp_path / "222.json").write_text(json.dumps({"pid": 222, "sessionId": "a" * 8 + "-0000-0000-0000-" + "0" * 12, "name": "x", "status": "idle"}))
@@ -82,8 +82,8 @@ def test_read_sessions_skips_dead(tmp_path):
 
 def test_read_sessions_hides_spare_true_keeps_missing_or_false(tmp_path):
     # WHY: 2026-11-06: spare=true(데몬 예비 세션, 입력 전)는 claude agents 화면처럼 숨기고, 키 없음·False 는 포함한다.
-    sid = "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d"
-    (tmp_path / "301.json").write_text(json.dumps({"pid": 301, "sessionId": sid, "name": "0c7530cd", "status": "idle", "spare": True}))
+    sid = "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c"
+    (tmp_path / "301.json").write_text(json.dumps({"pid": 301, "sessionId": sid, "name": "0c0c0c0c", "status": "idle", "spare": True}))
     (tmp_path / "302.json").write_text(json.dumps({"pid": 302, "sessionId": sid, "name": "used", "status": "idle"}))
     (tmp_path / "303.json").write_text(json.dumps({"pid": 303, "sessionId": sid, "name": "f", "status": "idle", "spare": False}))
     got = srv.read_sessions(tmp_path, alive=lambda pid: True, jobs_dir=tmp_path / "nojobs")
@@ -133,7 +133,7 @@ def test_clean_strips_bidi_and_line_separators():
     assert srv.clean("a" + bad + "bc") == "abc"
 
 def test_read_sessions_skips_non_dict_symlink_and_oversize(tmp_path):
-    sid = "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d"
+    sid = "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c"
     (tmp_path / "1.json").write_text("[1,2]")
     (tmp_path / "2.json").write_text(json.dumps({"pid": 2, "sessionId": sid, "name": "x" * 2_000_000}))
     real = tmp_path / "real.txt"; real.write_text(json.dumps({"pid": 3, "sessionId": sid, "name": "link", "status": "busy"}))
@@ -940,7 +940,7 @@ def test_read_watcher_pids_only_own_user_processes(monkeypatch):
     monkeypatch.setattr(srv, "_read_proc", lambda pid, name, limit: "bash\0" + w + "\0" + procs[pid][0])
     assert srv.read_watcher_pids() == {77}
 
-JOB_ID = "0c7530cd"
+JOB_ID = "0c0c0c0c"
 
 def test_job_fields_keeps_only_state_and_detail():
     obj = {"state": "working", "detail": "추론 결과 확인", "intent": "SECRET", "bridgeOwnerAccountUuid": "u", "sessionId": "s"}
@@ -965,7 +965,7 @@ def test_read_job_state_rejects_bad_ids_symlinks_and_size(tmp_path):
     jobs = _job(tmp_path)
     assert srv.read_job_state(jobs, JOB_ID) == {"job_state": "working", "job_detail": "d"}
     none = {"job_state": None, "job_detail": None}
-    for bad in ("../x", "0C7530CD", "0c7530c", "0c7530cdd", "0c7530cd\n", None, 5):
+    for bad in ("../x", "0C0C0C0C", "0c0c0c0", "0c0c0c0cd", "0c0c0c0c\n", None, 5):
         assert srv.read_job_state(jobs, bad) == none
     real = tmp_path / "real.json"; real.write_text(json.dumps({"state": "working"}))
     d2 = jobs / "aaaaaaaa"; d2.mkdir(); os.symlink(real, d2 / "state.json")
@@ -980,7 +980,7 @@ def test_read_job_state_rejects_bad_ids_symlinks_and_size(tmp_path):
 
 def test_read_sessions_attaches_job_state(tmp_path):
     jobs = _job(tmp_path)
-    sid = "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d"
+    sid = "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c"
     sess = tmp_path / "sess"; sess.mkdir()
     (sess / "1.json").write_text(json.dumps({"pid": 1, "sessionId": sid, "name": "n", "status": "shell", "jobId": JOB_ID}))
     (sess / "2.json").write_text(json.dumps({"pid": 2, "sessionId": sid, "name": "m", "status": "idle", "jobId": "../../etc"}))
@@ -1056,8 +1056,8 @@ def _task(folder, n, status, subject):
     (folder / f"{n}.json").write_text(json.dumps({"id": str(n), "subject": subject, "status": status, "blocks": [], "blockedBy": []}))
 
 def test_todos_counts_and_items(tmp_path):
-    sid = "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d"
-    f = tmp_path / "session-0c7530cd"; f.mkdir()
+    sid = "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c"
+    f = tmp_path / "session-0c0c0c0c"; f.mkdir()
     for i in range(1, 33):
         _task(f, i, "completed", f"done {i}")
     _task(f, 33, "pending", "open a")
@@ -1073,13 +1073,13 @@ def test_todos_counts_and_items(tmp_path):
     assert [x["state"] for x in got["items"]] == ["doing", "doing", "open", "open"]
 
 def test_todos_none_without_folder_or_bad_sid(tmp_path):
-    assert wrk.todos("0c7530cd-4cc9-47a1-9df0-ab9103f6e70d", tmp_path) is None
+    assert wrk.todos("0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c", tmp_path) is None
     assert wrk.todos("../etc", tmp_path) is None
     assert wrk.todos(None, tmp_path) is None
 
 def test_todos_skips_symlink_and_oversize(tmp_path):
-    sid = "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d"
-    f = tmp_path / "session-0c7530cd"; f.mkdir()
+    sid = "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c"
+    f = tmp_path / "session-0c0c0c0c"; f.mkdir()
     real = tmp_path / "real.json"; real.write_text(json.dumps({"status": "pending", "subject": "link"}))
     (f / "1.json").symlink_to(real)
     (f / "2.json").write_text(json.dumps({"status": "pending", "subject": "x" * 70000}))
@@ -1089,8 +1089,8 @@ def test_todos_skips_symlink_and_oversize(tmp_path):
 
 
 def test_todos_doing_kept_when_many_open_before_it(tmp_path):
-    sid = "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d"
-    f = tmp_path / "session-0c7530cd"; f.mkdir()
+    sid = "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c"
+    f = tmp_path / "session-0c0c0c0c"; f.mkdir()
     for i in range(1, 14):
         _task(f, i, "pending", f"open {i}")
     _task(f, 14, "in_progress", "late doing")
@@ -1294,7 +1294,7 @@ def test_work_main_off_file_skips_ps(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(wrk, "SESS_DIR", tmp_path / "nosess")
     monkeypatch.setattr(wrk, "TASKS_DIR", tmp_path / "notasks")
     _no_children(monkeypatch)
-    monkeypatch.setattr(sys, "argv", ["x", "--session-id", "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d", "--cwd", "relative"])
+    monkeypatch.setattr(sys, "argv", ["x", "--session-id", "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c", "--cwd", "relative"])
     wrk.main()
     assert json.loads(capsys.readouterr().out) == {"codex": None, "grok": None, "train": None, "todos": None}
 
@@ -1302,7 +1302,7 @@ def test_work_ps_inflight_blocks_ps_then_recovers(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(wrk, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(wrk, "SESS_DIR", tmp_path / "nosess")
     monkeypatch.setattr(wrk, "TASKS_DIR", tmp_path / "notasks")
-    monkeypatch.setattr(sys, "argv", ["x", "--session-id", "0c7530cd-4cc9-47a1-9df0-ab9103f6e70d", "--cwd", "relative"])
+    monkeypatch.setattr(sys, "argv", ["x", "--session-id", "0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c", "--cwd", "relative"])
     p = _named_sleep(tmp_path, "ps")
     try:
         (tmp_path / "work_ps.inflight").write_text(json.dumps({"pid": p.pid, "comm": "ps"}))

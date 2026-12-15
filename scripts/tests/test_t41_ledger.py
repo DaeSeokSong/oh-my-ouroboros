@@ -182,7 +182,7 @@ def build_join_home(tmp, last_text, coders=True):
 def test_join():
     stop = str(SCRIPTS / "t41-subagent-stop.sh")
     with tempfile.TemporaryDirectory() as tmp:
-        home, sess, rtp, _ = build_join_home(tmp, "RESULT: FAIL 2건")
+        home, sess, rtp, _ = build_join_home(tmp, "RESULT: FAIL 2건 target=coder")
         run(["bash", stop], home, payload=stop_payload(sess, rtp))
         rows = ledger_rows(home)
         c1 = os.path.realpath(rtp.parent / "agent-c1.jsonl")
@@ -210,22 +210,22 @@ def test_join():
         r = ledger_cmd(home, "transcript", rows[0]["id"] if rows else "")
         check("2 조인: 행위자 빈 칸이면 transcript exit 2(제외)", r.returncode == 2, str(r.returncode))
     with tempfile.TemporaryDirectory() as tmp:
-        home, sess, rtp, t0 = build_join_home(tmp, "RESULT: FAIL 1", coders=False)
+        home, sess, rtp, t0 = build_join_home(tmp, "RESULT: FAIL 1 target=coder", coders=False)
         write_agent(rtp.parent, "c5", {"agentType": "coder"}, mtime=t0 + 50)
         run(["bash", stop], home, payload=stop_payload(sess, rtp))
         rows = ledger_rows(home)
         check("2 조인: 시각 조건(수정 시각 ≤ 보고 시작)을 못 채우면 빈 칸", len(rows) == 1 and rows[0]["actor"] == "", str(rows))
     with tempfile.TemporaryDirectory() as tmp:
-        home, sess, rtp, t0 = build_join_home(tmp, "RESULT: FAIL 1", coders=False)
+        home, sess, rtp, t0 = build_join_home(tmp, "RESULT: FAIL 1 target=coder", coders=False)
         write_agent(rtp.parent, "tm", {"agentType": "rev-x", "customAgentType": "coder", "name": "rev-x"}, mtime=t0 - 20)
         run(["bash", stop], home, payload=stop_payload(sess, rtp))
         rows = ledger_rows(home)
         check("2 조인: teammate 는 customAgentType 으로 찾는다", len(rows) == 1 and rows[0]["actor"] == "agent-tm", str(rows))
     with tempfile.TemporaryDirectory() as tmp:
-        home, sess, rtp, _ = build_join_home(tmp, "RESULT: FAIL 1")
+        home, sess, rtp, _ = build_join_home(tmp, "RESULT: FAIL 1 target=coder")
         payload = {"tool_name": "Agent", "session_id": "S", "transcript_path": str(sess),
                    "tool_input": {"subagent_type": "qa", "description": "검수"},
-                   "tool_response": "검증 요약\nRESULT: FAIL 1\nagentId: q1 (use SendMessage with to: 'q1' to continue this agent)"}
+                   "tool_response": "검증 요약\nRESULT: FAIL 1 target=coder\nagentId: q1 (use SendMessage with to: 'q1' to continue this agent)"}
         run(["bash", str(SCRIPTS / "agent-spawn-log.sh"), "post"], home, payload=payload)
         rows = ledger_rows(home)
         check("2 조인: 동기 경로(agentId → subagents/agent-<id>.jsonl)도 행위자 coder", len(rows) == 1 and rows[0]["actor"] == "agent-c1"
@@ -234,18 +234,18 @@ def test_join():
         check("2 두 훅 순서 post → stop: history 1줄 · 대장 1행", len(history_t41(home)) == 1 and len(ledger_rows(home)) == 1,
               f"{history_t41(home)} {ledger_rows(home)}")
     with tempfile.TemporaryDirectory() as tmp:
-        home, sess, rtp, _ = build_join_home(tmp, "RESULT: FAIL 1")
+        home, sess, rtp, _ = build_join_home(tmp, "RESULT: FAIL 1 target=coder")
         run(["bash", str(SCRIPTS / "t41-subagent-stop.sh")], home, payload=stop_payload(sess, rtp))
         payload = {"tool_name": "Agent", "session_id": "S", "transcript_path": str(sess),
-                   "tool_input": {"subagent_type": "qa", "description": "검수"}, "tool_response": "RESULT: FAIL 1\nagentId: q1"}
+                   "tool_input": {"subagent_type": "qa", "description": "검수"}, "tool_response": "RESULT: FAIL 1 target=coder\nagentId: q1"}
         run(["bash", str(SCRIPTS / "agent-spawn-log.sh"), "post"], home, payload=payload)
         rows = ledger_rows(home)
         check("2 두 훅 순서 stop → post: history 1줄 · 대장 1행(먼저 쓴 async)", len(history_t41(home)) == 1 and len(rows) == 1
               and rows[0]["path"] == "async", f"{history_t41(home)} {rows}")
     with tempfile.TemporaryDirectory() as tmp:
-        home, sess, rtp, _ = build_join_home(tmp, "RESULT: FAIL 1")
+        home, sess, rtp, _ = build_join_home(tmp, "RESULT: FAIL 1 target=coder")
         payload = {"tool_name": "Agent", "session_id": "S", "transcript_path": str(sess),
-                   "tool_input": {"subagent_type": "qa"}, "tool_response": {"agentId": "../../x", "content": "RESULT: FAIL 1"}}
+                   "tool_input": {"subagent_type": "qa"}, "tool_response": {"agentId": "../../x", "content": "RESULT: FAIL 1 target=coder"}}
         run(["bash", str(SCRIPTS / "agent-spawn-log.sh"), "post"], home, payload=payload)
         rows = ledger_rows(home)
         check("2 동기 경로: agentId 에 `/`·`..` 이 있으면 행위자 빈 칸(history 는 기록)", len(rows) == 1 and rows[0]["actor"] == ""
@@ -270,7 +270,7 @@ def test_join_review():
         check("2 자기 귀속 표지: target=<같은 역할> 은 자신이 아니라 앞선 같은 역할 소집", len(rows) == 1 and rows[0]["actor"] == "agent-q0"
               and rows[0]["n_cand"] == "1", str(rows))
     with tempfile.TemporaryDirectory() as tmp:
-        home, sess, rtp, t0 = build_join_home(tmp, "RESULT: FAIL 1")
+        home, sess, rtp, t0 = build_join_home(tmp, "RESULT: FAIL 1 target=coder")
         (rtp.parent / "agent-a0.jsonl").write_text("{}\n", encoding="utf-8")
         os.utime(rtp.parent / "agent-a0.jsonl", (t0 - 50, t0 - 50))
         (rtp.parent / "agent-a0.meta.json").write_text('{"agentType": "coder", bad', encoding="utf-8")
@@ -279,7 +279,7 @@ def test_join_review():
         check("2 깨진 meta 는 그 파일만 건너뛴다(뒤의 coder 를 찾음)", len(rows) == 1 and rows[0]["actor"] == "agent-c1" and rows[0]["n_cand"] == "2",
               str(rows))
     with tempfile.TemporaryDirectory() as tmp:
-        home, sess, rtp, t0 = build_join_home(tmp, "RESULT: FAIL 1")
+        home, sess, rtp, t0 = build_join_home(tmp, "RESULT: FAIL 1 target=coder")
         lk = rtp.parent / "agent-c3.jsonl"
         lk.symlink_to(rtp.parent / "agent-c0.jsonl")
         os.utime(lk, (t0 - 5, t0 - 5), follow_symlinks=False)
@@ -409,15 +409,16 @@ def test_perms():
         t41 = history_t41(home)
         check("4 안정성: jq 실패면 id 없이 기록, exit 0", r.returncode == 0 and len(t41) == 1 and "[t41id:" not in t41[0], f"{t41} {r.stderr[:200]}")
     with tempfile.TemporaryDirectory() as tmp:
-        home, sess, rtp, _ = build_join_home(Path(tmp) / "h", "RESULT: FAIL 1")
+        home, sess, rtp, _ = build_join_home(Path(tmp) / "h", "RESULT: FAIL 1 target=coder")
         real_jq = shutil.which("jq")
         sd = shim(Path(tmp) / "shim", "jq", f'case "$*" in *customAgentType*) sleep 4 ;; esac\nexec "{real_jq}" "$@"\n')
         t = time.time()
         r = run(["bash", str(SCRIPTS / "t41-subagent-stop.sh")], home, path_prefix=str(sd), payload=stop_payload(sess, rtp))
         el = time.time() - t
         rows = ledger_rows(home)
-        check("4 안정성: find-actor 시간 초과면 2초대에 끝나고 행위자 빈 칸 + id 기록",
-              el < 3.8 and r.returncode == 0 and len(rows) == 1 and rows[0]["actor"] == "" and len(history_t41(home)) == 1,
+        # WHY: 2026-12-15 CT-039 the hook waits 2 s before reading, so the limit is 3.8 + 2.
+        check("4 안정성: find-actor 시간 초과면 (읽기 전 2초 대기 뒤) 2초대에 끝나고 행위자 빈 칸 + id 기록",
+              el < 5.8 and r.returncode == 0 and len(rows) == 1 and rows[0]["actor"] == "" and len(history_t41(home)) == 1,
               f"{el:.2f}s {rows} {r.stderr[:200]}")
 
 
@@ -469,9 +470,9 @@ def test_compat():
         (uhome / ".claude/_audit/history.md").write_text(hist, encoding="utf-8")
         r = subprocess.run(["bash", str(uhome / ".claude/scripts/harness-usage-check.sh")], capture_output=True, text=True,
                            env=dict(os.environ, HOME=str(uhome)), cwd=str(proj), timeout=90, check=False)
-        check("6 호환: T41_REPEAT «coder/구현 정확성 ×3» 그대로", "T41_REPEAT: coder/구현 정확성 ×3" in r.stdout, r.stdout[-600:])
+        check("6 호환: T41_REPEAT «unattributed/구현 정확성 ×3» 그대로", "T41_REPEAT: unattributed/구현 정확성 ×3" in r.stdout, r.stdout[-600:])
         cand = (home / ".claude/_evolve/candidates.tsv").read_text(encoding="utf-8")
-        check("6 호환: 후보 요약에 id 가 없다(자동 기록은 월별 집계 1줄 ×3, 2026-12-08)", "t41id" not in cand and cand.count("coder/구현 정확성:") == 1 and " ×3\t" in cand, cand)
+        check("6 호환: 후보 요약에 id 가 없다(자동 기록은 월별 집계 1줄 ×3, 2026-12-08)", "t41id" not in cand and cand.count("unattributed/구현 정확성:") == 1 and " ×3\t" in cand, cand)
         key = (home / ".claude/_usage/t41-recent.tsv").read_text(encoding="utf-8")
         check("6 호환: 10분 억제 키에 id 가 없다", "t41id" not in key, key)
         r = append(home, "--from", "qa", "--signal", "from=qa | RESULT: FAIL r0")
@@ -509,8 +510,31 @@ def test_context_axes():
               and "방향 이탈(지시문에 있었는데" in r.stderr, r.stderr)
 
 
+KEYS11 = ["id", "ts", "session", "reporter", "actor", "actor_tp", "role", "dim", "path", "gap_s", "n_cand"]
+
+
+# REF: intent 2026-12-15-t41-attribute-by-review-target 기준 2 · 3(대장 칸 cause, 9인자 호출 호환, 행위자 빈 칸).
+def test_cause_column():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = make_home(tmp)
+        base = ["add", "S", "r", "", "", "coder", "결과 실패", "auto", "", ""]
+        rcs = [ledger_cmd(home, *base).returncode, ledger_cmd(home, *base, "").returncode, ledger_cmd(home, *base, "boundary").returncode,
+               ledger_cmd(home, *base, "a", "b").returncode]
+        rows = ledger_rows(home)
+        check("cause 칸: 9인자 · 빈 값은 칸 11개 그대로, 값이 있으면 끝에 cause, 11인자는 거부",
+              rcs == [0, 0, 0, 1] and len(rows) == 3 and list(rows[0]) == KEYS11 and list(rows[1]) == KEYS11
+              and list(rows[2]) == [*KEYS11, "cause"] and rows[2]["cause"] == "boundary", f"{rcs} {rows}")
+    with tempfile.TemporaryDirectory() as tmp:
+        home, sess, rtp, _ = build_join_home(tmp, "RESULT: FAIL 2건 cause=spec-gap")
+        run(["bash", str(SCRIPTS / "t41-subagent-stop.sh")], home, payload=stop_payload(sess, rtp))
+        rows = ledger_rows(home)
+        check("2 조인: qa FAIL(target 없음) → unattributed, coder 후보가 있어도 행위자 · n_cand 빈 칸, cause 는 남음",
+              len(rows) == 1 and rows[0]["role"] == "unattributed" and rows[0]["actor"] == "" and rows[0]["n_cand"] == ""
+              and rows[0]["cause"] == "spec-gap" and len(history_t41(home)) == 1, str(rows))
+
+
 ALL_TESTS = (test_id, test_join, test_join_review, test_paths, test_perms, test_concurrency, test_compat, test_stats_breakdown,
-             test_context_axes)
+             test_context_axes, test_cause_column)
 # WHY: 인자로 함수 이름을 주면 그것만 돈다(scripts/tests/test_t41_ledger_mutation.py 가 변형마다 해당 시험만 돌리려고 쓴다).
 for fn in ALL_TESTS:
     if len(sys.argv) < 2 or fn.__name__ in sys.argv[1:]:

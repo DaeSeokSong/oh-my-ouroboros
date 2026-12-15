@@ -102,3 +102,74 @@ def test_huge_handback_finishes_in_time(home, tmp_path):
     t41 = run_hook(home, tmp_path, [USER_GO, H(big), USER_RESULT])
     assert time.monotonic() - t0 < 10
     assert len(t41) == 1 and "RESULT: FAIL 9" in t41[0]
+
+
+# WHY: CT-039(2026-12-15) the final report line can reach the transcript after the hook starts (observed lag < 0.5 s).
+def run_hook_late(home, tmp_path, entries, late, payload=None, path=None):
+    tp = tmp_path / "agent-x.jsonl"
+    tp.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries), encoding="utf-8")
+    env = dict(os.environ, HOME=str(home), **({"PATH": path} if path else {}))
+    payload = payload or {"hook_event_name": "SubagentStop", "agent_type": "qa", "agent_transcript_path": str(tp)}
+    t0 = time.monotonic()
+    p = subprocess.Popen(["bash", str(HOOK)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, env=env, cwd=str(SCRIPTS.parent))
+    p.stdin.write(json.dumps(payload))
+    p.stdin.close()
+    if late is not None:
+        time.sleep(0.5)
+        with tp.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(late, ensure_ascii=False) + "\n")
+    rc = p.wait(timeout=30)
+    dt = time.monotonic() - t0
+    hist = (home / ".claude/_audit/history.md").read_text(encoding="utf-8").splitlines()
+    return rc, dt, [ln for ln in hist if "T41:" in ln]
+
+
+def test_late_fail_report_is_recorded(home, tmp_path):
+    rc, dt, t41 = run_hook_late(home, tmp_path, [USER_GO, T("중간 경과")], H("요약\nRESULT: FAIL 늦게 쓰인 보고"))
+    assert rc == 0
+    assert len(t41) == 1 and "RESULT: FAIL 늦게 쓰인 보고" in t41[0], t41
+    assert dt >= 2, dt
+
+
+def test_resumed_agent_old_fail_not_rerecorded(home, tmp_path):
+    rc, _, t41 = run_hook_late(home, tmp_path, [USER_GO, H("RESULT: FAIL 앞 회차"), USER_RESULT, USER_GO],
+                               H("RESULT: PASS"))
+    assert rc == 0 and t41 == [], t41
+
+
+def test_missing_transcript_does_not_wait(home, tmp_path):
+    rc, dt, t41 = run_hook_late(home, tmp_path, [], None, payload={
+        "hook_event_name": "SubagentStop", "agent_type": "qa", "agent_transcript_path": str(tmp_path / "none.jsonl")})
+    assert rc == 0 and t41 == [] and dt < 1, dt
+
+
+def test_empty_input_does_not_wait(home):
+    t0 = time.monotonic()
+    r = subprocess.run(["bash", str(HOOK)], input="", capture_output=True, text=True,
+                       env=dict(os.environ, HOME=str(home)), cwd=str(SCRIPTS.parent), check=False)
+    assert r.returncode == 0 and time.monotonic() - t0 < 1
+
+
+def test_no_jq_does_not_wait(home, tmp_path):
+    b = tmp_path / "bin"
+    b.mkdir()
+    for c in ("cat", "sleep"):
+        (b / c).symlink_to(f"/bin/{c}")
+    tp = tmp_path / "agent-x.jsonl"
+    tp.write_text(json.dumps(H("RESULT: FAIL 1")) + "\n", encoding="utf-8")
+    t0 = time.monotonic()
+    r = subprocess.run(["/bin/bash", str(HOOK)], capture_output=True, text=True, check=False,
+                       env=dict(os.environ, HOME=str(home), PATH=str(b)), cwd=str(SCRIPTS.parent),
+                       input=json.dumps({"agent_type": "qa", "agent_transcript_path": str(tp)}))
+    assert r.returncode == 0 and time.monotonic() - t0 < 1
+
+
+def test_failing_sleep_still_reads_and_records(home, tmp_path):
+    b = tmp_path / "bin"
+    b.mkdir()
+    (b / "sleep").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    (b / "sleep").chmod(0o755)
+    rc, _, t41 = run_hook_late(home, tmp_path, [USER_GO, H("RESULT: FAIL 잠 실패")], None,
+                               path=f"{b}:{os.environ['PATH']}")
+    assert rc == 0 and len(t41) == 1 and "RESULT: FAIL 잠 실패" in t41[0], t41

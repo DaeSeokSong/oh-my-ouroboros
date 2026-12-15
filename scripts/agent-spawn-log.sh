@@ -7,13 +7,31 @@
 #   pre: 지시문 본문을 가려 _audit/agent-prompts/<YYYYMMDD>/<HHMMSS.나노초.PID>-<세션 8자>-<타입>.txt 에 새 파일로 남긴다(폴더 700 · 파일 600,
 #     intent/2026-11-24-harness-review-six-items.md W4). 가린 본문이 204,800 바이트를 넘으면 앞부분만 남긴다(바이트 절단이라 마지막 글자가 깨질 수 있다).
 #     하루 1회 30일보다 오래된 날짜 폴더를 지운다. 실패는 조용히 무시한다.
-#   post: 소집 결과의 실패 신호를 t41-append.sh 로 넘긴다(기록은 후보이고 약점 확정은 사람·모델 몫이다).
+#   post: 소집 결과의 실패 신호를 scripts/t41-basis-check.sh 로 대조한 뒤 t41-append.sh 로 넘긴다(기록은 후보이고 약점 확정은 사람·모델 몫이다).
 # 무결성: 이 로그는 신뢰 경계 밖이다. 분모는 "훅이 남긴 기록"이지 위조 불가 증거가 아니며, 감사 판정은 세션 transcript · git 이력과 교차해 내린다.
 # REF: knowledge/harness/code-history/scripts__agent-spawn-log.sh.md
 PHASE="${1:-pre}"
 LOG="$HOME/.claude/_audit/agent-spawn.log"
 INPUT=$(cat)
 san() { tr '\t\n\r' '   ' | cut -c1-"$1"; }
+# WHY: 80자로 자르기 전에 첫 target= · 첫 cause= 를 판정 토큰 바로 뒤로 옮긴다. 줄 끝의 귀속 토큰이 잘려 만든 쪽을 잃었다
+#   (intent 2026-12-15-t41-attribute-by-review-target). 토큰이 없거나 판정 머리를 못 찾으면 줄을 글자 그대로 낸다.
+# NEVER: 이 함수를 이 파일에서만 고치지 않는다. t41-subagent-stop.sh 에 같은 글자의 함수가 있다.
+t41_hoist() {
+    local l h r t="" c="" a
+    local kx='^([[:space:]]*(RESULT|STATUS|status|판정)[[:space:]]*[:=][[:space:]]*[A-Za-z_]+(\([^)]*\))?)([^A-Za-z_(].*)?$'
+    local bx='^([[:space:]]*(FAIL|BLOCKED|NEEDS_CONTEXT|REJECT)(\([^)]*\))?)([^A-Za-z_(].*)?$'
+    # WHY: 토큰 규칙은 t41-append.sh 의 판독과 같은 글자다(target= 은 앞 경계 없음, cause= 는 줄 머리 · 공백 뒤만). 판정 머리(괄호 덧글)에
+    #   이미 토큰이 있으면 그 종류는 옮기지 않는다. 읽는 쪽은 머리의 것을 먼저 고르므로 옮기면 서로 다른 토큰을 고르게 된다.
+    local tx='target=[A-Za-z0-9_-]+' cx='(^|[[:space:]])cause=[A-Za-z0-9_-]*' m
+    IFS= read -r l || [ -n "$l" ] || return 0
+    if [[ "$l" =~ $kx ]] || [[ "$l" =~ $bx ]]; then
+        h=${BASH_REMATCH[1]}; r=${BASH_REMATCH[4]}
+        if ! [[ "$h" =~ $tx ]] && [[ "$r" =~ $tx ]]; then t=${BASH_REMATCH[0]}; a=${r%%"$t"*}; r="${a%[[:space:]]}${r#*"$t"}"; fi
+        if ! [[ "$h" =~ $cx ]] && [[ "$r" =~ $cx ]]; then m=${BASH_REMATCH[0]}; c=${m#[[:space:]]}; r="${r%%"$m"*}${r#*"$m"}"; fi
+    fi
+    if [ -n "$t$c" ]; then printf '%s\n' "$h${t:+ $t}${c:+ $c}$r"; else printf '%s\n' "$l"; fi
+}
 TYPE=$(printf '%s' "$INPUT" | jq -r '.tool_input.subagent_type // "general-purpose"' 2>/dev/null | san 40)
 NAME=$(printf '%s' "$INPUT" | jq -r '.tool_input.name // "-"' 2>/dev/null | san 40)
 MODEL=$(printf '%s' "$INPUT" | jq -r '.tool_input.model // "inherit"' 2>/dev/null | san 20)
@@ -113,14 +131,28 @@ if [ "$PHASE" = "post" ]; then
     #   `RESULT:` 등 접두형은 줄 첫머리가 단독형이 아니라 이 거름에 걸리지 않는다.
     T41_NARR_RX='^[[:space:]]*(FAIL|BLOCKED|NEEDS_CONTEXT)[[:space:]]*(이|가|은|는|을|를|로|으로|와|과|도|만|의|에|에서|이면|면|이라면|라면|이나|나|이고|이거나|이며|이라|라|인|일|이든|든|시|때)([[:space:][:punct:]]|$)'
     if [ -n "$RESP" ] && ! printf '%s\n' "$RESP" | grep -qE "$ASYNC_RX"; then
+        # WHY: 응답의 agentId 와 `<세션>/subagents/agent-<id>.jsonl` 파일 이름이 같다(2026-11-16 실측).
+        #   id 는 영숫자만 받아 경로 조립에 `/`·`..` 이 끼지 않게 한다. 접두 · 링크 검사는 t41-ledger.sh 가 한다.
+        STP=$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null)
+        AID=$(printf '%s' "$INPUT" | jq -r '.tool_response | objects | .agentId // empty' 2>/dev/null)
+        [ -n "$AID" ] || AID=$(printf '%s\n' "$RESP" | grep -oE 'agentId: [A-Za-z0-9]+' | tail -1 | cut -d' ' -f2)
+        RTP=""
+        case "$AID" in ''|*[!A-Za-z0-9]*) ;; *) case "$STP" in *.jsonl) RTP="${STP%.jsonl}/subagents/agent-${AID}.jsonl" ;; esac ;; esac
         # WHY: t41-subagent-stop.sh 와 같은 판정이다(2026-10-01 P6 검수). 마지막 RESULT 줄이 DONE·PASS 면 본문 행두 «FAIL»은 신호가 아니고,
         # «FAIL 0건»·«FAIL: 없음» 같은 0건 보고는 신호에서 뺀다.
         RESULT_LINE=$(printf '%s\n' "$RESP" | LC_ALL=C.utf8 grep -E '^[[:space:]]*RESULT[[:space:]]*[:=]' | tail -1)
         if [ -n "$RESULT_LINE" ]; then
-            SIGNAL=$(printf '%s\n' "$RESULT_LINE" | LC_ALL=C.utf8 grep -E "$T41_RX" | head -1 | san 80)
+            SIGNAL=$(printf '%s\n' "$RESULT_LINE" | LC_ALL=C.utf8 grep -E "$T41_RX" | head -1)
         else
             SIGNAL=$(printf '%s\n' "$RESP" | LC_ALL=C.utf8 grep -E "$T41_RX" | LC_ALL=C.utf8 grep -v -E "$T41_NARR_RX" \
-                | LC_ALL=C.utf8 grep -v -E '(FAIL|BLOCKED|NEEDS_CONTEXT|REJECT)[[:space:]]*[:=]?[[:space:]]*(0|없음|none|zero)([^0-9A-Za-z]|$)' | head -1 | san 80)
+                | LC_ALL=C.utf8 grep -v -E '(FAIL|BLOCKED|NEEDS_CONTEXT|REJECT)[[:space:]]*[:=]?[[:space:]]*(0|없음|none|zero)([^0-9A-Za-z]|$)' | head -1)
+        fi
+        # WHY: «기준 문서와 다름» 표기(stop=basis-conflict basis=<경로>)는 80자로 자르기 전에 맡기는 글과 대조하고 경로를 지운다
+        #   (계획 docs/superpowers/plans/2026-12-15-t41-stop-reason.md 3절 2). 확인 스크립트가 빈 출력을 내면 줄을 그대로 쓴다.
+        #   t41-subagent-stop.sh 에 같은 호출이 있다.
+        if [ -n "$SIGNAL" ]; then
+            B=$(printf '%s\n' "$SIGNAL" | bash "$HOME/.claude/scripts/t41-basis-check.sh" "$RTP" 2>/dev/null) && [ -n "$B" ] && SIGNAL=$B
+            SIGNAL=$(printf '%s\n' "$SIGNAL" | t41_hoist | san 80)
         fi
         # WHY: san() 이 jq 출력의 끝 개행까지 공백으로 바꾸므로 TYPE 은 "coder " 꼴이다. 안 다듬으면
         # scripts/t41-append.sh 의 agents/<role>.md 검증이 전부 실패한다.
@@ -132,14 +164,7 @@ if [ "$PHASE" = "post" ]; then
         if [ -n "$SIGNAL" ] && [ -n "$ROLE_T" ] && . "$HOME/.claude/scripts/t41-mask.sh" 2>/dev/null; then
             SIGNAL=$(printf '%s' "$SIGNAL" | mask_cut 80)
             DESC40=$(printf '%s' "$INPUT" | jq -r '.tool_input.description // ""' 2>/dev/null | mask_cut 40 | sed 's/[[:space:]]*$//')
-            # WHY: 응답의 agentId 와 `<세션>/subagents/agent-<id>.jsonl` 파일 이름이 같다(2026-11-16 실측).
-            #   id 는 영숫자만 받아 경로 조립에 `/`·`..` 이 끼지 않게 한다. 접두 · 링크 검사는 t41-ledger.sh 가 한다.
-            STP=$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null)
             SID=$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null)
-            AID=$(printf '%s' "$INPUT" | jq -r '.tool_response | objects | .agentId // empty' 2>/dev/null)
-            [ -n "$AID" ] || AID=$(printf '%s\n' "$RESP" | grep -oE 'agentId: [A-Za-z0-9]+' | tail -1 | cut -d' ' -f2)
-            RTP=""
-            case "$AID" in ''|*[!A-Za-z0-9]*) ;; *) case "$STP" in *.jsonl) RTP="${STP%.jsonl}/subagents/agent-${AID}.jsonl" ;; esac ;; esac
             [ -n "$SIGNAL" ] && T41_REPORTER_TP="$RTP" T41_SESSION_ID="$SID" T41_PATH_KIND=sync \
                 bash "$HOME/.claude/scripts/t41-append.sh" --from "$ROLE_T" --signal "${DESC40:+$DESC40 | }from=$ROLE_T | $SIGNAL" >/dev/null
         fi

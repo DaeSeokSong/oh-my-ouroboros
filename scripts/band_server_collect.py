@@ -8,6 +8,7 @@
   server.watched  와쳐를 본 러너 기억 {"boot_id", "pids": {"<pid>": starttime}}. 띠가 읽는 server.json 에는 pid 를 넣지 않는다.
 `_cache/band/off` 파일이 있으면(`touch` 로 켜고 `rm` 으로 끈다) main 이 잠금·attempt·하위 프로세스 없이 곧바로 끝난다. 내용은 읽지 않는다.
 세션 파일은 `숫자.json` 만 읽고 name·status·sessionId 만 옮긴다(같은 폴더의 *.key 는 비밀값).
+매니저 지정 파일(`~/.claude/_usage/manager-session.json`)은 읽기만 하고 sid 만 server.json 의 맨 끝 칸 manager 로 옮긴다(지정 없음이면 null).
 호출: python3 -I band_server_collect.py   (mod 가 인자 배열로 부른다)
 REF: knowledge/harness/code-history/scripts__band_server_collect.py.md
 """
@@ -87,6 +88,9 @@ JOB_ID = re.compile(r"[0-9a-f]{8}")
 JOB_STATE = re.compile(r"[a-z_]{1,20}")
 MAX_JOB_BYTES = 64 << 10
 MAX_DETAIL = 120
+# REF: docs/superpowers/plans/2026-12-15-manager-direct-family-fix.md 묶음 가. 정본은 scripts/manager_session.py 만 쓰고, server.json 에는 sid 만 옮긴다.
+MANAGER_FILE = pathlib.Path(os.path.expanduser("~/.claude/_usage/manager-session.json"))
+MAX_MANAGER_BYTES = 4096
 
 
 INFLIGHT_COMMS = frozenset({"nvidia-smi", "free", "df"})
@@ -304,6 +308,31 @@ def read_sessions(d, alive=_alive, jobs_dir=None):
                     "job": job if isinstance(job, str) and JOB_ID.fullmatch(job) else None,
                     **read_job_state(JOBS_DIR if jobs_dir is None else jobs_dir, job)})
     return out
+
+
+def read_manager(path=None):
+    # WHY: 없음 · 깨짐 · 링크 · 일반 파일 아님 · sid 가 세션 id 꼴이 아님은 모두 «지정 없음»(None)이고, 못 읽어도 세션 수집은 끝난다(계획 4절 2).
+    try:
+        fd = os.open(MANAGER_FILE if path is None else path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            data = os.read(fd, MAX_MANAGER_BYTES + 1)
+        finally:
+            os.close(fd)
+        obj = json.loads(data) if len(data) <= MAX_MANAGER_BYTES else None
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(obj, dict) or not isinstance(obj.get("sid"), str) or not SID.fullmatch(obj["sid"]):
+        return None
+    set_at = obj.get("set_at")
+    return {"sid": obj["sid"], "name": clean(obj.get("name") if isinstance(obj.get("name"), str) else ""),
+            "set_at": set_at if isinstance(set_at, int) and not isinstance(set_at, bool) else None}
+
+
+def manager_sid():
+    m = read_manager()
+    return m["sid"] if m else None
 
 
 def _elapsed(pid):
@@ -1034,7 +1063,7 @@ def collect():
         pg, pt = previous_gpus(now), previous_train(now)
         return {"ts": now, "gpus": pg[0] if pg else None, "gpus_ts": pg[1] if pg else now,
                 "train": pt[0] if pt else None, "train_ts": pt[1] if pt else now,
-                "mem": None, "disk": None, "disks": None, "sessions": read_sessions(SESS_DIR), "stuck": True}
+                "mem": None, "disk": None, "disks": None, "sessions": read_sessions(SESS_DIR), "stuck": True, "manager": manager_sid()}
     mem = read_mem()
     stuck = nvidia_smi_stuck()
     gpus = None if stuck else parse_gpus(run(
@@ -1058,6 +1087,7 @@ def collect():
         "disk": parse_disk(run(["df", "-B1", "-l", "-P", "/"])),
         "disks": parse_disks(run(DF_ARGS)),
         "sessions": read_sessions(SESS_DIR),
+        "manager": manager_sid(),
     }
 
 

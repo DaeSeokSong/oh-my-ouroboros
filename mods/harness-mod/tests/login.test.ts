@@ -94,7 +94,7 @@ test('buildBand(펼침): 경보는 고정 첫 줄 왼쪽 배지 뒤에 놓이고
 })
 
 // ---- register.js 배선: _usage/login-expiry 만 읽고(자격 증명 파일은 열지 않음), 10분마다 다시 읽는다 ----
-const SID = '0c7530cd-4cc9-47a1-9df0-ab9103f6e70d'
+const SID = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c'
 const FILE = '/home/user/.claude/_usage/login-expiry'
 const SITE = {
   plugin: 'harness-mod', component: 'AbovePrompt', requestId: 'band', viewport: { columns: 200, rows: 40 },

@@ -251,6 +251,16 @@ own_scratch_neutralize() {
         printf "%s", out substr(S, pos)
     }'
 }
+# WHY: 서브에이전트(입력 agent_id 가 비어 있지 않은 문자열)의 # APPROVED 는 표시가 있다는 것만으로 거부한다. agent_type 은 보지 않는다(gitops 도 같다).
+#   2026-12-15 사용자 결정 «예외 없이 똑같이 막는다» · docs/superpowers/plans/2026-12-15-subagent-approved-marker.md 3절.
+#   아래 자기 임시 폴더 갈래보다 앞에 둔다(계획 3절 2번). 그 갈래는 `#` 로 시작하는 낱말에서 중화를 포기하므로(own_scratch_neutralize 의 bail)
+#   표시가 붙은 명령은 원래 그 갈래로 통과하지 못한다. jq 가 실패하거나 agent_id 가 문자열이 아니면 main 으로 본다.
+if printf '%s\n' "$CMD" | head -1 | grep -qE '^# APPROVED([[:space:]]|$)' \
+    && [ -n "$(printf '%s' "$INPUT" | jq -r '(.agent_id | strings) // ""' 2>/dev/null)" ]; then
+    jq -cn --arg r "[쓰기 차단] 서브에이전트의 승인 표시: # APPROVED 는 main 만 붙입니다. 막힌 명령은 실행하지 말고 보고에 적어 돌려주십시오" \
+        '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+    exit 0
+fi
 # WHY: 세션 id 앞 8자·cwd 에서 자기 임시 폴더 후보 둘을 구하고, 명령이 그 id 를 글자로 담을 때만 중화본을 만든다(담지 않으면 이 블록은 아무것도 안 한다 → 다른 명령의 판정은 종전과 같다).
 # 판정 흐름: 1) 원문을 내부 재실행(BWC_INNER=1) → 통과면 통과 2) 차단 사유가 «쓰기 대상 계열»(리다이렉션·rm/mv/cp/touch/mkdir 의 파일 조작)이 아니면 그 차단을 그대로 낸다
 #   3) 쓰기 대상 계열이면 중화본을 같은 훅 전체(0.4·0.5·0.7·3.5·APPROVED 포함)로 내부 재실행 → 중화본이 통과일 때만 통과.
@@ -696,7 +706,7 @@ if printf '%s\n' "$FIRST" | grep -qE '^# APPROVED([[:space:]]|$)'; then
     fi
     # WHY: 인용 실재 검사 (2026-09-14) — 승인의 **출처**를 훅이 직접 본다.
     #   첫 줄 주석이 사용자 발화를 «…» 또는 "…" 로 인용해야 하고, 그 인용이 최근 프롬프트 로그 400줄 안에
-    #   부분 문자열로 실재해야 통과한다. 에이전트가 스스로 붙인 승인은 인용할 사용자 말이 없어 여기서 막힌다.
+    #   부분 문자열로 실재해야 통과한다. 이 검사는 누가 냈는지를 가리지 않는다. 서브에이전트의 표시는 앞의 판정(자기 임시 폴더 갈래 앞)에서 거부된다.
     #   부분 문자열로 비교하는 이유: 로그는 프롬프트 앞 2000자만 보관한다(prompt-log.sh, 2026-09-14 에 200→2000). 긴 인용은 앞 40자로 자르는 것은 그대로다(부분 문자열 대조 안전폭).
     #   추출·절단을 jq 로 하는 이유: 이 훅은 LC_ALL=C 라 셸 정규식이 «»(다바이트)를 문자로 다루지 못한다. jq 는 UTF-8 문자 단위다.
     #   APPROVED_PROMPT_LOG 는 회귀 테스트가 실제 로그 대신 시험용 로그를 물리는 seam 이다.

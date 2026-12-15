@@ -1,14 +1,14 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { lineWidth } from '../hooks/band/width.js'
 import { buildBand } from '../hooks/band/model.js'
-import { MANAGER, REVIEW_ASK_HEAD, REVIEW_BEAT_ARG, REVIEW_OPENED, isNoState, parseReview, reviewLabel, shouldAsk } from '../hooks/band/review.js'
+import { MANAGER, MANAGER_REASK, REVIEW_ASK_HEAD, REVIEW_BEAT_ARG, REVIEW_OPENED, isNoState, parseManager, parseReview, reassignDue, reviewLabel, shouldAsk } from '../hooks/band/review.js'
 
 // 월간 피드백 검토 칸 · 물음 차례(intent/2026-12-08-monthly-feedback-review.md). 상태 스크립트(scripts/feedback_review.py)는 가짜 process.run 이 흉내 내고,
 // 실제 ~/.claude 의 _usage · _cache 는 읽지도 쓰지도 않는다(가짜 fs).
 const NOW = Date.UTC(2026, 11, 8, 5, 0, 0)
 const S = Math.floor(NOW / 1000)
 const DAY = 86400
-const SELF = '0c7530cd-4cc9-47a1-9df0-ab9103f6e70d'
+const SELF = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c'
 const PEER = '22222222-2222-4222-8222-222222222222'
 const MGR = '33333333-3333-4333-8333-333333333333'
 // WHY: 시험의 만료 시각은 스크립트 기본값(asking 은 owner_seen + 3600초, running 은 owner_at + 86400초, scripts/feedback_review.py)을 흉내 낸 것이다. mod 는 이 수를 모르고 status 가 준 시각만 쓴다.
@@ -142,11 +142,17 @@ type Sim = { status: string; mtime: number; exists: boolean; afterCommand?: stri
   onBeat?: (n: number) => string }
 type Log = { status: number; init: number; commands: number; beats: number; submits: string[] }
 const newLog = (): Log => ({ status: 0, init: 0, commands: 0, beats: 0, submits: [] })
-function stubs(on, sim: Sim, sessions: object[], log: Log) {
+// WHY: more 는 매니저 지정 시험만 쓴다(server.json 의 manager 칸 · 모든 세션 공통 $.store 를 Map 으로 · toast 기록 · 저장 실패 · 알림 시각 읽기 실패 흉내). 주지 않으면 종전 그대로다.
+type More = { server?: object; kv?: Map<string, unknown>; toasts?: string[]; storeFail?: boolean; reaskReadFail?: boolean }
+function stubs(on, sim: Sim, sessions: object[], log: Log, more: More = {}) {
   const clock = mock.clock(on, { now: Date.now() })
-  const server = JSON.stringify({ ts: Date.now() / 1000, sessions })
-  on('store.get', () => ({ value: undefined }))
-  on('store.set', () => ({ value: undefined }))
+  const server = JSON.stringify({ ts: Date.now() / 1000, sessions, ...more.server })
+  on('store.get', (_$, e) => {
+    if (more.reaskReadFail && e.key === 'band-manager-reask-at') throw new Error('store down')
+    return { value: more.kv ? more.kv.get(e.key) : undefined }
+  })
+  on('store.set', (_$, e) => { if (more.storeFail) throw new Error('store down'); more.kv?.set(e.key, e.value); return { value: undefined } })
+  on('ui.toast', (_$, e) => { more.toasts?.push(e.text); return { value: undefined } })
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: undefined }))
   on('session.surfaces', () => ({ value: ['terminal'] }))
@@ -430,4 +436,140 @@ test('배선: 명령이 못 맡았다고 돌아오면 글을 넣지 않는다', 
   expect(log.commands).toBe(1)
   expect(log.submits.length).toBe(0)
   expect(log.beats).toBe(0)
+})
+
+// ---- 매니저 세션 지정(docs/superpowers/plans/2026-12-15-manager-direct-family-fix.md 묶음 가): server.json 의 manager 칸이 있으면 이름이 아니라 그 id 로 고른다 ----
+test('지정: 지정된 세션이 쉬고 있으면 그 세션만 나서고, 이름이 MANAGER 인 다른 세션은 나서지 않는다', () => {
+  expect(ask({ manager: SELF, sessions: [sess(SELF, '나'), sess(MGR, MANAGER)] })).toBe(true)
+  expect(ask({ manager: PEER, sessions: [sess(SELF, MANAGER), sess(PEER, '남')] })).toBe(false)
+  expect(ask({ manager: PEER, selfSid: MGR, sessions: [sess(SELF, '나'), sess(PEER, '남'), sess(MGR, MANAGER)] })).toBe(false)
+  expect(ask({ manager: SELF, selfIdle: false })).toBe(false)
+  expect(ask({ manager: SELF, sessions: [sess(SELF, '다른 이름으로 바뀜'), sess(MGR, MANAGER)] })).toBe(true)
+})
+
+test('지정: 지정된 세션이 목록에 없으면 이름이 MANAGER 인 세션도 쉬는 세션도 나서지 않는다', () => {
+  const gone = '44444444-4444-4444-8444-444444444444'
+  expect(ask({ manager: gone })).toBe(false)
+  expect(ask({ manager: gone, sessions: [sess(SELF, MANAGER), sess(PEER, '남')] })).toBe(false)
+  expect(ask({ manager: gone, sessions: [sess(SELF, '나')] })).toBe(false)
+})
+
+test('지정: 맡김 · ask_at · 자기 세션 조건은 지정보다 먼저다', () => {
+  const held = (owner: string) => parseReview(st({ due_at: S - 10, owner, owner_at: S - 5, phase: 'asking' }))
+  expect(ask({ manager: SELF, review: held(PEER) })).toBe(false)
+  expect(ask({ manager: PEER, review: held(SELF) })).toBe(true)
+  expect(ask({ manager: SELF, review: parseReview(st({ due_at: S - DAY, ask_at: S + 60 })) })).toBe(false)
+  expect(ask({ manager: SELF, review: parseReview(st({ due_at: S + 60 })) })).toBe(false)
+  expect(ask({ manager: SELF, sessions: [sess(PEER, '남')] })).toBe(false)
+})
+
+test('지정: 지정 칸이 없거나 모르는 꼴이면 «지정 없음» 과 같은 답(이름으로 고르기)', () => {
+  const sets = [[sess(SELF, '나'), sess(PEER, '남')], [sess(SELF, '나'), sess(MGR, MANAGER)], [sess(SELF, MANAGER), sess(PEER, '남')], [sess(SELF, '나'), sess(MGR, MANAGER, 'busy')]]
+  for (const sessions of sets) {
+    for (const manager of [undefined, null, '', 'abc', `${SELF}\n`, ` ${SELF}`, SELF.toUpperCase(), SELF.slice(0, 8), 5, {}, [SELF]]) {
+      expect(ask({ sessions, manager })).toBe(ask({ sessions }))
+    }
+  }
+  expect(parseManager(SELF)).toBe(SELF)
+  for (const v of [undefined, null, '', 'abc', `${SELF}\n`, SELF.slice(0, 8), 5, {}, [SELF]]) expect(parseManager(v)).toBeNull()
+})
+
+test('다시 지정 알림: 지정 id 가 세션 목록에 없으면 기다리는 물음이 없어도 참, 목록을 못 받았거나 직전 알림에서 하루가 지나기 전에는 거짓', () => {
+  const gone = '44444444-4444-4444-8444-444444444444'
+  const base = { sessions: [sess(SELF, '나'), sess(MGR, MANAGER)], manager: gone, lastAt: undefined, nowMs: NOW }
+  const due2 = (o: Record<string, unknown>) => reassignDue({ ...base, ...o })
+  expect(due2({})).toBe(true)
+  expect(due2({ sessions: [] })).toBe(true)
+  expect(due2({ sessions: [null, 'x', sess(SELF, '나')] })).toBe(true)
+  expect(due2({ manager: MGR })).toBe(false)
+  expect(due2({ manager: MGR, sessions: [null, sess(MGR, '이름 바뀜')] })).toBe(false)
+  expect(due2({ manager: null })).toBe(false)
+  expect(due2({ manager: undefined })).toBe(false)
+  expect(due2({ manager: 'abc' })).toBe(false)
+  expect(due2({ manager: gone.slice(0, 8) })).toBe(false)
+  expect(due2({ sessions: null })).toBe(false)
+  expect(due2({ sessions: undefined })).toBe(false)
+  expect(due2({ sessions: { length: 0 } })).toBe(false)
+  expect(due2({ nowMs: undefined })).toBe(false)
+  expect(due2({ lastAt: NOW - 3600000 })).toBe(false)
+  expect(due2({ lastAt: NOW - DAY * 1000 + 1 })).toBe(false)
+  expect(due2({ lastAt: NOW - DAY * 1000 })).toBe(true)
+  expect(due2({ lastAt: NOW + 60000 })).toBe(true)
+  expect(due2({ lastAt: 'x' })).toBe(true)
+})
+
+test('배선 · 지정: 지정된 세션이 이 세션이면 이름이 MANAGER 인 다른 세션이 쉬고 있어도 이 세션이 나선다', async ($, on) => {
+  const log = newLog()
+  const toasts: string[] = []
+  const sim: Sim = { status: st({ due_at: nowS() - 60 }), mtime: 1, exists: true, afterCommand: mineAsking() }
+  const clock = stubs(on, sim, [sess(SELF, '나'), sess(MGR, MANAGER)], log, { server: { manager: SELF }, kv: new Map(), toasts })
+  await begin($, clock)
+  await ticks(clock, 3)
+  expect(log.commands).toBe(1)
+  expect(toasts).toEqual([])
+})
+
+test('배선 · 지정: 지정된 세션이 없으면 나서지 않고 «다시 지정» 알림을 한 번만 띄우고, 직전 시각을 공통 저장소($.store)에 두어 30분 뒤에도 다시 띄우지 않는다', async ($, on) => {
+  const log = newLog()
+  const toasts: string[] = []
+  const kv = new Map<string, unknown>()
+  const gone = '44444444-4444-4444-8444-444444444444'
+  const sim: Sim = { status: st({ due_at: nowS() - 60 }), mtime: 1, exists: true, afterCommand: mineAsking() }
+  const clock = stubs(on, sim, [sess(SELF, MANAGER), sess(PEER, '남')], log, { server: { manager: gone }, kv, toasts })
+  await begin($, clock)
+  await ticks(clock, 6)
+  expect(log.commands).toBe(0)
+  expect(toasts).toEqual([MANAGER_REASK])
+  expect(typeof kv.get('band-manager-reask-at')).toBe('number')
+  await clock.advance(1800000)
+  await settle(clock)
+  expect(toasts.length).toBe(1)
+})
+
+test('배선 · 지정: 직전 알림 시각을 저장하지 못하면 알림을 띄우지 않는다', async ($, on) => {
+  const log = newLog()
+  const toasts: string[] = []
+  const gone = '44444444-4444-4444-8444-444444444444'
+  const clock = stubs(on, { status: st({ due_at: nowS() - 60 }), mtime: 1, exists: true }, [sess(SELF, '나')], log, { server: { manager: gone }, toasts, storeFail: true })
+  await begin($, clock)
+  await ticks(clock, 3)
+  expect(toasts).toEqual([])
+  expect(log.commands).toBe(0)
+})
+
+test('배선 · 지정: 직전 알림 시각을 읽지 못하면 알림을 띄우지 않고 시각도 쓰지 않는다', async ($, on) => {
+  const log = newLog()
+  const toasts: string[] = []
+  const kv = new Map<string, unknown>()
+  const gone = '44444444-4444-4444-8444-444444444444'
+  const clock = stubs(on, { status: st({ due_at: nowS() - 60 }), mtime: 1, exists: true }, [sess(SELF, '나')], log, { server: { manager: gone }, kv, toasts, reaskReadFail: true })
+  await begin($, clock)
+  await ticks(clock, 3)
+  expect(toasts).toEqual([])
+  expect(kv.has('band-manager-reask-at')).toBe(false)
+  expect(log.commands).toBe(0)
+})
+
+for (const [what, exists] of [['상태 파일 없음', false], ['시점 전', true]] as const) {
+  test(`배선 · 지정: 기다리는 물음이 없어도(${what}) 지정된 세션이 없으면 «다시 지정» 알림을 한 번 띄운다`, async ($, on) => {
+    const log = newLog()
+    const toasts: string[] = []
+    const sim: Sim = { status: exists ? st({ due_at: nowS() + 3 * DAY }) : '', mtime: 1, exists }
+    const clock = stubs(on, sim, [sess(SELF, '나')], log, { server: { manager: '44444444-4444-4444-8444-444444444444' }, kv: new Map(), toasts })
+    await begin($, clock)
+    await ticks(clock, 4)
+    expect(toasts).toEqual([MANAGER_REASK])
+    expect(log.commands).toBe(0)
+  })
+}
+
+test('배선 · 지정: 지정된 세션이 살아 있으면 알림을 띄우지 않는다', async ($, on) => {
+  const log = newLog()
+  const toasts: string[] = []
+  const clock = stubs(on, { status: st({ due_at: nowS() - 60 }), mtime: 1, exists: true }, [sess(SELF, '나'), sess(PEER, '이름이 바뀐 매니저', 'busy')], log,
+    { server: { manager: PEER }, kv: new Map(), toasts })
+  await begin($, clock)
+  await ticks(clock, 4)
+  expect(toasts).toEqual([])
+  expect(log.commands).toBe(0)
 })

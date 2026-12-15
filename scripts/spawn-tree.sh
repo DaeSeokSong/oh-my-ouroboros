@@ -73,6 +73,7 @@
 #   $HOME/.claude/_audit/plan-confirm-gate.tsv     ISO 시각 \t 세션 \t 도구 \t `등록 전 시작 세션이라 막지 않음: …`(scripts/plan-confirm-gate.py:389)
 #   $HOME/.claude/_audit/ntfy-send.tsv             `YYYY-MM-DDTHH:MM:SSZ` + 탭 칸 5개(scripts/claude-notify.sh:255-258)
 #   $HOME/.claude/_audit/agent-prompt-gate.tsv     ISO 시각 + 탭 칸 6개(scripts/agent-prompt-gate.py:102). 2MB 넘으면 앞 절반을 잘라 회전
+#   $HOME/.claude/_usage/agent-spawn-warn.tsv      ISO 시각 \t 세션 \t 타입 \t 범주(scripts/agent-prompt-gate.py 의 CMD_NAMES 이름을 쉼표로) \t 도구 이름. 회전 없음
 #   $HOME/.claude/_audit/hook-deny.tsv             머리줄 `time\tsession\tcaller\thook\ttool\tstreak` 이나 그 뒤 `\treason` 을 더한 것, 또는 `%Y-%m-%dT%H:%M:%S%z` + 탭 칸 4개 + 숫자
 #                                                  + (옛 줄은 여기서 끝, 새 줄은) 탭 + 범주 하나(scripts/hook-deny-wrap.sh 의 REASON_CATS 이름 또는 `-`). 한 파일에 두 꼴이 섞인다. 2MB 넘으면 회전
 #   $HOME/.claude/_audit/oversight.tsv             `YYYY-MM-DD HH:MM` \t 프로젝트 \t 게이트(허용 어휘) \t 대상 \t 근거 \t 행위자(scripts/oversight-append.sh:12,48)
@@ -105,7 +106,7 @@ clean() { local s="$*"; printf '%s' "${s//[[:cntrl:]]/?}"; }
 content_dir() { case "$1" in "$HOMEC/plugins/store/"*|"$HOMEC/skills/synced/"*) return 0 ;; esac; return 1; }
 content_sig() { local h m; h=$(sha256sum < "$1" 2>/dev/null | cut -c1-64); m=$(stat -c %a -- "$1" 2>/dev/null); printf '%s:%s' "$h" "$m"; }   # NEVER: `-f && ! -L` 확인 없이 부르지 않는다(링크는 따라가지 않는다)
 SIG_RX='^[0-9a-f]{64}:[0-7]{1,4}$'
-RT_KINDS=" prompts pending held plancg ntfysend apgate hookdeny oversight "   # REF: 머리 주석의 append-only 형식 표(하네스 홈 정확 경로의 런타임 기록)
+RT_KINDS=" prompts pending held plancg ntfysend apgate apwarn hookdeny oversight "   # REF: 머리 주석의 append-only 형식 표(하네스 홈 정확 경로의 런타임 기록)
 ao_kind() {
     content_dir "$1" && { echo ""; return; }
     # WHY: transcript 는 하네스 홈의 실제 세션 기록 두 깊이만(3차 보완): 모든 깊이 `*/projects/*.jsonl` 은 저장소 안 시험 사본의 링크까지 append-only 로 잡아 창마다 FAIL 을 냈다
@@ -117,6 +118,7 @@ ao_kind() {
         "$HOMEC/_audit/plan-confirm-gate.tsv") echo plancg ;;
         "$HOMEC/_audit/ntfy-send.tsv") echo ntfysend ;;
         "$HOMEC/_audit/agent-prompt-gate.tsv") echo apgate ;;
+        "$HOMEC/_usage/agent-spawn-warn.tsv") echo apwarn ;;
         "$HOMEC/_audit/hook-deny.tsv") echo hookdeny ;;
         "$HOMEC/_audit/oversight.tsv") echo oversight ;;
         */_audit/agent-spawn.log) echo spawnlog ;;
@@ -156,6 +158,7 @@ line_ok() {
         plancg)     printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^\t]+\t[^\t]*\t[^\t]*\t등록 전 시작 세션이라 막지 않음: [^\t]*$' ;;
         ntfysend)   printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z(\t[^\t]*){5}$' ;;
         apgate)     printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^\t]+(\t[^\t]*){6}$' ;;
+        apwarn)     printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^\t]+\t[A-Za-z0-9_.:-]+\t[A-Za-z0-9_.:-]+\t(pipe_exec|push_pull|rm|mv|cp|sed_inplace|redirect)(,(pipe_exec|push_pull|rm|mv|cp|sed_inplace|redirect))*\t[A-Za-z0-9_.:-]+$' ;;
         hookdeny)   printf '%s\n' "$2" | grep -qE $'^(time\tsession\tcaller\thook\ttool\tstreak(\treason)?|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{4}(\t[^\t]*){4}\t[0-9]+(\t(redirect|file-op|in-place|interp-inline|pipe-shell|indirect|download|env-change|approved|audit-ledger|other|-))?)$' ;;
         oversight)  printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\t[^\t]*\t(commit|launch|external-send|publish|data-change|deploy|audit|approve|delete|other)(\t[^\t]*){3}$' ;;
         *) return 0 ;;

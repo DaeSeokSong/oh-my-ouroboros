@@ -1,12 +1,13 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { lineWidth } from '../hooks/band/width.js'
-import { FEED_MAX, buildBand, feedbackRows, feedbackSummary } from '../hooks/band/model.js'
+import { BIG_HEIGHT, FEED_MAX, buildBand, feedbackRows, feedbackSummary, padRows, windowBand } from '../hooks/band/model.js'
+import { treeRows } from '../hooks/band/view.js'
 import { FAMILY_ASK_HEAD, FAMILY_BROKEN, FAMILY_SECTION, askLine, familyState, parseClaim, parseFamilies, shouldAskFamily, stageOf } from '../hooks/band/feedback.js'
-import { MANAGER } from '../hooks/band/review.js'
+import { MANAGER, MANAGER_REASK } from '../hooks/band/review.js'
 
 // 피드백 계열 보기 · 3의 배수 물음 차례(intent/2026-12-08-monthly-feedback-review.md 개정 1 개-3 · 개-5). 등록부 스크립트(scripts/feedback_family.py)는
 // 가짜 process.run 이 흉내 내고 실제 ~/.claude 의 _evolve 는 읽지도 쓰지도 않는다(가짜 fs). 요약 글은 지어낸 것이다.
-const SELF = '0c7530cd-4cc9-47a1-9df0-ab9103f6e70d'
+const SELF = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c'
 const PEER = '22222222-2222-4222-8222-222222222222'
 const MGR = '33333333-3333-4333-8333-333333333333'
 const fam = (o: Record<string, unknown> = {}) => ({ id: 'fam-1', title: null, summary: null, example: null, count: 1, asked: 0, text: 'coder/검증: 자동 집계 2026-12 ×1', ...o })
@@ -79,6 +80,20 @@ test('차례: 매니저가 있으면 그 세션만(작업 중이면 아무도), 
   expect(ask({ sessions: [sess(PEER, '남')] })).toBe(false)
   expect(ask({ sessions: null })).toBe(false)
   expect(ask({ selfSid: `${SELF}\n` })).toBe(false)
+})
+
+// 매니저 세션 지정(docs/superpowers/plans/2026-12-15-manager-direct-family-fix.md 묶음 가): 계열 물음도 지정 id 로 고른다.
+test('지정: 지정된 세션만 나서고(이름이 MANAGER 인 다른 세션은 아님), 지정된 세션이 목록에 없으면 아무도, 모르는 꼴은 «지정 없음»', () => {
+  const gone = '44444444-4444-4444-8444-444444444444'
+  expect(ask({ manager: SELF, sessions: [sess(SELF, '나'), sess(MGR, MANAGER)] })).toBe(true)
+  expect(ask({ manager: PEER, sessions: [sess(SELF, MANAGER), sess(PEER, '남')] })).toBe(false)
+  expect(ask({ manager: SELF, selfIdle: false })).toBe(false)
+  expect(ask({ manager: SELF, feedback: parseFamilies(status([fam({ count: 5, asked: 3 })])) })).toBe(false)
+  expect(ask({ manager: gone })).toBe(false)
+  expect(ask({ manager: gone, sessions: [sess(SELF, MANAGER)] })).toBe(false)
+  for (const sessions of [[sess(SELF, '나'), sess(PEER, '남')], [sess(SELF, '나'), sess(MGR, MANAGER)], [sess(SELF, MANAGER), sess(PEER, '남')]]) {
+    for (const manager of [undefined, null, '', 'abc', `${SELF}\n`, SELF.slice(0, 8), 5]) expect(ask({ sessions, manager })).toBe(ask({ sessions }))
+  }
 })
 
 // WHY: 칩 글과 자리는 사용자 원문 2026-12-08 «(이모지) 로 피드백을 대체하고 뉴스 왼쪽으로 위치 옮겨» · 이모지 «📝» 다. 옛 글(«피드백 현황» · «피드백 닫기»)은 어느 줄에도 없다.
@@ -204,11 +219,14 @@ const SITE = {
 } as const
 type Sim = { status: string; mtime: number; exists: boolean; claimOut?: string; claimCode?: number; statusCode?: number }
 type Log = { status: number; claims: string[][]; submits: string[]; families: string[][] }
-function stubs(on, sim: Sim, sessions: object[], log: Log) {
+// WHY: more 는 매니저 지정 시험만 쓴다(server.json 의 manager 칸 · 모든 세션 공통 $.store 를 Map 으로 · toast 기록). 주지 않으면 종전 그대로다.
+type More = { server?: object; kv?: Map<string, unknown>; toasts?: string[]; writes?: Map<string, string> }
+function stubs(on, sim: Sim, sessions: object[], log: Log, more: More = {}) {
   const clock = mock.clock(on, { now: Date.now() })
-  const server = JSON.stringify({ ts: Date.now() / 1000, sessions })
-  on('store.get', () => ({ value: undefined }))
-  on('store.set', () => ({ value: undefined }))
+  const server = JSON.stringify({ ts: Date.now() / 1000, sessions, ...more.server })
+  on('store.get', (_$, e) => ({ value: more.kv ? more.kv.get(e.key) : undefined }))
+  on('store.set', (_$, e) => { more.kv?.set(e.key, e.value); return { value: undefined } })
+  on('ui.toast', (_$, e) => { more.toasts?.push(e.text); return { value: undefined } })
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: undefined }))
   on('session.surfaces', () => ({ value: ['terminal'] }))
@@ -223,7 +241,7 @@ function stubs(on, sim: Sim, sessions: object[], log: Log) {
     if (e.path === `${HOME}/.claude/_cache/band/server.json`) return { value: server }
     throw new Error('ENOENT')
   })
-  on('fs.write', () => ({ value: undefined }))
+  on('fs.write', (_$, e) => { more.writes?.set(e.path, e.content ?? e.data ?? e.text); return { value: undefined } })
   on('process.run', (_$, e) => {
     const r = e.argv.findIndex(a => String(a).endsWith('feedback_review.py'))
     if (r >= 0 && e.argv[r + 1] === 'family-claim') {
@@ -343,4 +361,147 @@ test('배선: 이 세션이 작업 중이면 쉴 때까지 맡지 않는다', as
   expect(log.claims.length).toBe(0)
   expect(log.status).toBe(1)
   await ui.unmount()
+})
+
+test('배선 · 지정: 지정된 세션이 이 세션이면 이름이 MANAGER 인 다른 세션이 쉬고 있어도 이 세션이 맡는다', async ($, on) => {
+  const log = newLog()
+  const toasts: string[] = []
+  const clock = stubs(on, { status: DUE, mtime: 1, exists: true, claimOut: '{"family":"fam-1","mult":3,"count":3}' }, [sess(SELF, '나'), sess(MGR, MANAGER)], log,
+    { server: { manager: SELF }, kv: new Map(), toasts })
+  await begin($, clock)
+  await ticks(clock, 3)
+  expect(log.claims).toEqual([['family-claim', SELF]])
+  expect(toasts).toEqual([])
+})
+
+test('배선 · 지정: 지정된 세션이 없으면 이름이 MANAGER 인 이 세션도 맡지 않고 «다시 지정» 알림을 한 번 띄운다', async ($, on) => {
+  const log = newLog()
+  const toasts: string[] = []
+  const clock = stubs(on, { status: DUE, mtime: 1, exists: true, claimOut: '{"family":"fam-1","mult":3,"count":3}' }, [sess(SELF, MANAGER)], log,
+    { server: { manager: '44444444-4444-4444-8444-444444444444' }, kv: new Map(), toasts })
+  await begin($, clock)
+  await ticks(clock, 6)
+  expect(log.claims.length).toBe(0)
+  expect(log.submits).toEqual([])
+  expect(toasts).toEqual([MANAGER_REASK])
+})
+
+// ---- 2026-12-15 «상세 + 크게» 의 피드백 보기: 긴 요약 · 예시를 폭에 맞춰 여러 줄로 펴고, 그리는 줄이 엔진 창보다 많으면 넘김 모드로 그린다 ----
+// WHY: 글 칸 상한이 160칸이라 한글만 100자(200칸)는 80자로 잘린다. 한글 50자 + 영문 50자 = 100자(150칸)로 상한 안에 둔다.
+const SUM100 = ('가나다라마바사아자차' + 'abcdefghij').repeat(5)
+const bandRows = (fb: any, columns: number, o: Record<string, unknown> = {}) =>
+  buildBand({ work: null, server: null, selfSid: 'x', columns, expanded: true, big: true, feedback: fb, feedbackOpen: true, ...o })
+// 이어 붙인 글: 첫 줄은 앞 칸(prefix) 뒤, 이어지는 줄은 같은 폭의 들여쓰기 뒤를 떼고 잇는다
+const joined = (lines: string[], prefix: string, indent: number) => [lines[0].slice(prefix.length), ...lines.slice(1).map(l => l.slice(indent))].join('')
+
+test('크게: 폭 60 에서 요약 100자는 여러 줄로 펴지고 모든 줄이 폭 안이며 이으면 원래 요약, 이어진 줄은 머리 폭만큼 들여 쓴다', () => {
+  const rows = bandRows(parseFamilies(status([fam({ count: 3, summary: SUM100 })])), 64).slice(1)
+  const lines = rows.map(txt)
+  expect(rows.length).toBeGreaterThanOrEqual(2)
+  for (const r of rows) expect(lineWidth(r)).toBeLessThanOrEqual(60)
+  expect(lines[0].startsWith('  3회  ')).toBe(true)
+  expect(lines.slice(1).every(l => l.startsWith(' '.repeat(7)) && l[7] !== ' ')).toBe(true)
+  expect(joined(lines, '  3회  ', 7)).toBe(SUM100)
+})
+
+test('크게가 아니면(작게 · 접힘) 같은 입력이 지금과 글자까지 같은 한 줄이다', () => {
+  const fb = parseFamilies(status([fam({ count: 3, title: null, summary: SUM100, example: SUM100 })]))
+  const off = bandRows(fb, 64, { big: false }).slice(1).map(txt)
+  expect(off).toEqual(['  3회  ' + SUM100.slice(0, 32) + '…', '       예: ' + SUM100.slice(0, 29) + '…'])
+  expect(feedbackRows(fb, true, 60).map(txt)).toEqual(off)
+  expect(bandRows(fb, 64, { expanded: false }).length).toBe(1)
+})
+
+test('크게: 요약 전 계열 · 폭이 머리 폭 이하 · 다 들어가는 폭은 펴지 않은 줄과 같고, 예시 머리 폭 이하만 예시를 자른다', () => {
+  const long = parseFamilies(status([fam({ count: 3, text: 'x'.repeat(100) })]))
+  expect(feedbackRows(long, true, 60, true)).toEqual(feedbackRows(long, true, 60, false))
+  expect(feedbackRows(long, true, 60, true).length).toBe(1)
+  expect(feedbackRows(FB, true, 400, true)).toEqual(feedbackRows(FB, true, 400, false))
+  const one = parseFamilies(status([fam({ count: 3, summary: SUM100, example: SUM100 })]))
+  expect(feedbackRows(one, true, 7, true)).toEqual(feedbackRows(one, true, 7, false))    // 머리 폭 7 = 남는 폭 0
+  expect(feedbackRows(one, true, 8, true)).toEqual(feedbackRows(one, true, 8, false))    // 남는 폭 1 < 2(전각 한 글자)
+  const part = feedbackRows(one, true, 11, true).map(txt)                                 // 요약은 폭 4 로 펴지고 예시(머리 11)는 자른다
+  expect(part.length).toBeGreaterThan(3)
+  expect(part.filter(l => l.startsWith('       예:')).length).toBe(1)
+  expect(part[part.length - 1]).toBe('       예:…')
+})
+
+test('크게: 남는 폭이 정확히 2칸(폭 9 · 머리 7)이면 전각 글자를 한 줄에 한 자씩 펴고 모든 줄이 폭 9 이하다', () => {
+  const rows = feedbackRows(parseFamilies(status([fam({ count: 3, summary: '가나다라마바' })])), true, 9, true)
+  expect(rows.map(txt)).toEqual(['  3회  가', '       나', '       다', '       라', '       마', '       바'])
+  for (const r of rows) expect(lineWidth(r)).toBeLessThanOrEqual(9)
+})
+
+test('크게: 예시 줄도 펴고(들여쓰기 11),글 160칸 상한 · 마스킹은 편 줄에도 그대로다', () => {
+  const rows = feedbackRows(parseFamilies(status([fam({ count: 3, summary: '요약', example: SUM100 })])), true, 60, true).map(txt)
+  expect(rows[0]).toBe('  3회  요약')
+  expect(rows.length).toBeGreaterThanOrEqual(3)
+  expect(rows[1].startsWith('       예: ')).toBe(true)
+  expect(rows.slice(2).every(l => l.startsWith(' '.repeat(11)) && l[11] !== ' ')).toBe(true)
+  expect(joined(rows.slice(1), '       예: ', 11)).toBe(SUM100)
+  const longer = feedbackRows(parseFamilies(status([fam({ count: 3, summary: '가'.repeat(200) })])), true, 60, true).map(txt)
+  expect(joined(longer, '  3회  ', 7)).toBe('가'.repeat(80))                                   // 160칸 상한
+  const secret = feedbackRows(parseFamilies(status([fam({ count: 3, summary: '가'.repeat(25) + ' someone@example.com 연락 sk-abcdefghijklmnop' })])), true, 40, true).map(txt)
+  const all = joined(secret, '  3회  ', 7)
+  expect([all.includes('someone'), all.includes('example.com'), all.includes('sk-abc'), all.includes('«이메일 가림»'), all.includes('«토큰 가림»')]).toEqual([false, false, false, true, true])
+})
+
+test('크게: 펴는 함수가 예외를 내면 그 계열만 지금처럼 자른 한 줄로 그리고 다음 계열은 편다', () => {
+  let n = 0
+  const width = { valueOf() { if (n++ === 0) throw new Error('boom'); return 40 } }
+  const rows = feedbackRows(parseFamilies(status([fam({ id: 'fam-1', count: 3, summary: SUM100 }), fam({ id: 'fam-2', count: 2, summary: SUM100 })])), true, width as any, true).map(txt)
+  expect(rows[0]).toBe('  3회  ' + SUM100.slice(0, 21) + '…')
+  expect(rows.length).toBeGreaterThanOrEqual(3)
+  expect(joined(rows.slice(1), '  2회  ', 7)).toBe(SUM100)
+})
+
+test('크게: 계열 9개 · 화면 칸 8줄에서 넘길 수 있는 줄이 한 줄 판보다 많다', () => {
+  const fb = parseFamilies(status(Array.from({ length: 9 }, (_, i) => fam({ id: `fam-${i + 1}`, count: 20 - i, title: '제목', summary: SUM100, example: SUM100 }))))
+  const offset = (big: boolean) => windowBand(bandRows(fb, 124, { big }), { height: BIG_HEIGHT, maxRows: 8 }).maxOffset
+  expect(offset(false)).toBeGreaterThan(0)
+  expect(offset(true)).toBeGreaterThan(offset(false))
+})
+
+// WHY: 진단 파일은 10초에 한 번만 쓰고(실제 시각 기준) 시험마다 처음 쓰기만 통과하므로, 판마다 시험을 따로 둔다.
+//   계열 9개 · 한 줄씩 = 머리 포함 10줄. 다른 그림(시험의 엔진 글) 1줄이라 칸 fits 11 · 엔진 창 vis = bodyRows − 1(10) 이면 그린 11줄 > 10 이다.
+for (const [bodyRows, scrolls, drawn] of [[11, true, 14], [12, false, 12]] as const) {
+  test(`배선 · 넘김: 피드백 보기(상세) 칸 12 · 엔진 창 ${bodyRows} 는 ${scrolls ? '엔진 창보다 한 줄 커서 넘김 모드(트리 maxRows + 2)' : '칸과 같아 지금과 같은 그림(넘김 모드 아님)'}이고 진단 파일에 feed 칸이 있다`, async ($, on) => {
+    const log = newLog()
+    const writes = new Map<string, string>()
+    const sim: Sim = { status: status(Array.from({ length: 9 }, (_, i) => fam({ id: `fam-${i + 1}`, count: 20 - i }))), mtime: 1, exists: true }
+    const clock = stubs(on, sim, [sess(SELF, '나')], log, { writes })
+    await begin($, clock)
+    // WHY: 엔진 그림 자리표시({type:'engine'})를 빼야 판마다 줄 수가 같다(draw.test.ts 넘김 시험과 같은 방식, 2026-12-14 세 판 실측).
+    const refs = (n: any): number => (!n || typeof n !== 'object' ? 0 : (n.type === 'engine' ? 1 : 0) + (n.children ?? []).reduce((a: number, c: any) => a + refs(c), 0))
+    const ui = await $.ui.mount({ ...SITE, surface: 'terminal', props: { ...SITE.props, maxRows: 12, scroll: { offset: 0, bodyRows } } })
+    await ui.press({ key: 'band-feed' })
+    await ui.press({ key: 'band-toggle' })
+    await settle(clock)
+    const label = String((await ui.find({ key: 'band-height' })).props.props.label)
+    expect(/스크롤 1~/.test(label)).toBe(scrolls)                                                   // 넘길 거리가 1 이상인지
+    const d = await ui.drawn()
+    expect(treeRows(d) - refs(d)).toBe(drawn)
+    expect(JSON.parse(writes.get(`${HOME}/.claude/_usage/band-diag-${SELF}.json`) ?? '{}').feed).toBe(true)
+    await ui.unmount()
+  })
+}
+
+// WHY: 한 열(피드백 보기)의 채움 줄이 빈 글자면 화면 배치에서 0줄로 접혀 트리가 maxRows 를 넘지 못하고, 엔진이 휠을 띠에 넘기지 않았다
+//   (2026-12-15 사용자 보고 «피드백 상세 상태창은 가만히 있어», 공백 한 칸으로 고친 뒤 같은 세션에서 휠 신호 55번 · 위치 0 → 13 확인).
+//   시험 도구의 treeRows 는 빈 글자도 1줄로 세어 이 차이를 못 보므로 채움 줄의 글자를 직접 고정한다.
+test('한 열 채움 줄은 빈 글자가 아니라 공백 한 칸이고, 두 열 채움 줄은 구분선을 지닌 지금 꼴이다', () => {
+  const one = padRows(3, false)
+  expect(one.length).toBe(3)
+  for (const r of one) {
+    expect(r.length).toBe(1)
+    expect(r[0].text).toBe(' ')
+  }
+  const two = padRows(2, true)
+  expect(two.length).toBe(2)
+  for (const r of two) {
+    expect(r[0].text).toBe('')
+    expect(r[1].divider).toBe(true)
+  }
+  expect(padRows(0, false)).toEqual([])
+  expect(padRows(-2, false)).toEqual([])
 })

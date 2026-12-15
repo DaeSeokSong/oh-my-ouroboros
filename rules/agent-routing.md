@@ -51,7 +51,7 @@ sub-agent spawn 전 R(심문)·L(검증) 2-렌즈 통과 후 분해·라우팅 �
 
 ## Spawn prompt 5요소 강제 (MANDATORY)
 
-모든 subagent/teammate spawn prompt에 objective·output_format·tools/sources·task_boundary·사용자 지시 원문(인용·경로, 조회 전용 면제) 5요소를 명시한다. 상세: `rules-lazy/agent-routing-mcp.md` § Spawn prompt 5요소 강제(spawn 직전 로드: mcpServers 부착 · Mem0 쓰기 · 반환 형식 · 스킬 공유 H1b)
+모든 subagent/teammate spawn prompt에 objective·output_format·tools/sources·task_boundary·사용자 지시 원문(인용·경로, 조회 전용 면제) 5요소를 명시한다. 상세: `rules-lazy/agent-routing-mcp.md` § Spawn prompt 5요소 강제(spawn 직전 로드: mcpServers 부착 · Mem0 쓰기 · 반환 형식 · 스킬 공유 H1b) **소집 전 게이트 점검(MANDATORY)**: 걸릴 훅 게이트를 먼저 푼다. **명세 점검(MANDATORY)**: 코드를 고치는 coder 소집은 네 항목을 채운다.
 
 ## Teammate 중복 생성 방지
 

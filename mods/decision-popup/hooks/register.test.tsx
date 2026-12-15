@@ -3031,3 +3031,180 @@ test('submitAfterCommand: «command.run 처리 안» 거부만 0.5초 뒤 두 �
   expect(always.tries.length).toBe(3)                                                      // 세 번까지만
   expect(other.tries).toEqual(['글'])                                                      // 다른 거부는 다시 넣지 않는다
 })
+
+// REF: 양식 참고 문서 탭, intent/2026-12-08-decision-popup-tabs-form-screen.md 개정 3 · docs/superpowers/plans/2026-12-15-form-reference-docs-tab.md 3절 · 5절
+const REFS = [
+  { path: 'docs/plans/a.md', what: '탭 둘을 둔다', how: '제약 2 에 적었다', why: '안내 글에서 빼려고' },
+  { path: 'intent/b.md', what: '개정 셋째', how: '성공 기준 여섯', why: '사용자가 세 번 고침' },
+]
+const REF_LINES = [['what', '무엇을'], ['how', '어떻게'], ['why', '왜']] as const
+
+test('양식 참고 문서 탭: refs 를 넣은 계획 확인 양식은 «양식» 탭에서 시작하고, «참고 문서 2» 탭에는 문서마다 경로 줄과 한 단계 들여 쓴 무엇을 · 어떻게 · 왜 세 줄이 보이며, «양식» 을 누르면 되돌아온다', async ($, on) => {
+  await openForm($, on, PLAN({ refs: REFS }))
+  const ui = await $.ui.mount({ ...FPANE, surface: 'terminal' })
+  expect((await ui.find({ key: 'ftab-form' }))?.text).toBe('[양식]')
+  expect((await ui.find({ key: 'ftab-refs' }))?.text).toBe(' 참고 문서 2 ')
+  for (const k of ['ftab-form', 'ftab-refs']) {
+    const b = await ui.find({ key: k })
+    expect(b?.type, k).toBe('Button')
+    expect(b?.props.hotkey, k).toBeUndefined()
+  }
+  expect(await ui.find({ key: 'f-steps-c0' })).toBeTruthy()
+  expect(await ui.find({ key: 'b-refs' })).toBeFalsy()
+  await ui.press({ key: 'ftab-refs' })
+  expect((await ui.find({ key: 'ftab-refs' }))?.text).toBe('[참고 문서 2]')
+  expect((await ui.find({ key: 'ftab-form' }))?.text).toBe(' 양식 ')
+  for (const k of ['f-steps-c0', 'f-steps-n0', 'b-f-steps-detail', 'f-fix']) expect(await ui.find({ key: k }), k).toBeFalsy()
+  for (const k of ['act-0', 'act-1']) expect(await ui.find({ key: k }), k).toBeTruthy()
+  for (const [i, r] of REFS.entries()) {
+    // WHY: 경로는 괄호 · 따옴표 없이 글머리 기호 뒤에 그대로 둔다(2026-12-15 사용자 직접 입력 «경로에서 () 이런 괄호는 없애고»)
+    expect((await ui.findAll({ type: 'Text', text: r.path })).map(x => x.text)).toEqual([`• ${r.path}`])
+    const sub = await ui.find({ key: `b-ref-${i}-sub` })
+    // WHY: 들여쓰기는 상자의 왼쪽 여백(paddingLeft)이라 줄 앞 공백처럼 지워지지 않는다(계획 3절 3번). 상자 안에는 세 줄만, 이 차례로 있다
+    expect(sub?.type).toBe('Box')
+    expect(sub?.props.paddingLeft).toBe(4)
+    expect((sub?.children as Array<{ type: string; children: string[] }>).map(x => `${x.type}=${x.children.join('')}`)).toEqual(REF_LINES.map(([k, name]) => `Text=◦ ${name}: ${r[k]}`))
+  }
+  expect((await ui.find({ key: 'b-ref-0' }))?.text.startsWith('•')).toBe(true)
+  expect((await ui.find({ key: 'b-ref-1' }))?.text.startsWith(' •')).toBe(true)
+  await ui.press({ key: 'ftab-form' })
+  expect(await ui.find({ key: 'f-steps-c0' })).toBeTruthy()
+  expect(await ui.find({ key: 'f-fix' })).toBeTruthy()
+  expect(await ui.find({ key: 'b-refs' })).toBeFalsy()
+  await ui.unmount()
+})
+
+test('양식 참고 문서 탭: 탭을 여러 번 오가도 고른 계획 · 설명 커서 · 적은 글이 그대로이고, 참고 문서 탭에서 누른 답에도 실리며 refs 글자는 답에 없다', async ($, on) => {
+  const sent = await openForm($, on, PLAN({ refs: REFS }))
+  const ui = await $.ui.mount({ ...FPANE, surface: 'terminal' })
+  await ui.press({ key: 'f-steps-c1' })
+  await ui.press({ key: 'f-steps-n2' })
+  await ui.input({ key: 'f-fix', text: 'P2 는 다음에', kind: 'change' })
+  for (const k of ['ftab-refs', 'ftab-form', 'ftab-refs', 'ftab-refs', 'ftab-form', 'ftab-form', 'ftab-refs', 'ftab-form']) await ui.press({ key: k })
+  expect((await ui.find({ key: 'f-steps-c1' }))?.text).toContain('[ ]')
+  expect((await ui.find({ key: 'f-steps-c2' }))?.text).toContain('[x]')
+  expect(await ui.find({ type: 'Text', text: '누가3' })).toBeTruthy()
+  expect((await ui.find({ key: 'f-fix' }))?.props.value).toBe('P2 는 다음에')
+  await ui.press({ key: 'ftab-refs' })
+  expect(sent.length).toBe(0)
+  await ui.press({ key: 'act-0' })
+  await ui.unmount()
+  expect(sent).toEqual([['[양식 팝업 확인] 계획 확인', '- 양식 꼴: 계획 확인', '- 누른 버튼: 확정: 고른 계획대로 진행', '- 적은 글: 있음(1칸)', '- 진행할 계획: P1 개편, P3 차단', '- 고칠 곳: 직접 입력) P2 는 다음에'].join('\n')])
+  for (const r of REFS) for (const s of Object.values(r)) expect(sent[0], s).not.toContain(s)
+  const { tool: _t, ...raw } = PLAN()
+  const plain = validateForm(raw)
+  const withRefs = validateForm({ ...raw, refs: REFS })
+  if (typeof plain === 'string' || typeof withRefs === 'string') throw new Error('validateForm 거부')
+  const vals = { steps: ['P2 양식'], fix: '고침' }
+  expect(formAnswerText(withRefs, vals, '고칠 곳 있음')).toBe(formAnswerText(plain, vals, '고칠 곳 있음'))
+})
+
+test('양식 참고 문서 탭: refs 가 없거나 빈 배열이면 탭 줄이 없고 화면이 같으며, refs 가 있으면 «양식» 탭 화면은 제목 아래 탭 줄 하나만 더해진다', async ($, on) => {
+  await openForm($, on, FORM())
+  const draw = async (input?: unknown) => {
+    if (input) expect(JSON.stringify(await $.tool.call(input as any))).toContain('양식 팝업을 띄웠습니다')
+    const ui = await $.ui.mount({ ...FPANE, surface: 'terminal' })
+    const root = (await ui.findAll({}))[0]!
+    await ui.press({ key: 'act-1' })
+    await ui.unmount()
+
+    return root.children
+  }
+  // WHY: 누름 · 입력 처리기 번호(handle)는 그릴 때마다 새로 매겨지므로 빼고 견준다(2026-12-15 실측: 같은 입력에서 754930015 대 754930037)
+  const shape = (t: unknown) => JSON.stringify(t, (_k, x) => (x && typeof x === 'object' && 'handle' in x ? undefined : x))
+  const form = await draw()
+  const formEmpty = await draw(FORM({ refs: [] }))
+  const plan = await draw(PLAN())
+  const planRefs = await draw(PLAN({ refs: REFS }))
+  expect(shape(formEmpty)).toBe(shape(form))
+  for (const t of [form, plan]) expect(shape(t)).not.toContain('ftab')
+  expect(shape(planRefs[1])).toContain('"ftabs"')
+  expect(shape(planRefs.filter((_, i) => i !== 1))).toBe(shape(plan))
+})
+
+test('validateForm: refs 는 path · what · how · why 네 칸이 모두 있는 한 줄 글 객체 8개까지만 받고, 그 밖의 꼴은 까닭과 함께 거부한다', () => {
+  const R = (over: Record<string, unknown> = {}) => ({ path: 'docs/a.md', what: '무엇', how: '어떻게', why: '왜', ...over })
+  const v = (refs: unknown, kind?: string) => validateForm({ ...(kind ? PLAN() : FORM()), refs })
+  const shape = 'refs 는 0~8개의 배열이어야 합니다'
+  const cases: Array<[unknown, string]> = [
+    ['docs/a.md', shape], [R(), shape], [null, shape], [Array.from({ length: 9 }, () => R()), shape],
+    [['docs/a.md'], 'refs 1번: 객체가 아닙니다'], [[R(), [R()]], 'refs 2번: 객체가 아닙니다'], [[R(), null], 'refs 2번: 객체가 아닙니다'],
+    [[R({ url: 'x' })], 'refs 1번: 모르는 키가 있습니다: «url»(path · what · how · why 만 받습니다)'],
+  ]
+  for (const k of ['path', 'what', 'how', 'why']) {
+    const { [k]: _drop, ...without } = R()
+    const need = `refs 1번: ${k} 칸에 비어 있지 않은 한 줄 글이 있어야 합니다`
+    cases.push([[without], need], [[R({ [k]: '' })], need], [[R({ [k]: '   ' })], need], [[R({ [k]: 7 })], need], [[R({ [k]: null })], need])
+    cases.push([[R(), R({ [k]: 'x'.repeat(201) })], `refs 2번: ${k}${k === 'what' ? '은' : '는'} 200자까지입니다(201자)`])
+    for (const cp of [0x0a, 0x0d, 0x1c, 0x2028, 0x2029, 0x85, 0x09, 0x00, 0x07, 0x1b, 0x7f, 0x9f, 0x202a, 0x202e, 0x2066, 0x2069]) cases.push([[R({ [k]: `앞${String.fromCharCode(cp)}뒤` })], `refs 1번: ${k} 칸에 줄바꿈이나 제어 문자를 쓸 수 없습니다`])
+  }
+  for (const [refs, want] of cases) {
+    expect(String(v(refs)), JSON.stringify(refs).slice(0, 80)).toContain(want)
+    expect(String(v(refs, 'plan')), JSON.stringify(refs).slice(0, 80)).toContain(want)
+  }
+  const eight = Array.from({ length: 8 }, (_, i) => R({ path: `docs/${i}.md`, what: 'x'.repeat(200), how: '한'.repeat(200), why: ' 앞뒤 공백 ' }))
+  for (const kind of [undefined, 'plan']) {
+    const ok = v(eight, kind)
+    if (typeof ok === 'string') throw new Error(ok)
+    expect(ok.refs?.length).toBe(8)
+    expect(ok.refs?.[0]).toEqual({ path: 'docs/0.md', what: 'x'.repeat(200), how: '한'.repeat(200), why: '앞뒤 공백' })
+    // WHY: « / / » 처럼 clean 이 줄여 바꾸는 글도 줄바꿈 · 제어 문자가 아니므로 그대로 받는다
+    const slash = v([R({ what: 'a / / b' })], kind)
+    if (typeof slash === 'string') throw new Error(slash)
+    expect(slash.refs?.[0]?.what).toBe('a / / b')
+    for (const none of [undefined, []]) {
+      const plain = v(none, kind)
+      if (typeof plain === 'string') throw new Error(plain)
+      expect('refs' in plain).toBe(false)
+    }
+  }
+})
+
+test('양식 refs: 도구 설명과 refs 칸 설명에 «참고 문서는 안내 글(note)에 적지 말고 여기에 넣는다» 가 있고, refs 가 틀리면 지금의 거부 답 꼴로 거부하고 창을 열지 않는다', async ($, on) => {
+  const opens: unknown[] = []
+  const regs: Array<{ name: string; description: string; inputSchema: any }> = []
+  on('tool.register', (_: unknown, e: any) => {
+    regs.push(e)
+
+    return { value: { tool: 'x' } }
+  })
+  on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }))
+  on('ui.open', (_: unknown, e: unknown) => {
+    opens.push(e)
+
+    return { value: { isPlaced: true } }
+  })
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const reg = regs.find(r => r.name === 'form')!
+  expect(reg.description).toContain('참고 문서는 안내 글(note)에 적지 말고 refs 에 넣는다')
+  expect(reg.description).toContain('참고 문서 탭에 문서마다 경로와 무엇을 · 어떻게 · 왜 세 줄로 보인다')
+  expect(reg.inputSchema.properties.refs.description).toContain('참고 문서는 안내 글(note)에 적지 말고 여기에 넣는다')
+  expect(reg.inputSchema.properties.refs.items.required).toEqual(['path', 'what', 'how', 'why'])
+  const bad = JSON.stringify(await $.tool.call(PLAN({ refs: [{ path: 'docs/a.md', what: '무엇', how: '어떻게' }] }) as any))
+  expect(bad).toContain('양식 팝업 입력 오류: refs 1번: why 칸에 비어 있지 않은 한 줄 글이 있어야 합니다')
+  expect(opens.length).toBe(0)
+  expect(JSON.stringify(await $.tool.call(PLAN({ refs: REFS }) as any))).toContain('양식 팝업을 띄웠습니다')
+  expect(opens.length).toBe(1)
+})
+
+test('양식 참고 문서 탭: 참고 문서 탭에서 답해 닫은 뒤 새 양식을 열면 «양식» 탭에서 시작하고, 결정 팝업의 탭은 따로 «선택» 에서 시작한다', async ($, on) => {
+  const sent = await openForm($, on, PLAN({ refs: REFS }))
+  const ui = await $.ui.mount({ ...FPANE, surface: 'terminal' })
+  await ui.press({ key: 'ftab-refs' })
+  await ui.press({ key: 'act-1' })
+  await ui.unmount()
+  expect(JSON.stringify(await $.tool.call(PLAN({ refs: REFS }) as any))).toContain('양식 팝업을 띄웠습니다')
+  const ui2 = await $.ui.mount({ ...FPANE, surface: 'terminal' })
+  expect((await ui2.find({ key: 'ftab-form' }))?.text).toBe('[양식]')
+  expect(await ui2.find({ key: 'f-steps-c0' })).toBeTruthy()
+  expect(await ui2.find({ key: 'b-refs' })).toBeFalsy()
+  await ui2.press({ key: 'ftab-refs' })
+  await ui2.press({ key: 'act-1' })
+  await ui2.unmount()
+  expect(JSON.stringify(await $.tool.call(INPUT))).toContain('결정 팝업을 띄웠습니다')
+  const dui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await dui.find({ key: 'tab-pick' }))?.text).toBe('[선택]')
+  await dui.unmount()
+  expect(sent.length).toBe(2)
+})

@@ -27,8 +27,9 @@ usage() {
 
 # WHY: 두 훅(agent-spawn-log=동기, t41-subagent-stop=비동기)이 각자 판단하면
 #   같은 신호가 경로에 따라 다른 축에 쌓여 여기 한 곳에서 정한다. 매핑 근거는 agent-eval.md §1 신호표다:
-#   검증자(qa·reviewer·security)의 FAIL·REJECT 는 만든 쪽(coder)의 구현 정확성 문제이고,
-#   BLOCKED·NEEDS_CONTEXT 는 그 일을 맡은 에이전트 자신의 범위 문제다.
+#   검증자(qa·reviewer·security)의 FAIL·REJECT 는 만든 쪽(target= 의 역할, 없거나 무효면 unattributed)의 구현 정확성 문제이고,
+#   BLOCKED·NEEDS_CONTEXT 는 그 일을 맡은 에이전트 자신의 범위 문제다(멈춘 까닭 stop= 이 있으면 아래 STOP 처럼 따로 정한다).
+STOP=""
 if [[ "${1:-}" == "--from" ]]; then
   if [[ $# -ne 4 || "$3" != "--signal" ]]; then
     usage
@@ -42,8 +43,8 @@ if [[ "${1:-}" == "--from" ]]; then
   #   있어도 진짜 구분자는 설명 뒤에 오므로 가장 긴 접두 제거가 맞다(최단 제거는 설명 속 가짜 구분자에서 끊겼다).
   RES="${SIGNAL}"
   [[ "${SIGNAL}" == *"from=${FROM} | "* ]] && RES="${SIGNAL##*"from=${FROM} | "}"
-  # WHY: 역할 정규화를 귀속 판단보다 먼저 적용한다(v2 A-2) — 팀원 이름(qa-p1)이 그대로 넘어오면 아래
-  # qa·reviewer·security 비교가 실패해 «검증자 FAIL→coder» 규칙이 죽는다(09-26 qa-p1 실사례).
+  # WHY: 역할 정규화를 귀속 판단보다 먼저 적용한다(v2 A-2). 팀원 이름(qa-p1)이 그대로 넘어오면 아래 qa·reviewer·security 비교가
+  # 실패해 검수자 FAIL 이 마지막 else 갈래(자기 자신 · 결과 실패)로 잘못 간다(09-26 qa-p1 실사례).
   FROM_NORM="$(normalize_role "${FROM}")"
   [[ -n "${FROM_NORM}" ]] && FROM="${FROM_NORM}"
   # WHY: herestring — `printf | grep -q` 는 grep 이 먼저 끝나면 printf 가 SIGPIPE 로 죽고 pipefail 이 그
@@ -52,14 +53,35 @@ if [[ "${1:-}" == "--from" ]]; then
   #   역할 문자열을 다시 비교하지 않고 이 표지로만 자기 귀속을 판단한다(표 밖 역할이 general-purpose 로 바뀌어도 자기 귀속이 유지되게).
   if grep -qE '(BLOCKED|NEEDS_CONTEXT)' <<< "${RES}"; then
     ROLE="${FROM}"; DIM="범위 준수"; SELF=1
+    # WHY: 멈춘 까닭(stop=)은 이 갈래에서만, 첫 stop= 하나를 cause= 와 같은 규칙으로 읽는다(계획 docs/superpowers/plans/2026-12-15-t41-stop-reason.md 3절 3).
+    #   basis-conflict 는 두 훅이 scripts/t41-basis-check.sh 로 맡기는 글의 «기준 문서» 절과 대조해 통과한 것만 basis= 없이 넘어온다.
+    #   basis= 가 남아 있으면 그 확인을 거치지 않은 줄이라 인정하지 않는다. 목록 밖 값은 없는 것으로 본다.
+    #   판정 낱말 자체(머리 RESULT: · STATUS: · 판정: 바로 뒤 첫 낱말, 머리가 없으면 줄 첫 낱말)가 BLOCKED · NEEDS_CONTEXT 일 때만 읽는다.
+    #   위 갈래 판정은 RES 어디서나 맞아 «FAIL … stop=hook-blocked BLOCKED …» 가 횟수에서 빠졌다(계획 3절 3, 2026-12-15 reviewer 지적).
+    VERB=""
+    if [[ "${RES}" =~ ^[[:space:]]*(RESULT|STATUS|판정)[[:space:]]*:[[:space:]]*([A-Za-z_]+) ]]; then
+      VERB="${BASH_REMATCH[2]}"
+    elif [[ "${RES}" =~ ^[[:space:]]*([A-Za-z_]+) ]]; then
+      VERB="${BASH_REMATCH[1]}"
+    fi
+    [[ "${VERB}" == "BLOCKED" || "${VERB}" == "NEEDS_CONTEXT" ]] \
+      && STOP=$(grep -oE '(^|[[:space:]])stop=[A-Za-z0-9_-]*' <<< "${RES}" | head -1 | cut -d= -f2- || true)
+    case "${STOP}" in
+      basis-conflict) grep -qE '(^|[[:space:]])basis=' <<< "${RES}" && STOP="" ;;
+      hook-blocked) ;;
+      *) STOP="" ;;
+    esac
   elif grep -qE '(FAIL|REJECT)' <<< "${RES}" \
        && [[ "${FROM}" == "qa" || "${FROM}" == "reviewer" || "${FROM}" == "security" ]]; then
-    ROLE="coder"; DIM="구현 정확성"; SELF=0
+    # WHY: 만든 쪽을 모르는 검수 FAIL 은 coder 로 세지 않고 «만든 쪽 미상» 으로 따로 센다(intent 2026-12-15-t41-attribute-by-review-target:
+    #   12월 coder/구현 정확성 56줄 중 target= 있는 것 22줄, 나머지는 문서 · 계획 검수까지 coder 에 쌓였다). 유효한 target= 만 아래에서 덮는다.
+    ROLE="unattributed"; DIM="구현 정확성"; SELF=0
   else
     ROLE="${FROM}"; DIM="결과 실패"; SELF=1
   fi
   TARGET=$(grep -oE 'target=[A-Za-z0-9_-]+' <<< "${RES}" | head -1 | cut -d= -f2- || true)
-  if [[ -n "${TARGET}" ]]; then
+  # WHY: 멈춘 까닭이 있으면 target= 은 보지 않는다(계획 docs/superpowers/plans/2026-12-15-t41-stop-reason.md 3절 3). basis-conflict 의 역할은 아래 역할 정규화 뒤에 정한다.
+  if [[ -n "${TARGET}" && -z "${STOP}" ]]; then
     # WHY: main·general-purpose 는 agents/ 파일이 없어도 유효 역할(아래 존재 검사와 같은 예외).
     # 09-26 실측: 첫 실기록 «target=main» 이 normalize_role 빈 값으로 coder 에 오귀속됐다.
     # target= 이 적용되면 «남을 가리킨 것» 이라 자기 귀속 표지를 끈다(target=<같은 역할> 이면 같은 역할의 다른 소집을 찾는다).
@@ -77,6 +99,15 @@ else
   usage
   exit 2
 fi
+# WHY: 원인 낱말은 판정 부분의 첫 cause= 하나만, 아래 열셋 가운데 하나일 때만 대장에 남긴다(intent 2026-12-15-t41-attribute-by-review-target).
+#   목록 밖 · 빈 값은 빈 값이고 줄 기록은 그대로 간다. 목록은 설정 파일로 빼지 않는다.
+#   줄 머리이거나 바로 앞이 공백(탭 포함)일 때만 읽는다(because= · x-cause= · (cause= 는 아님). 두 훅의 t41_hoist 와 같은 규칙이다.
+#   손으로 적는 세 인자 방식에서도 신호 글(셋째 인자)의 cause= 를 같은 규칙으로 읽어 대장에 남긴다.
+CAUSE=$(grep -oE '(^|[[:space:]])cause=[A-Za-z0-9_-]*' <<< "${RES}" | head -1 | cut -d= -f2- || true)
+case "${CAUSE}" in
+  spec-deviation|spec-gap|boundary|regression|test-gap|fix-induced|incomplete-fix|doc-mismatch|fact-error|security|false-claim|env-process|verifier-error) ;;
+  *) CAUSE="" ;;
+esac
 
 CLAUDE_DIR="${HOME}/.claude"
 HISTORY="${CLAUDE_DIR}/_audit/history.md"
@@ -86,7 +117,8 @@ HISTORY="${CLAUDE_DIR}/_audit/history.md"
 # general-purpose 도 같은 이유로 허용한다 (2026-09-14): agent-spawn-log.sh 의 자동 T41 호출이
 # subagent_type 을 그대로 넘기는데, 실측 소집 200건 중 43건이 agents/ 파일 없는 general-purpose 라
 # 파일 존재만 보면 그 43건의 실패 신호가 통째로 버려진다.
-if [[ "${ROLE}" != "main" && "${ROLE}" != "general-purpose" ]]; then
+# unattributed(만든 쪽 미상)도 같은 예외다(intent 2026-12-15-t41-attribute-by-review-target).
+if [[ "${ROLE}" != "main" && "${ROLE}" != "general-purpose" && "${ROLE}" != "unattributed" ]]; then
   NORM="$(normalize_role "${ROLE}")"
   if [[ -n "${NORM}" ]]; then
     ROLE="${NORM}"
@@ -96,6 +128,10 @@ if [[ "${ROLE}" != "main" && "${ROLE}" != "general-purpose" ]]; then
     ROLE="general-purpose"
   fi
 fi
+# WHY: basis-conflict 는 문서를 누가 썼는지 기계가 모르므로 맡긴 쪽(main)으로 적는다(의뢰서 개정 1 전제). 멈춘 쪽 역할(STOPPER)은
+#   대장 쓰기가 실패해 stop 없이 종전대로 기록할 때 쓴다(record 안, 계획 3절 3).
+STOPPER="${ROLE}"
+[[ "${STOP}" == "basis-conflict" ]] && { ROLE="main"; SELF=0; }
 
 DIM="$(printf '%s' "${DIM}" | tr '\t\n' '  ')"
 case "${DIM}" in 맥락누락) DIM="맥락 누락" ;; 방향이탈) DIM="방향 이탈" ;; esac
@@ -150,10 +186,17 @@ record() {
   # WHY: id 자리: 구분자 « — » 바로 뒤. 재발 계수(harness-usage-check.sh T41_REPEAT · effect)는 « — » 뒤를 지우고 축만 세므로 영향이 없다.
   # NEVER: id 를 KEY · SUMMARY 에 넣지 않는다. 무작위 id 가 들어가면 같은 신호의 10분 억제와 후보 중복 판정이 깨진다.
   local id=""
-  id="$(bash "${LEDGER_SH}" add "${SESSION}" "${REPORTER}" "${ACTOR}" "${ACTOR_TP}" "${ROLE}" "${DIM}" "${PATHK}" "${GAP_S}" "${N_CAND}" 9>&-)" || id=""
+  id="$(bash "${LEDGER_SH}" add "${SESSION}" "${REPORTER}" "${ACTOR}" "${ACTOR_TP}" "${ROLE}" "${DIM}" "${PATHK}" "${GAP_S}" "${N_CAND}" "${CAUSE}" "${STOP}" 9>&-)" || id=""
   [[ "${id}" =~ ^[0-9a-f]{8}$ ]] || id=""
-  LINE="- $(date +%Y-%m-%d) T41: ${ROLE}/${DIM} — ${id:+[t41id:${id}] }${SIGNAL}"
-  printf '%s\n' "${LINE}" >> "${HISTORY}" || return 1
+  # WHY: 대장에 줄을 남기지 못하면 stop 이 없는 것으로 보고 멈춘 쪽 · 범위 준수로 종전대로 기록한다. 기록이 아무 데도 남지 않는 일을 막는다
+  #   (계획 3절 3, 2026-12-15 security 비차단 지적). STOP 은 이 셸의 변수라 아래 count-monthly 갈래도 종전대로 간다.
+  if [[ -n "${STOP}" && -z "${id}" ]]; then STOP=""; ROLE="${STOPPER}"; fi
+  # WHY: 멈춘 까닭이 있는 건은 대장 한 줄(칸 stop)만 남기고 history 줄을 쓰지 않는다. history 의 T41 줄을 «역할/축» 으로 세는
+  #   스크립트 다섯(계획 2절)이 그 건을 다시 반복 경보 등에 섞지 않게 한다(계획 3절 4). 억제 장부에는 그대로 적는다.
+  if [[ -z "${STOP}" ]]; then
+    LINE="- $(date +%Y-%m-%d) T41: ${ROLE}/${DIM} — ${id:+[t41id:${id}] }${SIGNAL}"
+    printf '%s\n' "${LINE}" >> "${HISTORY}" || return 1
+  fi
   printf '%s\t%s\n' "${NOW}" "${KEY}" >> "${RECENT}" || return 1
 }
 
@@ -171,6 +214,8 @@ if [[ "${RC}" -eq 3 ]]; then
   exit 0
 fi
 [[ "${RC}" -eq 0 ]] || { echo "t41-append: history 기록 실패 (${HISTORY})" >&2; exit 1; }
+# WHY: 멈춘 까닭이 있는 건은 피드백 계열 횟수(count-monthly)에 넣지 않는다(의뢰서 개정 1 사용자 답 «적되 횟수에는 넣지 않는다»).
+[[ -z "${STOP}" ]] || exit 0
 printf '%s\n' "${LINE}"
 # WHY: 자동 커밋(2026-11-16)은 백그라운드로 분리해 훅이 커밋 검사 시간만큼 기다리지 않게 한다. 실패해도 이 스크립트의 계약은 그대로.
 ( bash "${CLAUDE_DIR}/scripts/audit-history-autocommit.sh" >/dev/null 2>&1 & ) || true

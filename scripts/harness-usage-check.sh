@@ -546,8 +546,8 @@ if [ -f "$T41_HIST" ]; then
 fi
 
 # WHY: coder 가 보고 반환 앞 안내(scripts/coder-table-notice.sh) 뒤에도 확인 표 없이 보고를 낸 건이 최근 14일에 3건 이상이면 알린다
-#     (intent/2026-12-14-coder-return-table-stop-notice.md, 사용자 답 «세 건 이상»). still-missing 줄 수로 센다: 안내 하나에
-#     still-missing 은 많아야 한 줄이고(보고마다 한 번, 2026-12-14), 같은 id 를 다시 깨운 차례의 안내는 별개 건이다.
+#     (intent/2026-12-14-coder-return-table-stop-notice.md, 사용자 답 «세 건 이상»). still-missing 줄 수로 센다: 보고 하나에
+#     still-missing 은 많아야 한 줄이고(세 번 거부한 뒤 통과시킬 때 한 줄, 2026-12-15 개정 2), 같은 id 를 다시 깨운 차례의 보고는 별개 건이다.
 CTN_FILE="$USAGE_DIR/coder-table-notice.tsv"
 if [ -f "$CTN_FILE" ] && [ ! -L "$CTN_FILE" ]; then
     CUT14D=$(date -d '-14 days' +%Y-%m-%d 2>/dev/null || date -v-14d +%Y-%m-%d 2>/dev/null || echo "")

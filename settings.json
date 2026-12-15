@@ -270,6 +270,18 @@
         ]
       }
     ],
+    "SubagentStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HDW_SH=$HOME/.claude/scripts/hook-deny-wrap.sh; if [ -f \"$HDW_SH\" ] && [ \"$(bash \"$HDW_SH\" --ping </dev/null 2>/dev/null)\" = \"hook-deny-wrap ok\" ]; then set -- bash \"$HDW_SH\" --log-only subagent-start-note --; else set --; fi; \"$@\" bash $HOME/.claude/scripts/subagent-start-note.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "matcher": "",

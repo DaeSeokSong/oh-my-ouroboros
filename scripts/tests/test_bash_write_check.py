@@ -761,6 +761,87 @@ def run_own_cases():
     return bad, n
 
 
+# REF: docs/superpowers/plans/2026-12-15-subagent-approved-marker.md 3절 · 5절. 서브에이전트(agent_id 가 비어 있지 않은 문자열)의
+#   # APPROVED 는 표시만으로 거부되고 승인 기록에 줄을 남기지 않는다. agent_type 은 판정에 쓰지 않는다.
+SUB_REASON = "[쓰기 차단] 서브에이전트의 승인 표시: # APPROVED 는 main 만 붙입니다. 막힌 명령은 실행하지 말고 보고에 적어 돌려주십시오"
+NO_AGENT = object()
+
+
+def run_agent(cmd: str, home: str, prompt_log: str, agent_id, agent_type, sid: str, cwd: str):
+    payload = {"session_id": sid, "cwd": cwd, "tool_name": "Bash", "tool_input": {"command": cmd}}
+    if agent_id is not NO_AGENT:
+        payload["agent_id"] = agent_id
+    if agent_type is not NO_AGENT:
+        payload["agent_type"] = agent_type
+    env = dict(os.environ, HOME=home, APPROVED_PROMPT_LOG=prompt_log)
+    env.pop("BWC_INNER", None)
+    r = subprocess.run(["bash", str(HOOK)], input=json.dumps(payload),
+                       check=False, capture_output=True, text=True, env=env)
+    reason = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if '"deny"' in r.stdout else ""
+    return '"deny"' in r.stdout, r.returncode, reason
+
+
+def run_agent_cases():
+    bad = 0
+    n = 0
+    with tempfile.TemporaryDirectory() as home:
+        build_own_cases(home)
+        sid = "ab12cd34-0000-4000-8000-000000000000"
+        proj = os.path.join(home, "proj")
+        f1 = os.path.join(home, "scr", "proj", sid[:8])
+        prompt_log = os.path.join(home, "prompts.jsonl")
+        Path(prompt_log).write_text(json.dumps({"prompt": FIXTURE_PROMPT}, ensure_ascii=False) + "\n", encoding="utf-8")
+        ledger = Path(home, ".claude/_audit/approved-commands.log")
+        mk = f"# APPROVED 사용자 «{QUOTE_OK}»\n"
+        sub, gitops, main = ("a1b2c3d4e5", "coder"), ("a1b2c3d4e5", "gitops"), (NO_AGENT, NO_AGENT)
+        # WHY: 기대 값 넷: "sub"=고정 문구로 거부 · "pass"=통과 · "main-pass"=통과+승인 기록 1줄 · "deny-other"=고정 문구가 아닌 종전 사유로 거부
+        cases = [
+            ("서브 + 표시 + 무해한 명령 → 거부", mk + "ls -la", sub, "sub"),
+            ("서브 + 같은 명령 표시 뗌 → 통과", "ls -la", sub, "pass"),
+            ("서브 + 표시 + 자기 폴더 복사 → 거부", mk + f"cp a {f1}/x.png", sub, "sub"),
+            ("서브 + 자기 폴더 복사 표시 뗌 → 통과", f"cp a {f1}/x.png", sub, "pass"),
+            ("서브 gitops + 표시 → 거부", mk + "ls -la", gitops, "sub"),
+            ("서브 agent_type 없음 + 표시 → 거부", mk + "ls -la", ("a1b2c3d4e5", NO_AGENT), "sub"),
+            ("서브 agent_type 빈 값 + 표시 → 거부", mk + "ls -la", ("a1b2c3d4e5", ""), "sub"),
+            ("서브 + 표시 + 인용 실재 rm → 거부", mk + "rm scratch.txt", sub, "sub"),
+            ("서브 + 표시 + 인용 실재 mv → 거부", mk + "mv a.txt b.txt", sub, "sub"),
+            ("서브 + 표시 + 인용 실재 cp → 거부", mk + "cp a.txt b.txt", sub, "sub"),
+            ("서브 + 표시 + 인용 실재 > 파일 → 거부", mk + "echo x > out.txt", sub, "sub"),
+            ("main + 표시 + mv → 통과(대조)", mk + "mv a.txt b.txt", main, "main-pass"),
+            ("main + 표시 + > 파일 → 통과(대조)", mk + "echo x > out.txt", main, "main-pass"),
+            ("서브 + 인용 없는 표시 → 거부(인용 문구 아님)", "# APPROVED\nls -la", sub, "sub"),
+            ("서브 + 표시만, 명령 없음 → 거부", f"# APPROVED 사용자 «{QUOTE_OK}»", sub, "sub"),
+            ("서브 + 표시만(인용도 없음) → 거부", "# APPROVED", sub, "sub"),
+            ("서브 + 같은 명령 반복 → 다시 거부", mk + "ls -la", sub, "sub"),
+            ("서브 + # APPROVED_X 는 표시 아님 → 통과", "# APPROVED_X\nls -la", sub, "pass"),
+            ("서브 + 둘째 줄 표시는 표시 아님 → 통과", f"ls -la\n# APPROVED «{QUOTE_OK}»", sub, "pass"),
+            ("서브 + 표시 없는 차단 명령은 종전 사유", "echo x > /tmp/zz", sub, "deny-other"),
+            ("main + 표시 + rm → 통과", mk + "rm scratch.txt", main, "main-pass"),
+            ("main 뒤 서브 + 표시 → 거부", mk + "rm scratch.txt", sub, "sub"),
+            ("agent_id 빈 값은 main → 통과", mk + "ls -la", ("", "coder"), "main-pass"),
+            ("agent_id null 은 main → 통과", mk + "ls -la", (None, "coder"), "main-pass"),
+            ("agent_id 숫자는 main → 통과", mk + "ls -la", (123, "coder"), "main-pass"),
+            ("agent_id 객체는 main → 통과", mk + "ls -la", ({"x": "y"}, "coder"), "main-pass"),
+            ("main + 인용 없는 표시 → 종전 인용 문구", "# APPROVED\nls -la", main, "deny-other"),
+        ]
+        for name, cmd, (aid, atype), want in cases:
+            before = len(ledger.read_text(encoding="utf-8").splitlines()) if ledger.exists() else 0
+            blocked, rc, reason = run_agent(cmd, home, prompt_log, aid, atype, sid, proj)
+            after = len(ledger.read_text(encoding="utf-8").splitlines()) if ledger.exists() else 0
+            ok = rc == 0 and {
+                "sub": blocked and reason == SUB_REASON and after == before,
+                "pass": not blocked and after == before,
+                "main-pass": not blocked and after == before + 1,
+                "deny-other": blocked and reason != SUB_REASON and after == before,
+            }[want]
+            bad += 0 if ok else 1
+            n += 1
+            print(f"{'OK ' if ok else 'FAIL'} [서브에이전트 표시] {name}: block={blocked} 기록 {before}→{after} rc={rc}")
+            if not ok and reason:
+                print(f"     사유: {reason}")
+    return bad, n
+
+
 fail = 0
 total = 0
 if not os.environ.get("BWC_ONLY_OWN"):
@@ -781,6 +862,9 @@ if not os.environ.get("BWC_ONLY_OWN"):
 own_fail, own_n = run_own_cases()
 fail += own_fail
 total += own_n
+agent_fail, agent_n = run_agent_cases()
+fail += agent_fail
+total += agent_n
 
 print(f"\n{'ALL PASS' if fail == 0 else f'FAIL {fail}'} ({total} cases)")
 sys.exit(1 if fail else 0)

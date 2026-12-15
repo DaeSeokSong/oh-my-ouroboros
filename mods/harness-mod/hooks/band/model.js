@@ -16,8 +16,8 @@ export const TOGGLE_RESERVE = 9    // WHY: «상세 ▸»(칩 8) + 앞 간격 1.
 export const BTN_RESERVE = NEWS_RESERVE + MOBILE_RESERVE + MASK_RESERVE + TOGGLE_RESERVE
 export const DETAIL_BTN_RESERVE = MOBILE_RESERVE + MASK_RESERVE + 9 + TOGGLE_RESERVE // WHY: 펼친 보기 첫 줄 오른쪽 전체(뉴스 제외): 모바일 · 마스킹 · «크게 ⇱»(칩 8)+1 · «접기 ▾»(8) + 앞 간격 1. 오른쪽 반이 모자라면 detailButtons 가 줄인다
 export const MIN_RESERVE = TOGGLE_RESERVE
-export const FEED_MAX = 10         // WHY: 펼친 피드백 보기는 계열 10개(줄 20)까지 보이고 나머지는 «외 N계열» 한 줄로 줄인다. 더 많은 줄은 띠의 높이 · 스크롤 규칙(windowBand)이 맡는다
-const FEED_TEXT = 160              // WHY: 피드백 보기의 글 칸 하나는 한 줄이다(2026-12-08 개정 1 개-5). 넓은 터미널(약 160열)에서도 한 칸 글이 한 줄을 넘지 않을 만큼만 남기고, 줄 폭 맞춤은 clip 이 다시 한다
+export const FEED_MAX = 10         // WHY: 펼친 피드백 보기는 계열 10개까지 보이고(작게는 계열당 요약 · 예시 두 줄이라 줄 20, «크게» 는 긴 글을 펴서 그보다 많을 수 있다) 나머지는 «외 N계열» 한 줄로 줄인다. 더 많은 줄은 띠의 높이 · 스크롤 규칙(windowBand)이 맡는다
+const FEED_TEXT = 160              // WHY: 피드백 보기의 글 칸 하나는 한 줄이다(2026-12-08 개정 1 개-5). 넓은 터미널(약 160열)에서도 한 칸 글이 한 줄을 넘지 않을 만큼만 남기고, 줄 폭 맞춤은 clip 이 다시 한다(«상세 + 크게» 는 spreadRow 가 같은 160자를 여러 줄로 편다)
 const MIN_WORK = 14
 const COLLAPSED_TIERS = [[true, true, true], [true, true, false], [true, false, false], [false, false, false]]
 const tierReserve = ([n, m, k]) => TOGGLE_RESERVE + (n ? NEWS_RESERVE : 0) + (m ? MOBILE_RESERVE : 0) + (k ? MASK_RESERVE : 0)
@@ -516,17 +516,37 @@ function feedHead(levels, sets, minSet, limit) {
   const b = lineWidth(sets[sets.length - 1]) + 1 <= limit ? sets[sets.length - 1] : minSet
   return [...clip(levels[levels.length - 1], Math.max(0, limit - lineWidth(b) - 1)), ...b]
 }
-export function feedbackRows(fb, maskOn, width) {
+// WHY: «상세 + 크게» 의 피드백 보기만 긴 글을 폭에 맞춰 여러 줄로 편다(2026-12-15 사용자 지시 «크게 보기 상태에서 스크롤… 화면 밖에 있는 것도 볼 수 있지»). 한 줄 결정(2026-12-08 개정 1 개-5)은 그 밖의 보기에서 그대로다.
+//   앞 칸(prefix)이 차지한 폭만큼 이어지는 줄을 들여 쓴다. 남는 폭이 2칸(전각 한 글자) 미만이면 펴지 않고 자른다. 끊기는 표시 폭 기준이고 낱말 경계는 따지지 않는다.
+function spreadRow(prefix, body, width) {
+  const room = width - lineWidth(prefix)
+  if (!(room >= 2)) return [clip([...prefix, ...body], width)]
+  const indent = S(' '.repeat(lineWidth(prefix)))
+  const out = []
+  let lead = prefix, rest = body.filter(s => s.text)
+  do {
+    const [line, more] = splitAt(rest, room)
+    out.push([...lead, ...line])
+    lead = [indent]
+    rest = more.filter(s => s.text)
+  } while (rest.length)
+  return out
+}
+export function feedbackRows(fb, maskOn, width, spread = false) {
   if (!fb || fb.broken) return []
   if (!fb.families.length) return [clip([S('  '), S('이번 주기에 쌓인 피드백 없음', 'dim')], width)]
   const rows = []
   const shown = fb.families.slice(0, FEED_MAX)
+  const put = (prefix, body, wide) => {
+    let lines = null
+    if (wide) { try { lines = spreadRow(prefix, body, width) } catch { lines = null } }
+    rows.push(...(lines || [clip([...prefix, ...body], width)]))
+  }
   for (const f of shown) {
     const head = [S('  '), S(`${f.count}회`, f.count >= ASK_STEP ? 'warn' : 'base'), S('  ')]
-    rows.push(clip(f.summary
-      ? [...head, ...(f.title ? [S(feedText(f.title, maskOn), 'runBold'), S(' · ', 'dim')] : []), S(feedText(f.summary, maskOn))]
-      : [...head, S(feedText(f.text, maskOn)), S('  '), S('«요약 전»', 'dim')], width))
-    if (f.summary && f.example) rows.push(clip([S('       '), S('예: ', 'label'), S(feedText(f.example, maskOn), 'dim')], width))
+    if (f.summary) put(head, [...(f.title ? [S(feedText(f.title, maskOn), 'runBold'), S(' · ', 'dim')] : []), S(feedText(f.summary, maskOn))], spread)
+    else put(head, [S(feedText(f.text, maskOn)), S('  '), S('«요약 전»', 'dim')], false)
+    if (f.summary && f.example) put([S('       '), S('예: ', 'label')], [S(feedText(f.example, maskOn), 'dim')], spread)
   }
   const rest = fb.total - shown.length
   if (rest > 0) rows.push(clip([S('  '), S(`외 ${rest}계열`, 'dim')], width))
@@ -589,7 +609,7 @@ function feedBand(o) {
   const minSet = [...parts.feed, button]
   if (expanded) {
     const head = feedHead(feedbackLevels(feedback, review), FEED_OPEN_DETAIL.map(ks => [...join(ks), button]), minSet, limit)
-    return [head, ...feedbackRows(feedback, maskOn, limit)]
+    return [head, ...feedbackRows(feedback, maskOn, limit, o.big === true)]
   }
   return [feedHead(feedbackLevels(feedback, review), FEED_OPEN_TIERS.map(ks => [...join(ks), button]), minSet, limit)]
 }
@@ -612,7 +632,9 @@ export function windowBand(rows, { height = 0, offset = 0, maxRows = 12 } = {}) 
 }
 // WHY: 피드백 보기(2026-12-08 개정 1 개-5)는 좌우 구분선이 없는 한 열이라 채움 줄에도 구분선을 넣지 않는다. 넣으면 view.js 가 한 열 그림에서 « │ » 글자로 그린다.
 export const isDivided = rows => rows.some(r => Array.isArray(r) && r.some(s => s && s.divider))
-export const padRows = (n, divided = true) => Array.from({ length: Math.max(0, n) }, () => (divided ? [S(''), { ...SEP(), divider: true }] : [S('')]))
+// WHY: 한 열 채움 줄은 빈 글자가 아니라 공백 한 칸이다(2026-12-15 사용자 보고 «피드백 상세 상태창은 가만히 있어», 진단: 넘김 모드로 그렸는데 휠 신호 0번). 빈 글자 줄은 화면 배치에서 0줄로 접혀
+//   트리가 maxRows 를 넘지 못하고, 그러면 엔진이 휠을 띠에 넘기지 않는다. 두 열 그림은 구분선 요소가 높이를 줄 수로 고정해 접히지 않는다.
+export const padRows = (n, divided = true) => Array.from({ length: Math.max(0, n) }, () => (divided ? [S(''), { ...SEP(), divider: true }] : [S(' ')]))
 
 // WHY: 상한보다 큰 수를 저장해 두면 windowBand 가 그때그때의 상한(이 세션의 최대 높이)으로 자른다(개정 21).
 export const BIG_HEIGHT = 10000

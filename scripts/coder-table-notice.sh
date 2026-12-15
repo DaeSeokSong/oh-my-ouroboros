@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # coder-table-notice.sh — PreToolUse 훅(대상 도구 SubagentHandback): coder 가 보고를 돌려줄 때 message 에 «돌려주기 전 확인 세 가지» 표 제목이
-#   없으면 그 반환 호출을 한 번 거부하고 고정 문구로 안내한다.
-# 설계: intent/2026-12-14-coder-return-table-stop-notice.md 개정 1 (피드백 계열 fam-2 3단계). 표 의무의 정본은 agents/coder.md.
+#   없거나, 제목은 있는데 «주석 · 문서 대조» 줄도 표지 문장 «주석 · 문서 변경 없음» 도 없으면 그 반환 호출을 거부하고
+#   (까닭을 합쳐 보고 하나에 세 번까지) 까닭마다 고정 문구로 안내한다.
+# 설계: intent/2026-12-14-coder-return-table-stop-notice.md 개정 1 · 개정 2 · 개정 3 (피드백 계열 fam-2 3단계 · 21회),
+#   docs/superpowers/plans/2026-12-15-coder-table-comment-doc-row.md. 표 의무의 정본은 agents/coder.md.
 # WHY: 종료 훅(SubagentStop)의 미루기로는 백그라운드 coder 가 이어 돌지 않았다(2026-12-14 실측 한 건,
 #   knowledge/harness/subagentstop-block-does-not-resume-handback-agent.md). 반환 도구 앞에서 거부하면 coder 가 보고를 고쳐 다시 낸다.
 # 계약:
@@ -9,13 +11,17 @@
 #   대상: tool_name 이 SubagentHandback 이고 agent_type 이 정확히 coder 이거나 role-alias.sh 의 normalize_role 결과가 coder(T41 과 같은 범위).
 #     agent_type 이 없으면(메인 대화의 호출) 대상이 아니다. role-alias.sh 를 못 읽으면 정확히 coder 만.
 #   message 가 문자열이 아니거나 비었거나, agent_id 가 비면 거부도 기록도 하지 않는다(되풀이를 막을 수 없다).
-#   OK = 표 제목 글자가 있거나 마지막 `RESULT:` 줄이 BLOCKED · NEEDS_CONTEXT.
-#   LAST = 기록에서 셋째 칸이 이번 agent_id 와 정확히 같은 마지막 줄의 넷째 칸(없으면 빈 값). 기록이 있는데 못 읽으면 아무것도 하지 않는다.
-#     LAST 가 notified(이번 호출은 거부 뒤 재시도) → 거부하지 않고 OK 면 resolved, 아니면 still-missing 을 적는다.
-#     그 밖(새 보고) → OK 면 아무것도 적지 않는다. 아니면 notified 를 적고, 쓰기가 성공하면 stdout 에
-#       hookSpecificOutput.permissionDecision "deny" 와 고정 사유를 낸다(보고마다 거부는 한 번).
-#   기록: ~/.claude/_usage/coder-table-notice.tsv, 머리 줄 없음, 모드 600. 칸 = 시각 · 세션 id 앞 8자 · 서브에이전트 id · 사건.
-#     사건 = notified(거부하고 안내함) | still-missing(재시도에도 표가 없음) | resolved(재시도에 표가 있거나 면제로 끝나 안내가 닫힘).
+#   MISS = 빠진 것. 마지막 `RESULT:` 줄이 BLOCKED · NEEDS_CONTEXT 면 빈 값(면제). 아니면 표 제목 글자가 없을 때 title,
+#     제목은 있고 대조 줄 이름(ROW_RE)도 표지 문장(MARK_RE)도 보고 글 어디에도 없을 때 row, 그 밖은 빈 값. OK = MISS 가 빈 값.
+#   N = 기록에서 셋째 칸이 이번 agent_id 와 정확히 같은 줄만 골라 그 끝에 연달아 있는 notified 줄 수(이 보고에 낸 거부 횟수).
+#     그 id 의 줄에서 넷째 칸이 notified 가 아니면(resolved · still-missing, 빈 칸 · 끊긴 줄 포함) 0 으로 돌아간다. 다른 id 의 줄은 세지도 끊지도 않는다.
+#     기록이 있는데 못 읽으면 아무것도 하지 않는다.
+#     OK → N 이 1 이상이면 resolved 를 적는다(거부하지 않음). N 이 0 이면 아무것도 하지 않는다.
+#     OK 아님 → N 이 3 이상이면 거부하지 않고 still-missing 을 적는다. 3 미만이면 notified 를 적고, 쓰기가 성공하면 stdout 에
+#       hookSpecificOutput.permissionDecision "deny" 와 MISS 에 따른 고정 사유를 낸다(까닭을 합쳐 보고 하나에 거부는 세 번까지).
+#   기록: ~/.claude/_usage/coder-table-notice.tsv, 머리 줄 없음, 모드 600. 칸 = 시각 · 세션 id 앞 8자 · 서브에이전트 id · 사건 · 빠진 것.
+#     사건 = notified(거부하고 안내함) | still-missing(세 번 거부 뒤에도 빠진 채라 통과시킴) | resolved(거부 뒤 빠진 것이 들어오거나 면제로 끝나 안내가 닫힘).
+#     빠진 것 = title | row | -(resolved). 개정 3 앞의 줄은 네 칸이고 그대로 읽힌다(횟수 세기와 경보는 넷째 칸만 본다).
 #     보고 글 · 명령 · 경로는 적지 않는다.
 #   집계: scripts/harness-usage-check.sh 의 CODER_TABLE_MISSING 경보(최근 14일 still-missing 3건 이상).
 #   모든 실패(입력 · jq · 기록 파일 · 쓰기)는 출력 없이 exit 0 이다(도구 호출은 그대로 진행된다).
@@ -24,6 +30,11 @@
 set -uo pipefail
 
 TITLE='돌려주기 전 확인 세 가지'
+# WHY: «주석» 과 «문서» 사이의 공백 · 가운뎃점(· ㆍ ・) · 쉼표 · 빗금 · «와» «과» «및» 과 낱말 사이 공백 유무는 같은 것으로 본다
+#   (plan 2026-12-15 3절 2번). 여러 바이트 글자를 대괄호가 아닌 갈래로 적어 C 로캘의 바이트 비교에서도 글자 하나로 맞는다.
+SEP='[[:space:]]*(·|ㆍ|・|,|/|와|과|및)?[[:space:]]*'
+ROW_RE="주석${SEP}문서[[:space:]]*대조"
+MARK_RE="주석${SEP}문서[[:space:]]*변경[[:space:]]*없음"
 
 INPUT=$(cat 2>/dev/null) || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
@@ -48,11 +59,14 @@ AID=$(printf '%s' "$INPUT" | jq -r '.agent_id // empty' 2>/dev/null | tr -d '[:c
 [ -n "$AID" ] || exit 0
 
 # WHY: here-string 으로 넘긴다. pipefail 아래 `printf | grep -q` 는 grep 이 먼저 끝나 printf 가 SIGPIPE(141)를 받으면 «없음» 으로 읽힌다.
-OK=0
+MISS=""
 RESULT_LINE=$(LC_ALL=C.utf8 grep -E '^[[:space:]]*RESULT[[:space:]]*[:=]' <<<"$MSG" | tail -1)
-if LC_ALL=C grep -qF -- "$TITLE" <<<"$MSG" \
-    || LC_ALL=C.utf8 grep -qE '^[[:space:]]*RESULT[[:space:]]*[:=][[:space:]]*(BLOCKED|NEEDS_CONTEXT)\b' <<<"$RESULT_LINE"; then
-    OK=1
+if ! LC_ALL=C.utf8 grep -qE '^[[:space:]]*RESULT[[:space:]]*[:=][[:space:]]*(BLOCKED|NEEDS_CONTEXT)\b' <<<"$RESULT_LINE"; then
+    if ! LC_ALL=C grep -qF -- "$TITLE" <<<"$MSG"; then
+        MISS=title
+    elif ! LC_ALL=C grep -qE -- "$ROW_RE|$MARK_RE" <<<"$MSG"; then
+        MISS=row
+    fi
 fi
 
 S8=$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null | tr -d '[:cntrl:]' | cut -c1-8)
@@ -65,19 +79,21 @@ LOG="$DIR/coder-table-notice.tsv"
 [ -L "$LOG" ] && exit 0
 [ -e "$LOG" ] && [ ! -f "$LOG" ] && exit 0
 
-# WHY: 그 id 의 마지막 사건으로 «거부 뒤 재시도» 와 «새 보고» 를 가른다. 검수 반송으로 같은 id 를 다시 깨운 차례도 새 보고라
-#   보고마다 거부가 한 번이다(2026-12-14 사용자 결정 «보고마다 한 번», plan 4절 2번).
+# WHY: 그 id 의 끝에 연달은 notified 수로 «이 보고에 몇 번 거부했나» 를 센다. 빠진 것이 들어갈 때까지 거부하되 까닭을 합쳐 세 번 뒤에는 통과시켜
+#   보고가 영영 막히지 않게 한다(2026-12-15 사용자 결정 «보고 하나에 최대 세 번, 그 뒤는 통과시키고 기록», intent 개정 2).
 # NEVER: id 를 정규식이나 awk -v(백슬래시 해석)로 넘기지 않는다. ENVIRON 으로 받아 문자열로 정확히 비교한다("" 를 붙여 숫자 비교를 막음).
-# NEVER: 읽기 실패(awk 없음 · 권한 없음)를 «안내한 적 없음» 으로 읽지 않는다. awk 가 정상 종료하고 «ok:» 를 냈을 때만 LAST 를 믿는다.
-LAST=""
+# NEVER: 읽기 실패(awk 없음 · 권한 없음)를 «안내한 적 없음» 으로 읽지 않는다. awk 가 정상 종료하고 «ok:» 를 냈을 때만 N 을 믿는다.
+N=0
 if [ -e "$LOG" ]; then
-    LAST_OUT=$(CTN_AID="$AID" awk -F'\t' '($3 "") == (ENVIRON["CTN_AID"] "") { l = $4 } END { printf "ok:%s", l }' "$LOG" 2>/dev/null) || exit 0
-    case "$LAST_OUT" in ok:*) LAST=${LAST_OUT#ok:} ;; *) exit 0 ;; esac
+    N_OUT=$(CTN_AID="$AID" awk -F'\t' '($3 "") == (ENVIRON["CTN_AID"] "") { n = ($4 == "notified") ? n + 1 : 0 } END { printf "ok:%d", n }' "$LOG" 2>/dev/null) || exit 0
+    case "$N_OUT" in ok:[0-9]*) N=${N_OUT#ok:} ;; *) exit 0 ;; esac
 fi
-if [ "$LAST" = "notified" ]; then
-    if [ "$OK" = 1 ]; then EVENT=resolved; else EVENT=still-missing; fi
+if [ -z "$MISS" ]; then
+    [ "$N" -ge 1 ] || exit 0
+    EVENT=resolved
+elif [ "$N" -ge 3 ]; then
+    EVENT=still-missing
 else
-    [ "$OK" = 1 ] && exit 0
     EVENT=notified
 fi
 
@@ -85,9 +101,14 @@ fi
 NL=""
 LASTB=$(tail -c 1 "$LOG" 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n')
 [ -n "$LASTB" ] && [ "$LASTB" != "0a" ] && NL=$'\n'
-( umask 077; printf '%s%s\t%s\t%s\t%s\n' "$NL" "$(date +%Y-%m-%dT%H:%M:%S%z)" "$S8" "$AID" "$EVENT" >> "$LOG" ) 2>/dev/null || exit 0
+( umask 077; printf '%s%s\t%s\t%s\t%s\t%s\n' "$NL" "$(date +%Y-%m-%dT%H:%M:%S%z)" "$S8" "$AID" "$EVENT" "${MISS:--}" >> "$LOG" ) 2>/dev/null || exit 0
 
 [ "$EVENT" = "notified" ] || exit 0
-jq -nc '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny",
-        permissionDecisionReason: "보고에 «돌려주기 전 확인 세 가지» 표(agents/coder.md)가 없어 이번 반환을 한 번 거부했습니다. 보고에 «돌려주기 전 확인 세 가지» 라는 제목을 글자 그대로 적고 그 아래에 표(항목 · 시험 이름 · 결과)를 붙여 보고를 다시 내십시오. 제목 없이 표만 붙이면 표가 없는 것으로 판정됩니다. 못 한 항목은 까닭을 표에 적습니다. 문서 · 설정만 고쳤거나 읽기만 한 일이면 «해당 없음» 과 까닭을 표에 적습니다. 이 보고에 대한 거부는 이번 한 번이고 다시 내는 보고는 거부되지 않습니다."}}' 2>/dev/null
+# WHY: 이미 떠 있는 coder 는 개정 3 앞의 agents/coder.md 를 읽은 판이라 문구만 보고 고칠 수 있게 줄 이름과 표지 문장을 글자 그대로 싣는다(plan 3절 7번).
+if [ "$MISS" = title ]; then
+    REASON='보고에 «돌려주기 전 확인 세 가지» 표(agents/coder.md)가 없어 이번 반환을 거부했습니다. 보고에 «돌려주기 전 확인 세 가지» 라는 제목을 글자 그대로 적고 그 아래에 표(항목 · 시험 이름 · 결과)를 붙여 보고를 다시 내십시오. 제목 없이 표만 붙이면 표가 없는 것으로 판정됩니다. 못 한 항목은 까닭을 표에 적습니다. 문서 · 설정만 고쳤거나 읽기만 한 일이면 «해당 없음» 과 까닭을 표에 적습니다. 표에는 «주석 · 문서 대조» 줄도 적고, 주석 · 문서를 하나도 쓰거나 고치지 않았으면 그 줄 대신 보고에 «주석 · 문서 변경 없음» 한 문장을 적습니다. 이 보고의 반환은 제목과 그 줄(또는 그 한 문장)이 들어갈 때까지 거부되며 거부는 까닭을 합쳐 세 번까지입니다.'
+else
+    REASON='보고에 «돌려주기 전 확인 세 가지» 제목은 있지만 «주석 · 문서 대조» 줄이 없어 이번 반환을 거부했습니다. agents/coder.md 의 확인 라) 에 따라 새로 쓰거나 고친 주석 · 문서 문장을 코드와 하나씩 대조한 결과를 표에 «주석 · 문서 대조» 줄로 적어 보고를 다시 내십시오. 주석 · 문서를 하나도 쓰거나 고치지 않았으면 그 줄 대신 보고에 «주석 · 문서 변경 없음» 한 문장을 적습니다. 이 보고의 반환은 둘 가운데 하나가 들어갈 때까지 거부되며 거부는 제목이 없어 받은 거부와 합쳐 세 번까지입니다.'
+fi
+jq -nc --arg r "$REASON" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}' 2>/dev/null
 exit 0

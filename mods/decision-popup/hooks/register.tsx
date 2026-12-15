@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { DecisionExperiment, DecisionItem, DecisionRequest, FormCell, FormColumn, FormDetail, FormField, FormRequest, FormValue, ReviewFamilies, ReviewPending, ReviewSession, ReviewStatus, ReviewUnit, ReviewView } from '../types'
+import type { DecisionExperiment, DecisionItem, DecisionRequest, FormCell, FormColumn, FormDetail, FormField, FormRef, FormRequest, FormValue, ReviewFamilies, ReviewPending, ReviewSession, ReviewStatus, ReviewUnit, ReviewView } from '../types'
 
 // 결정 팝업: 모델이 결정 항목을 넘기면 대화창처럼 포커스를 잡는 pane 을 연다.
 // 항목마다 한 페이지, 숫자키로 고르면 다음 항목으로 넘어가고, 마지막 요약 페이지에서
@@ -30,6 +30,8 @@ import type { DecisionExperiment, DecisionItem, DecisionRequest, FormCell, FormC
 // 계획 목록은 체크 버튼(f-<칸>-c<i>)과 이름 버튼(f-<칸>-n<i>)으로 나뉜다. 이름을 누르거나 커서(ui.focus, 엔진 타입 선언의 «Fires before a site's focus ring
 // moves: the person's Tab, arrows or click»)가 둘 가운데 하나에 오면 아래 설명이 그 계획으로 바뀌고, 체크는 체크 버튼으로만 바뀐다.
 // 양식의 동작 버튼에는 숫자 단축키를 두지 않는다(글을 치는 도중 양식이 뜨면 숫자 하나로 확정되는 길을 막는다, 결정 C).
+// 참고 문서(refs, 같은 의뢰서 개정 3): 있으면 제목 아래 탭 줄 «양식» · «참고 문서 N»(단축키 없음)을 두고 늘 «양식» 탭으로 연다. 참고 문서 탭은 문서마다
+// 경로 줄 하나와 한 단계 들여 쓴 «무엇을» · «어떻게» · «왜» 세 줄이고, 버튼 줄은 두 탭 모두에 보인다. 참고 문서는 답 글에 싣지 않는다. 없으면 화면은 종전과 같다.
 // 한 번에 하나만 연다: 답이 안 온 결정 팝업이나 양식이 있으면 새 양식을 거부하고, 열린 양식이 있으면 결정 팝업도 거부한다(덧붙이지 않는다).
 // 양식 답은 그릴 주체 사전 차단의 «팝업 답» 으로 치지 않는다(그 차단과의 연결은 범위 밖, 의뢰서 «범위 밖»).
 //
@@ -106,6 +108,8 @@ const FORM_REF = { plugin: 'decision-popup', key: 'formRequest' } as const
 const formRequest = atom(FORM_REF, null as FormRequest | null)
 const formValues = atom({ plugin: 'decision-popup', key: 'formValues' } as const, {} as Record<string, FormValue>)
 const formFocus = atom({ plugin: 'decision-popup', key: 'formFocus' } as const, {} as Record<string, number>)
+// WHY: 양식의 탭('form' | 'refs')은 결정 화면의 tab 과 따로 둔다. 새 양식을 열 때 'form' 으로 돌린다(docs/superpowers/plans/2026-12-15-form-reference-docs-tab.md 3절 5번).
+const formTab = atom({ plugin: 'decision-popup', key: 'formTab' } as const, 'form')
 // WHY: 열린 결정 팝업 가운데 모바일 아티팩트 정리 항목의 «항목 id → 기록 줄». 확정 때 그 줄만 지우고, 닫히면 비운다(2026-12-08 1차 검수 반송 결정 A).
 const cleanup = atom({ plugin: 'decision-popup', key: 'cleanup' } as const, {} as Record<string, string>)
 // 열린 팝업에 새 항목을 붙인 뒤 허용하는 항목 수(한 호출 상한 9의 두 배).
@@ -780,6 +784,21 @@ const FORM_SCHEMA = {
       },
     },
     buttons: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'string' }, description: '버튼 이름 1~4개(계획 확인 꼴은 mod 가 정한다)' },
+    refs: {
+      type: 'array',
+      maxItems: 8,
+      description: '참고 문서(계획 문서 · 의뢰서 등) 0~8개. 참고 문서는 안내 글(note)에 적지 말고 여기에 넣는다. 화면의 참고 문서 탭에 문서마다 경로와 무엇을 · 어떻게 · 왜 세 줄로 보인다(답 글에는 실리지 않는다)',
+      items: {
+        type: 'object',
+        required: ['path', 'what', 'how', 'why'],
+        properties: {
+          path: { type: 'string', description: '문서 경로 한 줄(괄호 · 따옴표로 싸지 않는다)' },
+          what: { type: 'string', description: '그 문서에 이번 수정의 무엇이 적혀 있는지 한 줄' },
+          how: { type: 'string', description: '그것이 어떻게 반영돼 있는지 한 줄' },
+          why: { type: 'string', description: '왜 그렇게 정했는지나 왜 봐야 하는지 한 줄' },
+        },
+      },
+    },
   },
 } as const
 
@@ -1084,6 +1103,10 @@ const FORM_PREVIEW_LINES_MAX = 30
 // WHY: 글 길이 상한(코드 포인트 수, 2026-12-08 1차 검수 반송 결정 F). 제목은 결정 팝업 이어 붙인 제목 상한(TITLE_MAX 120)과 같게, 칸 이름 · 선택지는
 // 창 폭 100칸 안팎의 한두 줄, 버튼은 한 줄에 넷이 놓이는 길이, 설명 칸 · 미리보기 한 줄은 두세 줄, 안내 글 · 처음 글은 미룬 삭제 안내 상한(NOTICE_MAX 1,000)을 넘지 않게 둔다.
 const FORM_LEN = { title: 120, note: 1000, label: 80, option: 120, button: 40, placeholder: 80, text: 500, previewLine: 200, detail: 300 } as const
+// WHY: 참고 문서는 8개까지, 네 칸은 각 200자 한 줄까지(intent/2026-12-08-decision-popup-tabs-form-screen.md 개정 3 기본값).
+const FORM_REFS_MAX = 8
+const FORM_REF_LEN = 200
+const REF_KEYS = ['path', 'what', 'how', 'why'] as const
 const tooLong = (s: string, max: number) => [...s].length > max
 // WHY: 조사는 끝 글자의 받침으로 고른다. 영문 이름은 읽는 소리로 받침이 나는 끝(label · when · what · title · example 의 l · m · n · k · t · p · b · le)만 «은»이다(2026-12-08 둘째 판 검수 비차단 P7).
 const topic = (w: string) => {
@@ -1246,6 +1269,32 @@ function formField(at: string, x: Raw, type: string, plan: boolean): Raw | strin
   return { type: 'preview', value }
 }
 
+// WHY: 참고 문서 칸은 다른 글 칸처럼 정리(clean)해 받지 않고 거부한다. 줄바꿈 · 제어 문자는 clean 이 « / » 로 바꾸는 줄 구분 문자(LINE_BREAK)와
+// 지우는 문자(DROP)다. clean 결과와 견주지 않는 까닭은 clean 이 « / / » 같은 글도 줄여 바꾸기 때문이다
+// (docs/superpowers/plans/2026-12-15-form-reference-docs-tab.md 3절 1번 · 4절 3번).
+function formRefs(v: unknown): FormRef[] | string {
+  if (v === undefined) return []
+  if (!Array.isArray(v) || v.length > FORM_REFS_MAX) return `refs 는 0~${FORM_REFS_MAX}개의 배열이어야 합니다`
+  const out: FormRef[] = []
+  for (const [i, r] of v.entries()) {
+    const at = `refs ${i + 1}번`
+    if (!isObj(r)) return `${at}: 객체가 아닙니다`
+    const extra = Object.keys(r).find(k => !(REF_KEYS as readonly string[]).includes(k))
+    if (extra !== undefined) return `${at}: 모르는 키가 있습니다: «${clean(extra)}»(path · what · how · why 만 받습니다)`
+    const row = {} as FormRef
+    for (const k of REF_KEYS) {
+      const s = own(r, k)
+      if (typeof s !== 'string' || !s.trim()) return `${at}: ${k} 칸에 비어 있지 않은 한 줄 글이 있어야 합니다`
+      if ([...s].some(ch => LINE_BREAK(ch.codePointAt(0) ?? 0) || DROP(ch.codePointAt(0) ?? 0))) return `${at}: ${k} 칸에 줄바꿈이나 제어 문자를 쓸 수 없습니다`
+      if (tooLong(s.trim(), FORM_REF_LEN)) return lenError(at, k, s.trim(), FORM_REF_LEN)
+      row[k] = s.trim()
+    }
+    out.push(row)
+  }
+
+  return out
+}
+
 export function validateForm(raw: unknown): FormRequest | string {
   if (!isObj(raw)) return '입력이 객체가 아닙니다'
   const title = str(raw.title)
@@ -1299,11 +1348,14 @@ export function validateForm(raw: unknown): FormRequest | string {
   }
   const note = typeof raw.note === 'string' ? cleanPara(raw.note) : ''
   if (tooLong(note, FORM_LEN.note)) return lenError('양식', 'note', note, FORM_LEN.note)
+  const refs = formRefs(raw.refs)
+  if (typeof refs === 'string') return refs
   const form: FormRequest = { title, ...(note ? { note } : {}), plan, fields: plan ? [...fields, { ...PLAN_FIX }] : fields, buttons }
   // NEVER: 모델이 정한 글에 «직접 입력)» 을 받지 않는다. scripts/correction-detect.sh 가 «: 직접 입력) » 뒤를 사용자 글로 읽는다(2026-12-08 둘째 판 검수 비차단 P2).
   if (JSON.stringify(form).includes(DIRECT_MARK)) return `양식의 글(제목 · 안내 · 칸 이름 · 선택지 · 버튼 · 처음 글 · 미리보기 · 설명)에 «${DIRECT_MARK}» 을 쓸 수 없습니다(사용자가 직접 적은 글의 표시입니다)`
 
-  return form
+  // WHY: refs 는 답 글에 실리지 않아 위 «직접 입력)» 검사 밖에 둔다. 빈 배열이면 refs 를 두지 않아 화면이 종전과 같다.
+  return refs.length > 0 ? { ...form, refs } : form
 }
 
 function initialFormValues(req: FormRequest): Record<string, FormValue> {
@@ -1365,6 +1417,8 @@ function wantedFormRows(req: FormRequest): number {
       : f.type === 'rows' ? f.rows.length * (1 + f.columns.length)
         : f.type === 'preview' ? f.value.split('\n').length + 2 : 1)
   }
+  // WHY: 참고 문서가 있으면 탭 줄 · 빈 줄 2줄을 더하고, 참고 문서 탭(머리 1 · 탭 2 · 문서마다 4줄과 사이 빈 줄 · 빈 줄 1 · 버튼 2 = 5 + 5N)보다 낮지 않게 둔다.
+  if (req.refs) rows = Math.max(rows + 2, 5 + 5 * req.refs.length)
 
   return Math.min(40, Math.max(14, rows))
 }
@@ -1606,6 +1660,7 @@ export const register: Register = on => {
         '양식 화면을 띄운다(값 입력 · 승인 · 목록 고르기. 장단점이 필요한 결정은 ask). 칸: rows · choice · multi · number · text · preview, ' +
         'showWhen 으로 앞 칸 값에 따라 숨김(숨은 칸은 답에서 빠짐). buttons 이름은 «확정:» 으로 시작할 수 없다. ' +
         '계획 확인은 kind: plan 에 계획 목록(multi) 하나를 두고 계획마다 details 에 who · when · where · what · how · why · example 을 적는다(버튼과 «고칠 곳» 칸은 mod 가 붙인다). ' +
+        '참고 문서는 안내 글(note)에 적지 말고 refs 에 넣는다. 화면의 참고 문서 탭에 문서마다 경로와 무엇을 · 어떻게 · 왜 세 줄로 보인다(계획 확인 꼴에서도 받는다). ' +
         '버튼을 누르면 «[양식 팝업 확인]» 답이 온다. 부른 뒤 턴을 끝내고 기다린다. 열린 결정 팝업 · 양식이 있거나 모바일 모드면 거부된다.',
       inputSchema: FORM_SCHEMA,
       isDeferred: false,
@@ -1793,6 +1848,7 @@ export const register: Register = on => {
     await update($, formRequest, () => req)
     await update($, formValues, () => initialFormValues(req))
     await update($, formFocus, () => ({}))
+    await update($, formTab, () => 'form')
     const opened = await $.ui.open({ id: FORM_PANE, title: `양식: ${req.title}`, focus: true, closeOnEscape: true, holdToasts: true, rows: wantedFormRows(req) })
     let note = fixed.count > 0 ? ` 작은 번호 글자 ${fixed.count}건을 (n) 꼴로 바꿔 띄웠습니다. 다음부터 1) · 판1 처럼 일반 글자로 쓰십시오(rules-lazy/answer-detail.md § 원문자 금지).` : ''
     if (req.plan && (e as { buttons?: unknown }).buttons !== undefined) note += ' 계획 확인 꼴의 버튼은 mod 가 정하므로 보낸 buttons 는 쓰지 않았습니다.'
@@ -2623,15 +2679,52 @@ export const register: Register = on => {
       )
     }
 
+    const refs = req.refs ?? []
+    const onRefs = refs.length > 0 && (await read($, formTab)) === 'refs'
+    const tabs: Array<[string, string]> = [['form', '양식'], ['refs', `참고 문서 ${refs.length}`]]
+
+    // WHY: 탭 버튼은 결정 화면 탭과 같은 Button 이되 단축키가 없다(글 칸 입력과 겹친다, 계획 3절 4번). 하위 세 줄은 상자의 왼쪽 여백 4칸으로 들여
+    // 줄 앞 공백처럼 화면에서 지워지지 않게 한다(2026-12-15 사용자 직접 입력 «무엇을/어떻게/왜는 각각 Tab을 하나씩 주도록», 계획 3절 3번).
     return (
       <Box flexDirection="column">
         <Box flexDirection="row">
           <Text color={c.id} bold>{req.plan ? '계획 확인  ' : '양식  '}</Text>
           <Text color={c.title} bold>{req.title}</Text>
         </Box>
-        {paragraphs(req.note).map((p, k) => <Text key={`note-${k}`} color={c.problem}>{p}</Text>)}
-        <Text> </Text>
-        {req.fields.filter(f => formVisible(req, vals, f)).map(f => (
+        {refs.length > 0 ? (
+          <Box key="ftabs" flexDirection="column">
+            <Box flexDirection="row" columnGap={2}>
+              {tabs.map(([k, label]) => {
+                const lit = (k === 'refs') === onRefs
+
+                return (
+                  <Button key={`ftab-${k}`} plain onPress={() => update($, formTab, () => k)}>
+                    <Text color={lit ? c.picked : c.unpicked} bold={lit}>{lit ? `[${label}]` : ` ${label} `}</Text>
+                  </Button>
+                )
+              })}
+            </Box>
+            <Text> </Text>
+          </Box>
+        ) : null}
+        {onRefs ? null : paragraphs(req.note).map((p, k) => <Text key={`note-${k}`} color={c.problem}>{p}</Text>)}
+        {onRefs ? null : <Text> </Text>}
+        {onRefs ? (
+          <Box key="b-refs" flexDirection="column">
+            {refs.map((r, k) => (
+              <Box key={`b-ref-${k}`} flexDirection="column">
+                {k > 0 ? <Text> </Text> : null}
+                <Text color={c.title} bold>{`• ${r.path}`}</Text>
+                <Box key={`b-ref-${k}-sub`} flexDirection="column" paddingLeft={4}>
+                  {([['what', '무엇을'], ['how', '어떻게'], ['why', '왜']] as const).map(([w, name]) => (
+                    <Text key={w} color={c.label}>{`◦ ${name}: ${r[w]}`}</Text>
+                  ))}
+                </Box>
+              </Box>
+            ))}
+            <Text> </Text>
+          </Box>
+        ) : req.fields.filter(f => formVisible(req, vals, f)).map(f => (
           <Box key={`b-field-${f.id}`} flexDirection="column">
             <Text color={c.title} bold>{f.type === 'multi' ? `${f.label} (여러 개 선택)` : f.label}</Text>
             {body(f)}

@@ -1085,8 +1085,8 @@ test('빈 줄(개정 21): 서버 반은 GPU · 여유 메모리 · 디스크 묶
 })
 
 test('정화: 세션 job 은 8자리 16진만', async () => {
-  const { server: sv } = sanitize({ sessions: [{ sid: 'a', name: 'n', status: 'idle', job: '0c7530cd' }, { sid: 'b', name: 'n', status: 'idle', job: '0c7530cd; rm' }, { sid: 'c', name: 'n', status: 'idle', job: 5 }] }, {})
-  expect(sv.sessions.map(s => s.job)).toEqual(['0c7530cd', null, null])
+  const { server: sv } = sanitize({ sessions: [{ sid: 'a', name: 'n', status: 'idle', job: '0c0c0c0c' }, { sid: 'b', name: 'n', status: 'idle', job: '0c0c0c0c; rm' }, { sid: 'c', name: 'n', status: 'idle', job: 5 }] }, {})
+  expect(sv.sessions.map(s => s.job)).toEqual(['0c0c0c0c', null, null])
 })
 
 test('펼친 세션 줄: 한 세션은 한 줄(긴 활동은 …로 자르고 잇지 않는다), 좁으면 상태 → 활동 열 순으로 빠지고 모든 줄이 한도 안', async () => {

@@ -3,7 +3,7 @@ import { buildBand } from '../hooks/band/model.js'
 import { lineWidth } from '../hooks/band/width.js'
 
 // 2026-11-02 intent/2026-11-02-news-line-per-session.md: /news 명령 · 띠 «📰 뉴스» 버튼 · 세션별 상태 파일(~/.claudenews/view.<세션 id>).
-const SID = '0c7530cd-4cc9-47a1-9df0-ab9103f6e70d'
+const SID = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c'
 const FILE = `/home/user/.claudenews/view.${SID}`
 const SITE = {
   plugin: 'harness-mod',

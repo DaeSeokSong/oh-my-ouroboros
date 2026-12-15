@@ -46,9 +46,6 @@
 13. **Continuation Ground Truth (MANDATORY)**: continuation 시 사용자의 최근 실제 메시지만 정본, system-reminder의 ARGUMENTS·plan·Pending은 보조 — `rules-lazy/context-management.md`
 14. **MCP 연결 점검**: OAuth MCP 호출 직전 ToolSearch 가용성 확인 → 미연결 시 경고+조치 3택 — `rules-lazy/mcp-health-check.md` / 신규 연동은 CLI 우선 — `rules-lazy/tool-access-policy.md`
 
-## 에이전트 시스템
-- **페르소나·비판 모드**: `rules-lazy/agent-personas.md`
-
 ## 워크플로우 사전 정립
 - 복잡한 작업(teammate 협업·3+ 단계·조건부 분기·논문/실험/리팩토링) 자동 트리거 → Phase 설계 보고·승인(모드 A). 단일 단순 작업은 생략
 - **★intent 산출물 (MANDATORY)**: 비자명 작업(실험·기능·하네스 `feat:`)은 착수 전 `intent/YYYY-MM-DD-<slug>.md`(문제·제안 결과·영향·제약·열린 질문·**전제** 6절)를 사용자 교정 후 커밋. 승인된 intent 가 plan.md 를 발화하고 발사·PR·검수가 이를 대조(발사 플래그·`feat:` 커밋의 `Intent:` 줄: `skills/intent/SKILL.md`)

@@ -25,7 +25,9 @@ CUTOFF=$(date -u -d "-${DAYS} days" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")
 
 # WHY: 자동 예약 · 측정 러너 회차 · 훅 알림은 사람의 반복 요청이 아니다(2026-11-12, T40 미판정 3건이 전부 이것).
 # 로그 자체는 APPROVED 인용 대조에 쓰여 prompt-log.sh 는 고치지 않고 세는 쪽에서만 뺀다.
-MACHINE_RX='^\s*(\[예약 점검|\[측정 회차|effort-eval (측정|시험) 회차|\[하네스 변경 알림)'
+# WHY: mod 가 세션에 넣는 «[피드백 계열 물음]»·«[결정 팝업 확인]»·«[양식 팝업 확인]» 글도 뺀다. 2026-12-10 fam-7 ·
+# 2026-12-15 fam-9 에서 물음 글 자체가 반복 패턴 후보로 잡혔다(CT-037, knowledge/harness/code-todo.md). 머리가 이 표지인 글만 뺀다.
+MACHINE_RX='^\s*(\[예약 점검|\[측정 회차|effort-eval (측정|시험) 회차|\[하네스 변경 알림|\[피드백 계열 물음\]|\[결정 팝업 확인\]|\[양식 팝업 확인\])'
 if [ -n "$CUTOFF" ]; then
   # WHY: 손상된 JSONL 한 줄이 jq 전체를 중단시켜 부분 결과를 성공 처리했다(2026-07-18 Codex).
   FILTER=$(jq -rR --arg c "$CUTOFF" --arg m "$MACHINE_RX" 'fromjson? | select(.ts >= $c) | (.prompt // empty) | select(test($m) | not) | .[0:200]' "$LOG" 2>/dev/null)

@@ -223,7 +223,7 @@ def delete_codex(uuid, remaining):
     except subprocess.TimeoutExpired:
         pass
     # WHY: 부모 세션 삭제가 딸린 세션을 먼저 지우면 codex 가 «failed to delete session» 으로 끝난다
-    #   (2026-11-26 일괄 삭제 67건, .scratch/9d9904f7/ext-cleanup/purge-1126-095235.log). 파일이 사라졌으면 성공이다.
+    #   (2026-11-26 일괄 삭제 67건, .scratch/<세션 id 앞 8자>/ext-cleanup/purge-1126-095235.log). 파일이 사라졌으면 성공이다.
     #   종료 코드가 0 이어도 파일이 남았으면 실패로 보고 행을 남긴다(2026-11-26 reviewer 지적).
     return "failed" if codex_targets(uuid) else "deleted"
 

@@ -4,7 +4,7 @@ import { treeRows } from '../hooks/band/view.js'
 // 띠를 실제 엔진 검증으로 그려 본다($.ui.mount 는 트리가 그 앱에서 유효한지까지 검사한다).
 // 2026-10-15 실사고: Text 에 flexShrink 를 넣어 세션에서 «Text prop "flexShrink" is not allowed» 로 거부됐는데
 // 순수 함수 시험은 이를 못 잡았다. 이 시험이 그 자리를 막는다.
-const SID = '0c7530cd-4cc9-47a1-9df0-ab9103f6e70d'
+const SID = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c'
 const SITE = {
   plugin: 'harness-mod',
   component: 'AbovePrompt',
@@ -13,6 +13,7 @@ const SITE = {
   props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 200, scroll: { offset: 0, bodyRows: 11 }, view: {} },   // bodyRows = maxRows − «n more» 줄
 } as const
 
+const HOME_DIAG = `/home/user/.claude/_usage/band-diag-${SID}.json`
 const WORK = { codex: [{ model: 'gpt-6.1-sol', effort: 'xhigh' }], grok: [], train: { running: ['exp-a1'], ended: [] } }
 const serverJson = () => JSON.stringify({
   ts: Date.now() / 1000,
@@ -26,7 +27,7 @@ const serverJson = () => JSON.stringify({
     ckpts: [{ epoch: 5, value: -0.3136 }, { epoch: 15, value: -0.2571 }] }],
 })
 
-function stubs(on, home: string | null = '/home/user', opts: { server?: () => string, ran?: string[][], work?: object } = {}) {
+function stubs(on, home: string | null = '/home/user', opts: { server?: () => string, ran?: string[][], work?: object, writes?: Map<string, string> } = {}) {
   const clock = mock.clock(on, { now: Date.now() })
   on('session.start', () => ({ cwd: '/work' }))
   on('command.register', () => ({ value: undefined }))
@@ -41,6 +42,7 @@ function stubs(on, home: string | null = '/home/user', opts: { server?: () => st
       : { exitCode: 0, stdout: '', stderr: '' } }
   })
   on('fs.read', ($, e) => ({ value: e.path.endsWith('server.json') ? (opts.server || serverJson)() : '' }))
+  if (opts.writes) on('fs.write', ($, e) => { opts.writes!.set(e.path, e.content ?? e.data ?? e.text); return { value: undefined } })
   on('ui.render', () => ({ type: 'Text', props: {}, children: ['drawn by Claude Code'] }))
   return clock
 }
@@ -95,9 +97,9 @@ test('펼친 보기: 높이 조절 줄·크게 버튼이 그려지고, 세션 �
   on('ui.toast', () => ({ value: undefined }))
   await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
   await settle(clock)
-  const ui = await $.ui.mount({ ...SITE, surface: 'terminal', props: { ...SITE.props, maxRows: 20 } })
+  const ui = await $.ui.mount({ ...SITE, surface: 'terminal', props: { ...SITE.props, maxRows: 20, scroll: { offset: 0, bodyRows: 19 } } })
   await ui.press({ key: 'band-toggle' })
-  expect(await ui.find({ key: 'band-big' })).toBeDefined()                       // 크게 버튼
+  expect(await ui.find({ key: 'band-big' })).toBeDefined()                     // 크게 버튼
   expect(await ui.find({ key: 'band-height' })).toBeDefined()                    // 높이 조절 줄(Client)
   const ABC = /^\[PRJ\] Manager\s*$/   // 표의 이름 열은 같은 폭으로 채운다(개정 21)
   expect(await ui.find({ type: 'Text', text: ABC })).toBeDefined()
@@ -172,7 +174,8 @@ test('크게: 크게 버튼은 창을 열지 않고 띠를 최대 높이로, 작
   await band.press({ key: 'band-big' })
   await settle(clock)
   expect(opened.length).toBe(0)                                                  // 창을 열지 않는다
-  expect(await label()).toContain('높이 최대 19줄 · 상한 19줄')                  // 개정 23: maxRows 20 − 엔진 그림 1줄
+  // WHY: 옛 기대값 19줄은 엔진 창 18줄(bodyRows 19 − 다른 그림 1줄)에 19줄을 그려 1줄이 잘리던 결과를 고정하던 것이다(2026-12-15 넘김 조건 변경).
+  expect(await label()).toContain('높이 최대 18줄 · 상한 18줄')                  // 엔진 창 bodyRows 19 − 엔진 그림 1줄
   expect((await band.find({ key: 'band-big' })).props.label).toBe('작게 ⇲')
   await band.post({ nudge: 2 }, { in: 'band-height' })                         // 크게 상태에서 ↑ 는 크게를 유지(qa 2026-10-23)
   await settle(clock)
@@ -248,6 +251,40 @@ test('넘김: 띠가 칸을 꽉 채워 넘치면 트리가 엔진 칸보다 한 
   expect((await ui.find({ key: 'band-toggle' })).props.label).toBe('접기 ▾')      // 첫 줄 고정
   expect(await ui.find({ key: 'band-height' })).toBeDefined()                     // 높이 줄 고정
   await ui.unmount()
+})
+
+// 2026-12-15 사용자 지적 «높이가 모자라서 아래에 잘린 사항»: 자동 높이로 그린 줄이 칸(fits)에 딱 맞아 넘길 거리가 0 이어도 엔진 창(bodyRows − 다른 그림)보다 크면 아래가 잘렸다.
+// 내용 줄 수 R 은 칸을 넉넉히 줘서 먼저 재고(자동 높이 = R + 1 줄 + 시험의 엔진 글 1줄), 칸 R + 2 에 엔진 창 R + 1(= 칸 − 1, 한 줄 작음)과 R + 2(칸과 같음)를 준다.
+test('넘김(자원 보기): 그린 줄이 엔진 창보다 한 줄 많으면 넘김 모드(트리 maxRows + 2), 엔진 창이 칸과 같으면 지금과 같은 그림이고 진단 파일 feed 는 false', async ($, on) => {
+  const writes = new Map<string, string>()
+  const clock = stubs(on, '/home/user', { writes })
+  mock.store(on)
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await settle(clock)
+  const rows = async (ui: any) => { const d = await ui.drawn(); const refs = (n: any): number => (!n || typeof n !== 'object' ? 0 : (n.type === 'engine' ? 1 : 0) + (n.children ?? []).reduce((a: number, c: any) => a + refs(c), 0)); return treeRows(d) - refs(d) }
+  const label = async (ui: any) => String((await ui.find({ key: 'band-height' })).props.props.label)
+  // WHY: 펼침은 플러그인이 기억해(첫 마운트에서만 눌러 펼친다) 다시 마운트하면 그대로 펼쳐 있다.
+  let opened = false
+  const mountAt = async (maxRows: number, bodyRows: number) => {
+    const ui = await $.ui.mount({ ...SITE, surface: 'terminal', props: { ...SITE.props, maxRows, scroll: { offset: 0, bodyRows } } })
+    if (!opened) { await ui.press({ key: 'band-toggle' }); opened = true }
+    await settle(clock)
+    return ui
+  }
+  const wide = await mountAt(40, 39)
+  const R = (await rows(wide)) - 2
+  expect(R).toBeGreaterThan(5)
+  expect(await label(wide)).not.toMatch(/스크롤/)
+  expect(JSON.parse(writes.get(`${HOME_DIAG}`) ?? '{}').feed).toBe(false)
+  await wide.unmount()
+  const small = await mountAt(R + 2, R + 1)
+  expect(await label(small)).toMatch(/스크롤 1~/)
+  expect(await rows(small)).toBe(R + 4)
+  await small.unmount()
+  const fit = await mountAt(R + 2, R + 2)
+  expect(await label(fit)).not.toMatch(/스크롤/)
+  expect(await rows(fit)).toBe(R + 2)
+  await fit.unmount()
 })
 
 test('테마: 어두운 기본 · light 계열은 밝은 팔레트, 테마가 바뀌면 다시 고른다', async ($, on) => {

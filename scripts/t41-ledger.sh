@@ -7,7 +7,10 @@
 #   (계획 docs/superpowers/plans/2026-11-16-paper-concepts-eval-loop.md 2절 · 의뢰서 intent/2026-11-16-paper-concepts-eval-loop.md P0)
 #
 # 하위 명령:
-#   add <session> <reporter> <actor> <actor_tp> <role> <dim> <path> <gap_s> <n_cand>
+#   add <session> <reporter> <actor> <actor_tp> <role> <dim> <path> <gap_s> <n_cand> [<cause> [<stop>]]
+#       cause 가 빈 값이 아니면 칸 cause 를 더한다(빈 값 · 9인자면 칸 없음, 읽는 쪽은 없는 칸을 빈 값으로 본다. intent 2026-12-15-t41-attribute-by-review-target).
+#       stop(멈춘 까닭)은 빈 값 · basis-conflict · hook-blocked 만 받고 그 밖이면 거부한다. 빈 값이 아니면 칸 stop 을 더한다
+#       (계획 docs/superpowers/plans/2026-12-15-t41-stop-reason.md 3절 3. 이 칸이 있는 줄은 history 에 짝이 없다).
 #       새 id 를 만들어 대장에 한 줄 JSON 을 덧붙이고 stdout 에 id(16진 8자)를 낸다. 실패면 exit 1(stderr 한 줄, stdout 빈 값).
 #       호출자는 t41-append.sh 의 `_usage/t41.lock` 임계구역 안이다. 여기서 대장 자체 잠금(flock -w 2)을 겹친다(잠금 순서 t41 → ledger).
 #       `_evolve` 자체가 링크이거나 대장이 링크 · 일반 파일 아님 · 권한 600 아님이면 거부한다(호출자는 id 없이 기록).
@@ -23,7 +26,7 @@
 #       짝 없는 대장 행이 남을 수 있다. 바깥 t41.lock 대기 방식을 바꿔 막는 대신(그러면 T41 기록 자체를 잃는 경우가 생겨 더 나쁘다)
 #       집계에서 대장을 기준으로 세지 않아 그런 행이 수치에 들어가지 않게 한다(2026-11-16 검수 반송 6).
 #
-# 대장 칸: id · ts · session · reporter · actor · actor_tp · role · dim · path(sync|async|manual|auto) · gap_s · n_cand
+# 대장 칸: id · ts · session · reporter · actor · actor_tp · role · dim · path(sync|async|manual|auto) · gap_s · n_cand · cause(원인 낱말이 있을 때만) · stop(멈춘 까닭이 있을 때만)
 #   n_cand: 역할 · 시각 조건을 만족한 후보 수(0 · 1 · 2+). 자기 귀속 · main · 탐색 불가는 빈 칸이다. 2 이상이면 «가장 최근» 선택이 모호한 건이다.
 #   버린 안: TSV(경로에 탭 · 개행이 들어가면 깨짐, 이스케이프 규칙을 따로 둬야 함) · candidates.tsv 열 추가(7열 계약이 바뀜).
 # 안전: 대장은 umask 077 로 만들고 쓸 때마다 «링크 아님 · 일반 파일 · 권한 600» 을 확인한다. 하나라도 어긋나면 쓰지 않는다
@@ -75,7 +78,8 @@ ledger_line() {
 }
 
 cmd_add() {
-  [[ $# -eq 9 ]] || die "사용법: add <session> <reporter> <actor> <actor_tp> <role> <dim> <path> <gap_s> <n_cand>"
+  [[ $# -ge 9 && $# -le 11 ]] || die "사용법: add <session> <reporter> <actor> <actor_tp> <role> <dim> <path> <gap_s> <n_cand> [<cause> [<stop>]]"
+  case "${11:-}" in ""|basis-conflict|hook-blocked) ;; *) die "stop 은 basis-conflict · hook-blocked 가운데 하나여야 한다" ;; esac
   command -v jq >/dev/null 2>&1 || die "jq 없음 — 대장 기록 생략"
   command -v flock >/dev/null 2>&1 || die "flock 없음 — 잠금 없이 대장을 쓰지 않는다"
   # NEVER: 폴더 링크 검사를 빼지 않는다. `_evolve` 가 링크면 대장 · 잠금 파일이 링크 대상 폴더(추적 폴더일 수 있음)에 생기고, 파일 단위 링크 검사로는 못 막는다.
@@ -96,8 +100,9 @@ cmd_add() {
   done
   [[ -n "${id}" ]] || die "id 충돌 5회 — id 없이 기록"
   row="$(jq -nc --arg id "${id}" --arg ts "$(date -Is)" --arg session "$1" --arg reporter "$2" --arg actor "$3" \
-      --arg actor_tp "$4" --arg role "$5" --arg dim "$6" --arg path "$7" --arg gap_s "$8" --arg n_cand "$9" \
-      '{id:$id, ts:$ts, session:$session, reporter:$reporter, actor:$actor, actor_tp:$actor_tp, role:$role, dim:$dim, path:$path, gap_s:$gap_s, n_cand:$n_cand}')" \
+      --arg actor_tp "$4" --arg role "$5" --arg dim "$6" --arg path "$7" --arg gap_s "$8" --arg n_cand "$9" --arg cause "${10:-}" --arg stop "${11:-}" \
+      '{id:$id, ts:$ts, session:$session, reporter:$reporter, actor:$actor, actor_tp:$actor_tp, role:$role, dim:$dim, path:$path, gap_s:$gap_s, n_cand:$n_cand}
+       + (if $cause == "" then {} else {cause:$cause} end) + (if $stop == "" then {} else {stop:$stop} end)')" \
       || die "JSON 생성 실패"
   printf '%s\n' "${row}" >> "${LEDGER}" || die "대장 쓰기 실패"
   printf '%s\n' "${id}"
@@ -135,7 +140,8 @@ cmd_transcript() {
 cmd_find_actor() {
   local rtp="${1:-}" role="${2:-}" rreal dir rid start ts mt f meta t n pick="" pick_mt=0 ncand=0
   emit() { printf '%s\n%s\n%s\n%s\n' "$1" "$2" "$3" "$4"; exit 0; }
-  [[ -n "${role}" && "${role}" != "main" ]] || emit "" "" "" ""
+  # WHY: unattributed(만든 쪽 미상)는 찾을 행위자가 없어 main 과 같은 길이다(intent 2026-12-15-t41-attribute-by-review-target).
+  [[ -n "${role}" && "${role}" != "main" && "${role}" != "unattributed" ]] || emit "" "" "" ""
   rreal="$(check_path "${rtp}")" || emit "" "" "" ""
   rid="${rreal##*/}"; rid="${rid%.jsonl}"
   [[ "${rid}" == agent-* ]] || emit "" "" "" ""

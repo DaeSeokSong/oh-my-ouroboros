@@ -695,3 +695,189 @@ def test_runs_with_the_band_interpreter(home):
     start(home, [("T41-1", "T41", "pending", agg(1))])
     r = subprocess.run(["/usr/bin/python3", "-I", SCRIPT, "status"], check=False, env=env(home), capture_output=True, text=True, timeout=30)
     assert r.returncode == 0 and json.loads(r.stdout)["state"] == "ok"
+
+
+# REF: 2026-12-15 의뢰서 개정 3 · 계획 2026-12-15-manager-direct-family-fix.md 3절 묶음 나 4 · 5번(결정의 선택 칸 by · note · consulted 와 월간 manager 목록).
+NOTE = "검수 반송 표 머리 검사를 coder 반환 앞 훅에 더한다"
+CONSULTED = "a1b2c3d4:origin:yes,e5f6a7b8:handoff:no:c9d0e1f2,0a1b2c3d:none:no"
+CONSULTED_ROWS = [{"sid8": "a1b2c3d4", "via": "origin", "replied": True}, {"sid8": "e5f6a7b8", "via": "handoff", "replied": False, "from": "c9d0e1f2"},
+                  {"sid8": "0a1b2c3d", "via": "none", "replied": False}]
+
+
+def asked_family(home, n=3):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(n))])
+    return claim(home)[1]["family"]
+
+
+def last_decision(home, fid):
+    return reg(home)["families"][fid]["decisions"][-1]
+
+
+def test_rev3_manager_reject_records_the_three_fields_and_monthly_lists_it(home):
+    fid = asked_family(home)
+    rc, out, err = run(home, "answer", fid, "3", "reject", "--by", "manager", "--note", NOTE, "--consulted", CONSULTED)
+    assert rc == 0 and out.strip() == f"{fid} 3 reject", err
+    d = last_decision(home, fid)
+    assert (d["by"], d["note"], d["consulted"], d["answer"], d["commit"]) == ("manager", NOTE, CONSULTED_ROWS, "reject", None)
+    m = jrun(home, "monthly")[1]
+    assert m["manager"] == [{"id": fid, "title": None, "mult": 3, "answer": "reject", "note": NOTE, "commit": None, "subject": None, "consulted": 2, "replied": 1,
+                             "live": True}]
+    assert [(t["id"], t["reason"]) for t in m["targets"]] == [(fid, "reject")]
+    assert jrun(home, "show", fid)[1]["decisions"][-1]["by"] == "manager"
+
+
+def test_rev3_manager_adopt_through_the_gated_entry_carries_the_commit_into_the_monthly_list(home):
+    fid = asked_family(home)
+    assert run(home, "family-adopt", fid, "3", "--consulted", "a1b2c3d4:origin:yes", "--note", NOTE, "--by", "manager", script=REVIEW)[0] == 0
+    h = git_commit(home, "feat: 지어낸 매니저 반영")
+    assert link(home, fid, h)[0] == 0
+    d = last_decision(home, fid)
+    assert (d["by"], d["consulted"], d["commit"]) == ("manager", [{"sid8": "a1b2c3d4", "via": "origin", "replied": True}], h)
+    m = jrun(home, "monthly")[1]
+    assert [(p["id"], p["commit"]) for p in m["processed"]] == [(fid, h)]
+    assert [(x["answer"], x["note"], x["commit"], x["subject"], x["consulted"], x["replied"]) for x in m["manager"]] == [("adopt", NOTE, h, "feat: 지어낸 매니저 반영", 1, 1)]
+
+
+def test_rev3_calls_without_the_fields_write_the_old_six_key_decision_and_monthly_has_no_manager_key(home):
+    fid = asked_family(home, 6)
+    assert run(home, "answer", fid, "3", "hold")[0] == 0
+    assert adopt(home, fid, 6) == 0
+    ds = reg(home)["families"][fid]["decisions"]
+    assert [set(d) for d in ds] == [ff.DEC_KEYS, ff.DEC_KEYS]
+    assert [(d["answer"], d["commit"], d["subject"]) for d in ds] == [("hold", None, None), ("adopt", None, None)]
+    m = jrun(home, "monthly")[1]
+    assert set(m) == {"state", "cycle", "processed", "targets", "unassigned", "counts"}
+    assert "by" not in jrun(home, "show", fid)[1]["decisions"][0]
+
+
+def test_rev3_old_and_malformed_fields_read_as_user_and_are_not_rewritten(home):
+    fid = asked_family(home)
+    r = reg(home)
+    c = r["cycle"]
+    old = [{"cycle": c, "mult": 3, "answer": "reject", "at": c, "commit": None, "subject": None},
+           {"cycle": c, "mult": 3, "answer": "reject", "at": c, "commit": None, "subject": None, "by": "boss", "note": "가\n나", "consulted": "x"},
+           {"cycle": c, "mult": 3, "answer": "reject", "at": c, "commit": None, "subject": None, "by": "manager", "consulted": [{"sid8": "ABCDEFGH", "via": "origin", "replied": True}]},
+           {"cycle": c, "mult": 3, "answer": "reject", "at": c, "commit": None, "subject": None, "by": "user"}]
+    r["families"][fid]["decisions"] = old
+    reg_path(home).write_text(json.dumps(r), encoding="utf-8")
+    m = jrun(home, "monthly")[1]
+    assert m["manager"] == [{"id": fid, "title": None, "mult": 3, "answer": "reject", "note": None, "commit": None, "subject": None, "consulted": 0, "replied": 0,
+                             "live": False}]
+    views = jrun(home, "show", fid)[1]["decisions"]
+    assert views[0] == old[0] and [(v["by"], v["note"], v["consulted"]) for v in views[1:]] == [("user", None, []), ("manager", None, []), ("user", None, [])]
+    assert run(home, "answer", fid, "3", "reject", "--by", "manager", "--note", NOTE)[0] == 0
+    assert reg(home)["families"][fid]["decisions"][:4] == old
+
+
+def test_rev3_monthly_lists_only_this_cycle(home):
+    fid = asked_family(home)
+    assert run(home, "answer", fid, "3", "reject", "--by", "manager", "--note", "지난 주기 까닭")[0] == 0
+    assert run(home, "done", script=REVIEW)[0] == 0
+    assert "manager" not in jrun(home, "monthly")[1]
+    ledger(home, [("T41-1", "T41", "pending", agg(6))])
+    assert claim(home)[1]["mult"] == 3
+    assert run(home, "answer", fid, "3", "reject", "--by", "manager", "--note", "이번 주기 까닭")[0] == 0
+    assert [x["note"] for x in jrun(home, "monthly")[1]["manager"]] == ["이번 주기 까닭"]
+
+
+def test_rev3_repeated_manager_answers_are_all_listed_in_written_order_and_the_later_one_decides(home):
+    fid = asked_family(home)
+    assert run(home, "answer", fid, "3", "reject", "--by", "manager", "--note", "첫 판단")[0] == 0
+    assert run(home, "family-adopt", fid, "3", "--by", "manager", "--note", "다시 본 판단", script=REVIEW)[0] == 0
+    assert run(home, "answer", fid, "3", "reject")[0] == 0
+    m = jrun(home, "monthly")[1]
+    assert [(x["answer"], x["note"], x["live"]) for x in m["manager"]] == [("reject", "첫 판단", False), ("adopt", "다시 본 판단", False)]
+    assert m["targets"][0]["reason"] == "reject"
+    assert run(home, "family-adopt", fid, "3", "--by", "manager", "--note", "마지막 판단", script=REVIEW)[0] == 0
+    assert [x["live"] for x in jrun(home, "monthly")[1]["manager"]] == [False, False, True]
+
+
+def test_rev3_live_flag_follows_the_same_answer_as_processed_when_a_smaller_multiple_comes_later(home):
+    fid = asked_family(home, 6)
+    assert run(home, "family-adopt", fid, "6", "--by", "manager", "--note", "6회 반영", script=REVIEW)[0] == 0
+    h = git_commit(home, "feat: 지어낸 6회 반영")
+    assert link(home, fid, h)[0] == 0
+    assert run(home, "answer", fid, "3", "reject")[0] == 0
+    assert run(home, "answer", fid, "3", "reject", "--by", "manager", "--note", "3회 까닭")[0] == 0
+    m = jrun(home, "monthly")[1]
+    assert [(p["id"], p["mult"], p["commit"]) for p in m["processed"]] == [(fid, 6, h)]
+    assert [(x["mult"], x["answer"], x["commit"], x["live"]) for x in m["manager"]] == [(6, "adopt", h, True), (3, "reject", None, False)]
+
+
+def test_rev3_live_flag_after_a_user_answer_at_the_same_multiple(home):
+    fid = asked_family(home)
+    assert run(home, "answer", fid, "3", "reject", "--by", "manager", "--note", "가")[0] == 0
+    assert [x["live"] for x in jrun(home, "monthly")[1]["manager"]] == [True]
+    assert run(home, "answer", fid, "3", "hold")[0] == 0
+    m = jrun(home, "monthly")[1]
+    assert [x["live"] for x in m["manager"]] == [False] and m["targets"][0]["reason"] == "hold"
+
+
+def test_rev3_live_flag_ignores_answers_written_in_other_families(home):
+    start(home)
+    ledger(home, [("T41-1", "T41", "pending", agg(3, "a/x")), ("T41-2", "T41", "pending", agg(3, "b/x"))])
+    f1, f2 = claim(home)[1]["family"], claim(home)[1]["family"]
+    assert run(home, "answer", f1, "3", "reject", "--by", "manager", "--note", "가")[0] == 0
+    assert run(home, "answer", f2, "3", "hold")[0] == 0
+    assert [(x["id"], x["live"]) for x in jrun(home, "monthly")[1]["manager"]] == [(f1, True)]
+
+
+@pytest.mark.parametrize("consulted, want", [
+    ("a1b2c3d4:origin:yes,a1b2c3d4:handoff:yes:c9d0e1f2", (1, 1)),
+    ("a1b2c3d4:handoff:no:c9d0e1f2,a1b2c3d4:handoff:yes:0a1b2c3d", (1, 1)),
+    ("a1b2c3d4:origin:no,a1b2c3d4:handoff:yes:c9d0e1f2,e5f6a7b8:origin:no", (2, 1)),
+    ("a1b2c3d4:origin:no,e5f6a7b8:handoff:no:c9d0e1f2", (2, 0)),
+    ("c9d0e1f2:none:no,0a1b2c3d:none:no", (0, 0)),
+    ("a1b2c3d4:handoff:yes:c9d0e1f2,c9d0e1f2:none:no", (1, 1)),
+    (None, (0, 0)),
+])
+def test_rev3_monthly_counts_distinct_sessions_not_entries(home, consulted, want):
+    fid = asked_family(home)
+    extra = ("--consulted", consulted) if consulted else ()
+    assert run(home, "answer", fid, "3", "reject", "--by", "manager", "--note", "가", *extra)[0] == 0
+    (x,) = jrun(home, "monthly")[1]["manager"]
+    assert (x["consulted"], x["replied"]) == want
+
+
+def test_rev3_boundary_values_are_accepted(home):
+    fid = asked_family(home)
+    many = ",".join(f"{i:08x}:origin:no" for i in range(ff.MAX_IDS))
+    assert run(home, "answer", fid, "3", "reject", "--by", "manager", "--note", "가" * ff.SUBJECT_MAX, "--consulted", many)[0] == 0
+    d = last_decision(home, fid)
+    assert len(d["note"]) == ff.SUBJECT_MAX and len(d["consulted"]) == ff.MAX_IDS
+    assert run(home, "answer", fid, "3", "hold", "--note", "  사용자\t보류   까닭 ")[0] == 0
+    assert (last_decision(home, fid)["by"], last_decision(home, fid)["note"], last_decision(home, fid)["consulted"]) == ("user", "사용자 보류 까닭", [])
+    assert run(home, "answer", fid, "3", "hold", "--by", "user")[0] == 0
+    assert (last_decision(home, fid)["by"], last_decision(home, fid)["note"]) == ("user", None)
+    assert run(home, "answer", fid, "3", "reject", "--consulted", "a1b2c3d4:none:no")[0] == 0
+    assert last_decision(home, fid)["by"] == "user"
+    assert [x["note"] for x in jrun(home, "monthly")[1]["manager"]] == ["가" * ff.SUBJECT_MAX]
+
+
+BAD_EXTRA = [("--by", "boss", "--note", "x"), ("--by", "manager"), ("--by", "Manager", "--note", "x"), ("--note", "가\n나"), ("--note", "가" * 81),
+             ("--note", " "), ("--note", "가" + chr(0x202E)), ("--note",), ("--other", "x"), ("--by", "manager", "--by", "manager", "--note", "x"),
+             ("--consulted", "1234567:origin:yes"), ("--consulted", "123456789:origin:yes"), ("--consulted", "ABCDEF12:origin:yes"),
+             ("--consulted", "12345678:handoff:yes"), ("--consulted", "12345678:origin:yes:abcdef12"), ("--consulted", "12345678:none:yes"),
+             ("--consulted", "12345678:self:yes"), ("--consulted", "12345678:origin:maybe"), ("--consulted", ""), ("--consulted", "12345678:origin:yes,"),
+             ("--consulted", A + ":origin:yes"), ("--consulted", "12345678:handoff:no:xyz"),
+             ("--consulted", "a1b2c3d4:origin:yes,a1b2c3d4:origin:yes"), ("--consulted", "a1b2c3d4:handoff:no:c9d0e1f2,e5f6a7b8:origin:no,a1b2c3d4:handoff:no:c9d0e1f2"),
+             ("--consulted", ",".join(f"{i:08x}:origin:no" for i in range(ff.MAX_IDS + 1)))]
+
+
+@pytest.mark.parametrize("extra", BAD_EXTRA)
+@pytest.mark.parametrize("entry", ["answer", "family-adopt"])
+def test_rev3_bad_fields_are_refused_and_the_registry_is_unchanged(home, entry, extra):
+    fid = asked_family(home)
+    before = reg_path(home).read_bytes()
+    args = ("answer", fid, "3", "reject", *extra) if entry == "answer" else ("family-adopt", fid, "3", *extra)
+    assert run(home, *args, script=SCRIPT if entry == "answer" else REVIEW)[0] == 1
+    assert reg_path(home).read_bytes() == before
+
+
+def test_rev3_manager_hold_and_record_channel_adopt_are_refused(home):
+    fid = asked_family(home)
+    before = reg_path(home).read_bytes()
+    assert run(home, "answer", fid, "3", "hold", "--by", "manager", "--note", "x")[0] == 1
+    assert run(home, "answer", fid, "3", "adopt", "--by", "manager", "--note", "x")[0] == 1
+    assert reg_path(home).read_bytes() == before

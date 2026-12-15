@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # setup-harness.sh — ~/.claude 하네스 머신-로컬 셋업 (멱등)
-# 새 서버에서 git pull 후 1회 실행으로 플러그인 설치 + statusline 배선 완료.
+# 새 서버에서 git pull 후 1회 실행으로 플러그인 설치 + statusline 배선 완료. 매니저 세션 지정이 없으면 터미널일 때만 번호로 묻는다(섹션 5).
 # MCP·settings.json·시크릿은 건드리지 않음.
 #
 # 사용법: bash ~/.claude/scripts/setup-harness.sh
@@ -357,6 +357,26 @@ if ! crontab -l 2>/dev/null | grep -q mem-watch.sh; then
   echo "         * * * * * /usr/bin/bash \$HOME/.claude/tools/mem-guard/mem-watch.sh   (알림 주제는 env-config 의 USER_NTFY_TOPIC — 추적 파일에 쓰지 마십시오)"
 else
   echo "  [OK]   mem-watch cron 등록됨"
+fi
+
+echo ""
+
+# WHY: 계열 물음 · 월간 물음을 받을 매니저 세션은 세션 id 로 정한다(2026-12-15 사용자 «하네스 첫 설정 때, 매니저 세션 지정하도록 해»). 정본은 기기 로컬 _usage/manager-session.json.
+# NEVER: 터미널이 아니면 묻지 않고 실패하지도 않는다(안내 한 줄만). show 의 종료 0 = 지정 · 살아 있음, 3 = 지정 없음, 4 = 지정된 세션이 목록에 없음.
+echo "── 섹션 5: 매니저 세션 지정 ────────────────────────────"
+MANAGER_PY="${HOME}/.claude/scripts/manager_session.py"
+manager_rc=0
+python3 "${MANAGER_PY}" show >/dev/null 2>&1 || manager_rc=$?
+if [[ "${manager_rc}" -eq 0 ]]; then
+  skip "매니저 세션 지정이 이미 있음 (확인: python3 ${MANAGER_PY} show)"
+elif [[ "${manager_rc}" -eq 4 ]]; then
+  warn "지정된 매니저 세션이 지금 없음 — 다시 지정: python3 ${MANAGER_PY} pick"
+elif [[ "${manager_rc}" -ne 3 ]]; then
+  warn "매니저 세션 지정 확인 실패(종료 코드 ${manager_rc}) — 확인: python3 ${MANAGER_PY} show"
+elif [[ -t 0 ]]; then
+  python3 "${MANAGER_PY}" pick || warn "매니저 세션을 지정하지 않음 — 나중에: python3 ${MANAGER_PY} pick"
+else
+  info "매니저 세션을 지정하려면 터미널에서: python3 ${MANAGER_PY} pick"
 fi
 
 echo ""

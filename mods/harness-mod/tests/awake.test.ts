@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { isOwnNotice } from '../hooks/band/propagate.js'
 
 // 2026-11-02 intent/2026-11-02-no-work-in-spare-sessions.md: 첫 지시가 들어오기 전(빈 spare 세션)에는 하네스 전파 알림을 넣지 않고 받음 기록도 남기지 않는다.
-const SID = '0c7530cd-4cc9-47a1-9df0-ab9103f6e70d'
+const SID = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c'
 const DIR = '/home/user/.claude/_usage/propagate'
 const PENDING = `${DIR}/pending.jsonl`
 const ACK = `${DIR}/ack/${SID}`

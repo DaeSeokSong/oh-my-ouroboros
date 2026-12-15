@@ -30,7 +30,8 @@
                                  먼저 feedback_family.reset_cycle 로 계열 횟수를 0 부터로 되돌린다(개정 1 개-2). 그 잠금 · 저장이 실패하면
                                  이 상태도 바꾸지 않고 4 · 5 로 끝나 다시 부르면 둘이 함께 바뀐다. 계열 등록부가 깨졌으면 그것은 고치지 않고 이 상태만 바꾼다
   family-claim <세션>             피드백 계열의 3의 배수 물음 하나를 맡는다(상태 띠가 프로세스로 부른다). feedback_family.claim 의 JSON · 종료 코드 그대로
-  family-adopt <계열> <배수>       사용자가 «확정:» 채택을 고른 뒤 채택 답을 적는다(feedback_family.record_adopt)
+  family-adopt <계열> <배수> [선택 칸]  «확정:» 답 뒤 채택 답을 적는다(feedback_family.record_adopt). 선택 칸 --by · --note · --consulted 의
+                                 꼴은 feedback_family.py 머리(매니저가 스스로 정한 채택은 --by manager, 2026-12-15 개정 3)
   family-link <계열> <해시>        채택 답에 반영 커밋을 잇는다(feedback_family.link_commit, 채택 답보다 앞선 커밋 · 이미 이어진 커밋은 거부)
   family-move <후보> <계열>        월간 보고에서 사용자가 묶음을 고칠 때 후보를 다른 계열로 옮긴다(feedback_family.move_candidate, 2026-12-08 2차 검수 차단 F)
                                  WHY: 이 넷은 계획 확정 게이트의 기록용 통로(feedback_family.py) 밖에 둔다. 기록용 통로만으로 사용자 판정 없이
@@ -285,14 +286,14 @@ def only_owner(sid, change):
 
 def main(argv):
     usage = ("사용법: feedback_review.py status | init | defer <수량> <단위> [--sid 세션] | claim <세션> [--alive a,b] | "
-             "assign <세션> <세션> | start <세션> | beat <세션> | release <세션> | done | family-claim <세션> | family-adopt <계열> <배수> | family-link <계열> <해시> | family-move <후보> <계열>")
+             "assign <세션> <세션> | start <세션> | beat <세션> | release <세션> | done | family-claim <세션> | family-adopt <계열> <배수> [--by user|manager] [--note <한 줄>] [--consulted <목록>] | family-link <계열> <해시> | family-move <후보> <계열>")
     if not argv:
         print(usage, file=sys.stderr)
         return 1
     cmd, args = argv[0], argv[1:]
     if cmd == "family-claim" and len(args) == 1:
         return feedback_family.claim(args[0])
-    if cmd == "family-adopt" and len(args) == 2:
+    if cmd == "family-adopt" and len(args) >= 2:
         return feedback_family.record_adopt(*args)
     if cmd == "family-link" and len(args) == 2:
         return feedback_family.link_commit(*args)

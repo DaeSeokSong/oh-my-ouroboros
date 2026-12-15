@@ -50,12 +50,16 @@ export type FormField = FormFieldBase & (
   | { type: 'rows'; columns: FormColumn[]; rows: Array<{ id: string; label: string; value: Record<string, FormCell> }> }
 )
 
+// REF: 참고 문서 한 건, intent/2026-12-08-decision-popup-tabs-form-screen.md 개정 3
+export type FormRef = { path: string; what: string; how: string; why: string }
+
 export type FormRequest = {
   title: string
   note?: string
   plan: boolean
   fields: FormField[]
   buttons: string[]
+  refs?: FormRef[]
 }
 
 export type FormValue = string | null | string[] | number | Record<string, Record<string, FormCell>>
@@ -92,6 +96,7 @@ declare module 'claude-code' {
       formRequest: FormRequest | null
       formValues: Record<string, FormValue>
       formFocus: Record<string, number>
+      formTab: string
       cleanup: Record<string, string>
       review: ReviewView | null
     }

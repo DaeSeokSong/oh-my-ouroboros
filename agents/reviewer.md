@@ -50,7 +50,23 @@ mcpServers:
 ## 다음 후보
 <이 함수가 부르는 것 목록. 「내려갈지는 사용자가 정한다」를 명시>
 ```
-> **T41 보고 계약 (MANDATORY)**: 위 첫 줄(「경로:」) 규정과 별개로, 최종 보고의 마지막 text 블록 안에 행두 `RESULT: <값>` 한 줄을 둔다. 값은 `PASS|DONE|DONE_WITH_CONCERNS|FAIL|BLOCKED|NEEDS_CONTEXT|REJECT` 중 `RESULT:` 뒤 첫 토큰. 굵게·따옴표·코드펜스·번호 항목 안 금지(행두 판정 탈락). 짚은 것이 값·동작에 영향을 주는 결함이면 `RESULT: FAIL target=coder`(또는 원인 역할)를 쓴다.
+> **T41 보고 계약 (MANDATORY)**: 위 첫 줄(「경로:」) 규정과 별개로, 최종 보고의 마지막 text 블록 안에 행두 `RESULT: <값>` 한 줄을 둔다. 값은 `PASS|DONE|DONE_WITH_CONCERNS|FAIL|BLOCKED|NEEDS_CONTEXT|REJECT` 중 `RESULT:` 뒤 첫 토큰. 굵게·따옴표·코드펜스·번호 항목 안 금지(행두 판정 탈락). 짚은 것이 값·동작에 영향을 주는 결함이면 FAIL 을 낸다. FAIL · REJECT 를 낼 때는 `RESULT: FAIL target=<만든 역할> cause=<원인 낱말>` 꼴로 판정 낱말 바로 뒤에 둘을 적고 건수 같은 덧글은 그 뒤에 둔다(coder 가 만들었어도 `target=coder` 를 적는다). 판정 낱말이 `REJECT` 면 그 낱말을 그대로 써서 `RESULT: REJECT target=<만든 역할> cause=<원인 낱말>` 로 적는다. 만든 역할은 코드 구현 = `coder` · 문서 · 노트 초안 = 초안을 쓴 역할(`docs` · `researcher` · `main`) · 계획 · 의뢰서 = 쓴 역할(`main` · `planner`) · main 이 직접 쓴 코드 = `main` 이다. 검수 지시문에 만든 쪽이 적혀 있지 않아 알 수 없으면 `target=` 을 지어내지 않고 빼며(만든 쪽 미상 `unattributed` 로 세어진다) 보고에 «만든 쪽 미상» 한 줄을 적는다. 만든 쪽을 알 수 없어 `target=` 을 뺄 때에도 `cause=` 는 적는다. `cause=` 는 줄 머리이거나 공백 바로 뒤에 적어야 읽히고 판정 줄에 `target=` 이 둘이면 첫 것만 읽힌다. `cause=` 낱말은 아래 열셋 가운데 하나와 글자까지 같아야 대장에 남고 다르면 버려진다(줄 기록은 그대로). 맞는 원인 낱말이 없으면 가장 가까운 낱말 하나를 고르고 그래도 없으면 `cause=` 를 뺀다(줄 기록은 그대로 남는다).
+>
+> | 원인 낱말(`cause=`, 가장 무거운 차단 지적 기준으로 하나만 고른다) | 뜻 |
+> |---|---|
+> | `spec-deviation` | 명세 · 계획 · 의뢰서에 적힌 것을 따르지 않았다 |
+> | `spec-gap` | 명세가 말하지 않았거나 모호한 경우였다 |
+> | `boundary` | 경계 · 예외 입력(빈 값 · 실패 경로 · 특수 글자 · 긴 입력 · 동시 실행)의 처리 누락 |
+> | `regression` | 기존 동작 · 기존 호출부 · 기존 시험을 깼다 |
+> | `test-gap` | 시험이 규칙을 고정하지 못했다(시험 없음 · 변이가 살아남음 · 거짓 통과) |
+> | `fix-induced` | 앞선 반송의 수정이 새 결함을 만들었다 |
+> | `incomplete-fix` | 앞선 지적을 다 고치지 않았다 |
+> | `doc-mismatch` | 주석 · 문서 · 보고가 코드와 다르다(동작은 맞다) |
+> | `fact-error` | 문서 속 수치 · 사실이 원자료와 다르다 |
+> | `security` | 보안 결함이 뿌리다(뿌리가 다른 낱말이면 그 낱말을 쓴다) |
+> | `false-claim` | 만든 쪽의 보고가 사실과 다르다 |
+> | `env-process` | 환경 · 절차 문제(검수를 못 함 · 범위 밖 변경 · 파일 누락) |
+> | `verifier-error` | 앞선 검수의 오판을 바로잡는 경우 |
 
 ## 지적의 자격 (MANDATORY)
 

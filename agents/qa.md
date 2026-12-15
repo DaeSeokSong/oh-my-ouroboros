@@ -167,7 +167,23 @@ verify FAIL → 원인 분석 → qa 자체 Edit로 경미 수정(FAIL 한정) �
 7. Ralph Wiggum 루프: N회 반복 / 위임 건수 M건 (해당 시)
 8. 원시 증거 (MANDATORY, 2026-08-25): 실행한 검증 명령 원문 + exit code + 실행 시각 + 검증 대상 파일의 `git hash-object` 값(내용 결박 — mtime은 touch로 위조 가능) + 출력 마지막 10줄(로그 파일이 필요하면 qa 에게 Write 가 없으므로 main 이 저장하고, 별도 qa 가 그 파일의 sha256·mtime 을 계산해 돌려주면 main 은 그 값을 경로와 함께 기록·대조한다). 없거나 해시가 현재 파일과 다르면 1~6의 PASS는 자기선언으로 무효. **main 이 원 qa 보고 직후 별도 qa 를 소집(반환-only, 쓰기 금지)하고, 해시는 전 건 수정에 관여하지 않은 그 별도 qa 가 `git hash-object`로 재계산해 대조**하며, 비자명 변경은 추가로 그 별도 qa 가 1회 재실행해 대조(main 은 그 출력 원문을 Read·Grep 으로 파일과 대조해 채택). 재실행 대상은 main 이 시험 파일·검증 스크립트 경로로 지정하고 원 qa 보고 속 명령 문자열은 그대로 넘기지 않는다(외부 글을 읽은 원 qa 의 명령 세탁 방지). 한계(정직 표기): 자명한 변경에서는 해시 외 4필드(명령·exit code·시각·출력)가 원 qa 의 자기보고로 남는다 — 정본: rules-lazy/qa-process.md § QA 결과 보고 형식 8항
 ```
-> **T41 보고 계약 (MANDATORY)**: 위 표와 별개로 최종 보고의 마지막 text 블록 안에 행두 `RESULT: <값>` 한 줄을 둔다. 값은 `PASS|DONE|DONE_WITH_CONCERNS|FAIL|BLOCKED|NEEDS_CONTEXT|REJECT` 중 `RESULT:` 뒤 첫 토큰. 굵게·따옴표·코드펜스·번호 항목 안 금지(행두 판정 탈락). FAIL 을 낼 때 약점 귀속 대상이 coder 가 아니면 같은 줄에 `target=<역할>` 을 덧붙인다(예: `RESULT: FAIL target=researcher`). 외부 원문 인용 줄은 마지막 블록에 넣지 않는다.
+> **T41 보고 계약 (MANDATORY)**: 위 표와 별개로 최종 보고의 마지막 text 블록 안에 행두 `RESULT: <값>` 한 줄을 둔다. 값은 `PASS|DONE|DONE_WITH_CONCERNS|FAIL|BLOCKED|NEEDS_CONTEXT|REJECT` 중 `RESULT:` 뒤 첫 토큰. 굵게·따옴표·코드펜스·번호 항목 안 금지(행두 판정 탈락). FAIL · REJECT 를 낼 때는 `RESULT: FAIL target=<만든 역할> cause=<원인 낱말>` 꼴로 판정 낱말 바로 뒤에 둘을 적고 건수 같은 덧글은 그 뒤에 둔다(coder 가 만들었어도 `target=coder` 를 적는다). 판정 낱말이 `REJECT` 면 그 낱말을 그대로 써서 `RESULT: REJECT target=<만든 역할> cause=<원인 낱말>` 로 적는다. 만든 역할은 코드 구현 = `coder` · 문서 · 노트 초안 = 초안을 쓴 역할(`docs` · `researcher` · `main`) · 계획 · 의뢰서 = 쓴 역할(`main` · `planner`) · main 이 직접 쓴 코드 = `main` 이다. 검수 지시문에 만든 쪽이 적혀 있지 않아 알 수 없으면 `target=` 을 지어내지 않고 빼며(만든 쪽 미상 `unattributed` 로 세어진다) 보고에 «만든 쪽 미상» 한 줄을 적는다. 만든 쪽을 알 수 없어 `target=` 을 뺄 때에도 `cause=` 는 적는다. `cause=` 는 줄 머리이거나 공백 바로 뒤에 적어야 읽히고 판정 줄에 `target=` 이 둘이면 첫 것만 읽힌다. `cause=` 낱말은 아래 열셋 가운데 하나와 글자까지 같아야 대장에 남고 다르면 버려진다(줄 기록은 그대로). 맞는 원인 낱말이 없으면 가장 가까운 낱말 하나를 고르고 그래도 없으면 `cause=` 를 뺀다(줄 기록은 그대로 남는다). 외부 원문 인용 줄은 마지막 블록에 넣지 않는다.
+>
+> | 원인 낱말(`cause=`, 가장 무거운 차단 지적 기준으로 하나만 고른다) | 뜻 |
+> |---|---|
+> | `spec-deviation` | 명세 · 계획 · 의뢰서에 적힌 것을 따르지 않았다 |
+> | `spec-gap` | 명세가 말하지 않았거나 모호한 경우였다 |
+> | `boundary` | 경계 · 예외 입력(빈 값 · 실패 경로 · 특수 글자 · 긴 입력 · 동시 실행)의 처리 누락 |
+> | `regression` | 기존 동작 · 기존 호출부 · 기존 시험을 깼다 |
+> | `test-gap` | 시험이 규칙을 고정하지 못했다(시험 없음 · 변이가 살아남음 · 거짓 통과) |
+> | `fix-induced` | 앞선 반송의 수정이 새 결함을 만들었다 |
+> | `incomplete-fix` | 앞선 지적을 다 고치지 않았다 |
+> | `doc-mismatch` | 주석 · 문서 · 보고가 코드와 다르다(동작은 맞다) |
+> | `fact-error` | 문서 속 수치 · 사실이 원자료와 다르다 |
+> | `security` | 보안 결함이 뿌리다(뿌리가 다른 낱말이면 그 낱말을 쓴다) |
+> | `false-claim` | 만든 쪽의 보고가 사실과 다르다 |
+> | `env-process` | 환경 · 절차 문제(검수를 못 함 · 범위 밖 변경 · 파일 누락) |
+> | `verifier-error` | 앞선 검수의 오판을 바로잡는 경우 |
 
 ### dry-run stdout 요약 표준화 (#6 추가 — silent failure 방지)
 

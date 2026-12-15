@@ -1612,6 +1612,27 @@ def test_coder_table_missing_alert():
 
 test_coder_table_missing_alert()
 
+
+# REF: plan 2026-12-15 3절 5 · 6번: 다섯째 칸(빠진 것)을 더한 줄과 네 칸 줄이 섞여도 경보는 넷째 칸만 보고 두 까닭을 합쳐 센다
+def test_coder_table_missing_alert_five_cols():
+    name = "CODER_TABLE_MISSING"
+    with tempfile.TemporaryDirectory() as tmp:
+        home, proj = make_env(tmp)
+        f = home / ".claude/_usage/coder-table-notice.tsv"
+
+        def got(rows):
+            f.write_text("".join(f"{t}T10:00:00+0900\tabcd1234\t{a}\t{e}{m}\n" for t, a, e, m in rows), encoding="utf-8")
+            return [ln for ln in run_usage(home, proj).splitlines() if f"⚠ {name}(" in ln]
+
+        ls = got([(d(1), "a1", "still-missing", "\ttitle"), (d(2), "a2", "still-missing", "\trow"), (TODAY, "a3", "still-missing", "")])
+        check("CT5: 다섯 칸 두 줄(title · row) + 네 칸 한 줄 → 3건 경보", len(ls) == 1 and f"⚠ {name}(최근 14일 3건)" in ls[0], str(ls))
+        rows = [(d(1), "a1", "still-missing", "\trow"), (d(2), "a2", "still-missing", "\trow"), (d(3), "a3", "notified", "\trow"),
+                (d(3), "a4", "resolved", "\t-")]
+        check("CT5: 다섯 칸 notified · resolved 는 세지 않음 → 경보 없음", got(rows) == [])
+
+
+test_coder_table_missing_alert_five_cols()
+
 fail = 0
 for name, ok, detail in results:
     print(f"{'OK  ' if ok else 'FAIL'} {name}")

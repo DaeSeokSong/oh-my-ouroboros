@@ -10,7 +10,7 @@ import { BIG_HEIGHT, JIRA_KEY, buildBand, cleanJira, effectiveSplit, isDivided, 
 import { loginWarning, parseExpiry } from './band/login.js'
 import { needsCollect, validCache, wantsBand } from './band/poll.js'
 import { ackText, ackedSet, isOwnNotice, isSessionId, noticeText, parsePending, plan } from './band/propagate.js'
-import { REVIEW_ASK_HEAD, REVIEW_BEAT_ARG, REVIEW_OPENED, holds, isNoState, parseReview, reviewLabel, shouldAsk } from './band/review.js'
+import { MANAGER_REASK, REVIEW_ASK_HEAD, REVIEW_BEAT_ARG, REVIEW_OPENED, holds, isNoState, parseManager, parseReview, reassignDue, reviewLabel, shouldAsk } from './band/review.js'
 import { themeKind } from './band/theme.js'
 import { toTree, treeRows, treeTexts } from './band/view.js'
 
@@ -111,6 +111,7 @@ async function refresh($) {
       await collectServer($)
       try { await loadReview($); await watchReview($) } catch { }
       try { await loadFamilies($); await watchFamily($) } catch { }
+      try { await watchManager($) } catch { }
       await loadHidden($)
       try { todosOpen = (await $.store.get('band-todos-open')) === true } catch { }
       await loadMask($)
@@ -518,7 +519,7 @@ async function watchReview($) {
   if (now - reviewTryAt < REVIEW_TRY_MS) return
   const sessions = server && Array.isArray(server.sessions) ? sessionsNow() : null
   const selfIdle = lastWorking === null ? !!sessions && sessions.some(s => s.sid === selfSid && s.status === 'idle') : !lastWorking
-  if (!shouldAsk({ review, sessions, selfSid, selfIdle, shownAt: reviewShownAt, nowMs: now })) return
+  if (!shouldAsk({ review, sessions, selfSid, selfIdle, shownAt: reviewShownAt, nowMs: now, manager: parseManager(server && server.manager) })) return
   reviewTryAt = now
   callReview($, '')
 }
@@ -559,7 +560,7 @@ async function watchFamily($) {
   if (now - famTryAt < REVIEW_TRY_MS) return
   const sessions = server && Array.isArray(server.sessions) ? sessionsNow() : null
   const selfIdle = lastWorking === null ? !!sessions && sessions.some(s => s.sid === selfSid && s.status === 'idle') : !lastWorking
-  if (!shouldAskFamily({ feedback: families, sessions, selfSid, selfIdle })) return
+  if (!shouldAskFamily({ feedback: families, sessions, selfSid, selfIdle, manager: parseManager(server && server.manager) })) return
   famTryAt = now
   famBusy = true
   void (async () => {
@@ -577,6 +578,21 @@ async function watchFamily($) {
       $.ui.invalidate('ui.render')
     }
   })()
+}
+
+// WHY: «다시 지정» 알림의 직전 시각은 $.store(모든 세션 공통)에 둔다. 세션마다 두면 띠가 있는 세션 수만큼 하루에 알림이 뜬다(계획 3절 묶음 가 4 «하루 한 번»).
+// NEVER: 직전 시각을 읽거나 저장하지 못하면 알림을 띄우지 않는다. 그래도 띄우면 5초마다 다시 뜬다.
+const REASK_KEY = 'band-manager-reask-at'
+async function watchManager($) {
+  const manager = parseManager(server && server.manager)
+  if (!manager) return
+  const now = await nowMs($)
+  const sessions = server && Array.isArray(server.sessions) ? sessionsNow() : null
+  let lastAt
+  try { lastAt = await $.store.get(REASK_KEY) } catch { return }
+  if (!reassignDue({ sessions, manager, lastAt, nowMs: now })) return
+  try { await $.store.set(REASK_KEY, now) } catch { return }
+  try { await $.ui.toast(MANAGER_REASK) } catch { }
 }
 
 const NEWS_ARG = { off: 'off', 끄기: 'off', 끔: 'off', on: 'max', 켜기: 'max', max: 'max', 크게: 'max', min: 'min', 작게: 'min' }
@@ -809,7 +825,8 @@ export function register(on) {
       let scrollMode = false
       const body = typeof e.props.scroll?.bodyRows === 'number' && e.props.scroll.bodyRows > 0 ? e.props.scroll.bodyRows : lastMaxRows - 1
       const vis = Math.max(1, Math.min(fits, body - other))
-      if (w.maxOffset > 0 && w.height >= vis) {
+      // WHY: 첫 계산이 엔진 창(vis)보다 큰 줄 수를 그리면 넘길 거리가 0 이어도 넘김 모드다. 아니면 엔진이 vis 줄만 보여 아래가 잘리고 휠도 먹지 않는다(2026-12-15 사용자 지적, 진단 maxRows 17 · bodyRows 16 실측).
+      if (w.height > vis || (w.maxOffset > 0 && w.height >= vis)) {
         const full = w
         w = windowBand(rows, { height: vis, offset: scroll, maxRows: vis })
         w.auto = full.auto
@@ -824,7 +841,7 @@ export function register(on) {
       w.fullscreen = e.viewport?.isFullscreen === true
       w.engineRows = lastMaxRows
       w.other = other
-      void writeDiag($, { ts: Math.floor(Date.now() / 1000), maxRows: lastMaxRows, otherRows: other, cap: w.cap, fits, termRows, height,
+      void writeDiag($, { ts: Math.floor(Date.now() / 1000), maxRows: lastMaxRows, otherRows: other, cap: w.cap, fits, termRows, height, feed: feedOpen,
         fullscreen: w.fullscreen, hasSurvey: e.props.hasSurvey === true, viewportRows: e.viewport?.rows ?? null, other: safeTexts(theirs) })
       lastWin = w
       mine = toTree(el, w.rows, theme, effectiveSplit(columns, split), w, columns)

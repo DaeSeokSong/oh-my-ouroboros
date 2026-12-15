@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 // 2026-11-03 intent/2026-11-03-band-button-chips-mobile-toggle.md: 띠의 «📱 모바일 on/off» 버튼. 글자는 decision-popup 이 쓰는 세션별 상태 파일에서 읽고,
 // 누르면 `/mobile-mode`(인자 없음 = 뒤집기, `/mobile` 은 내장 명령이라 못 쓴다)를 부른 뒤 파일을 다시 읽는다. 시험은 가짜 fs 라 실제 ~/.claude 에는 쓰지 않는다.
-const SID = '0c7530cd-4cc9-47a1-9df0-ab9103f6e70d'
+const SID = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c'
 const FILE = `/home/user/.claude/_usage/decision-popup/mobile/${SID}`
 const SITE = {
   plugin: 'harness-mod',

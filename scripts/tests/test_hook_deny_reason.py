@@ -1,7 +1,7 @@
 """Tests for the reason column of hook-deny.tsv (docs/superpowers/plans/2026-12-14-bash-deny-reason-column.md).
 
 Covers: every deny message of bash-write-check.sh maps to the intent table (intent/2026-12-13-bash-deny-reason-column.md
-revision 1), other hooks get «-», unreadable reasons get «other», hostile reason text never reaches the record, passes add no
+revision 1, plus the 2026-12-15 subagent-marker message), other hooks get «-», unreadable reasons get «other», hostile reason text never reaches the record, passes add no
 row, the wrapper's output and record (first six columns) match the start-commit wrapper byte for byte, old-header files and
 rotation, and the read-only table script hook_deny_reason_table.py.
 Isolation: every run uses a temp HOME; the real ~/.claude/_audit · _usage · _cache are never read or written. No test-only
@@ -35,12 +35,14 @@ HEADER6 = "time\tsession\tcaller\thook\ttool\tstreak"
 HEADER7 = HEADER6 + "\treason"
 MAX = 2097152
 MARK = "[반복 차단]"
-# REF: intent/2026-12-13-bash-deny-reason-column.md revision 1 table, counted per category over the 36 deny messages.
+# REF: intent/2026-12-13-bash-deny-reason-column.md revision 1 table, counted per category over the 36 deny messages,
+# plus the subagent-marker message (approved, docs/superpowers/plans/2026-12-15-subagent-approved-marker.md) = 37.
 INTENT_COUNTS = {"redirect": 3, "file-op": 6, "in-place": 2, "interp-inline": 2, "pipe-shell": 1, "indirect": 5,
-                 "download": 4, "env-change": 6, "approved": 4, "audit-ledger": 2, "other": 1}
+                 "download": 4, "env-change": 6, "approved": 5, "audit-ledger": 2, "other": 1}
 # WHY: second reference independent of the wrapper's pair table (2026-12-14 review: count-only checks missed a tee ↔ tar
 # swap). Keys are the head of each bash-write-check.sh message after «[쓰기 차단] »; each must match exactly one message.
-# REF: intent/2026-12-13-bash-deny-reason-column.md revision 1 table.
+# REF: intent/2026-12-13-bash-deny-reason-column.md revision 1 table, plus «서브에이전트의 승인 표시» from
+# docs/superpowers/plans/2026-12-15-subagent-approved-marker.md constraint 3.
 EXPECTED = {
     "파일 쓰기 리다이렉션": "redirect",
     "파일 쓰기 (tee)": "redirect",
@@ -75,6 +77,7 @@ EXPECTED = {
     "APPROVED 인용이 너무 짧음": "approved",
     "APPROVED 인용이 승인 발화가 아님": "approved",
     "APPROVED 인용이 사용자 프롬프트 로그에 없음": "approved",
+    "서브에이전트의 승인 표시": "approved",
     "감사 원장": "audit-ledger",
     "감사 로그 기록기 직접 호출": "audit-ledger",
     "jq 부재": "other",
@@ -190,9 +193,9 @@ def base_wrap(tmp_path_factory):
     return p
 
 
-def test_extracts_all_36_messages():
+def test_extracts_all_37_messages():
     msgs = hook_messages()
-    assert len(msgs) == 36, msgs
+    assert len(msgs) == 37, msgs
     assert all(m.startswith("[쓰기 차단] ") for m in msgs)
     assert sum("jq 부재" in m for m in msgs) == 1
 

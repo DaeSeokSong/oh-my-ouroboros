@@ -1,9 +1,9 @@
 // 피드백 계열 보기와 3의 배수 물음 차례(intent/2026-12-08-monthly-feedback-review.md 개정 1 개-3 · 개-5). 순수 함수만 둔다(시험: tests/feedback.test.ts).
 // 입력은 scripts/feedback_family.py status 의 JSON 한 줄뿐이다(등록부를 직접 읽지 않는다). 띠는 읽기만 하고, 물음을 맡는 쓰기는 게이트에 막히는 scripts/feedback_review.py family-claim 하나다.
-// 물음 차례는 월간 검토 물음(band/review.js shouldAsk)과 같은 규칙이다: 이름이 정확히 MANAGER 인 세션이 떠 있으면 그 세션만(작업 중이면 쉴 때까지 기다림),
-// 없으면 쉬는 세션 아무나. 여럿이 나서도 family-claim 이 잠금 안에서 배수 하나를 한 세션에만 맡긴다.
+// 물음 차례는 월간 검토 물음(band/review.js managerTurn)과 같은 규칙이다: 지정된 매니저 세션이 있으면 그 id 의 세션만(목록에 없으면 아무도),
+// 지정이 없으면 이름이 정확히 MANAGER 인 세션이 떠 있을 때 그 세션만(작업 중이면 쉴 때까지 기다림), 없으면 쉬는 세션 아무나. 여럿이 나서도 family-claim 이 잠금 안에서 배수 하나를 한 세션에만 맡긴다.
 // 물음 글에는 계열 id · 배수 · 제재 단계 · 스킬 절 이름만 싣는다. 세션이 쓴 제목 · 요약 · 예시는 싣지 않는다(세션이 show 로 읽는다).
-import { MANAGER } from './review.js'
+import { managerTurn } from './review.js'
 
 const SID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // NEVER: 이 꼴을 scripts/feedback_family.py 의 FAM_ID 와 따로 바꾸지 않는다. 물음 글에 들어가는 유일한 자유 값이라 좁은 꼴만 받는다.
@@ -63,9 +63,8 @@ export function parseFamilies(text) {
   return { families, total, unassigned: o.unassigned, askDue: o.ask_due }
 }
 
-export function shouldAskFamily({ feedback, sessions, selfSid, selfIdle }) {
+export function shouldAskFamily({ feedback, sessions, selfSid, selfIdle, manager }) {
   if (!feedback || !(feedback.askDue > 0) || selfIdle !== true || !SID.test(String(selfSid)) || !Array.isArray(sessions)) return false
   if (!sessions.some(s => s && s.sid === selfSid)) return false
-  const managers = sessions.filter(s => s && s.name === MANAGER && SID.test(String(s.sid))).map(s => s.sid).sort()
-  return managers.length ? managers[0] === selfSid : true
+  return managerTurn(sessions, selfSid, manager)
 }

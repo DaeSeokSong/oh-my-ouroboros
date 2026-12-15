@@ -22,8 +22,11 @@ REAL = SCRIPTS.parent / "settings.json"
 sys.path.insert(0, str(SCRIPTS))
 import hook_deny_wrap_install as inst
 
+# WHY: coder-table-notice.sh 는 반환을 거부하는 훅이지만 차단 사유 기록(hook-deny.tsv) 대상이 아니다. 자기 기록 파일을 따로 쓰고
+#   --log-only 로 등록했다(intent/2026-12-14-coder-return-table-stop-notice.md). 2026-12-14 등록 때 이 목록에 넣지 않아
+#   아래 수 비교가 12 ≠ 11 로 실패하고 있었다(2026-12-15 발견).
 NOT_DENY = ["bash $HOME/.claude/scripts/train-launch-warn.sh", "bash $HOME/.claude/scripts/agent-spawn-log.sh pre",
-            "bash $HOME/.claude/scripts/skill-usage-log.sh"]
+            "bash $HOME/.claude/scripts/skill-usage-log.sh", "bash $HOME/.claude/scripts/coder-table-notice.sh"]
 
 
 @pytest.fixture

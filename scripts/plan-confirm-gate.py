@@ -40,7 +40,7 @@
           있으면 부여하지 않는다(«바로 진행하지 말고» 를 허락으로 읽지 않기 위해서다).
         · 예약 · 루프가 넣은 프롬프트: 사용자 항목에 turnOrigin == "scheduled" 이고 scheduledTaskId 가 있으며 origin 이 없다.
           확인: 2026-11-11, 이 서버 ~/.claude/projects/-home-user-workspace/0560c75c-….jsonl(ScheduleWakeup: isMeta · promptSource=system ·
-          wakeupSource=schedule_wakeup · scheduledTaskId) 과 0c7530cd-….jsonl(CronCreate: wakeupSource 없음, scheduledTaskId 있음).
+          wakeupSource=schedule_wakeup · scheduledTaskId) 과 0c0c0c0c-….jsonl(CronCreate: wakeupSource 없음, scheduledTaskId 있음).
           같은 turnOrigin 이 붙은 compact 요약(isCompactSummary, scheduledTaskId 없음)은 부여가 아니다.
   소멸  · 최종 보고: «끝난 턴의 마지막 main 글» 에 행두(앞 공백 무시) 소문자 «result:» 또는 «failed:» 줄이 있다. 코드펜스 안 · «>» 인용 줄은
           제외한다. claude-notify.sh(Stop 훅이 그 턴의 마지막 글만 본다)와 같은 기준이다. 끝난 턴 = message.stop_reason 이
