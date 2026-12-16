@@ -39,6 +39,9 @@ Add the marketplace, then install the budget plugin:
 /plugin install ouroboros-budget@oh-my-ouroboros
 ```
 
+<p align="center"><img src="assets/demo-install.gif" width="720" alt="Terminal recording: claude plugin marketplace add DaeSeokSong/oh-my-ouroboros clones the marketplace and reports success; claude plugin install ouroboros-budget@oh-my-ouroboros reports a successful install; claude plugin list shows ouroboros-budget version 0.1.0, user scope, enabled."/></p>
+<p align="center"><sub>The same two commands in their shell form (<code>claude plugin ...</code>), run in an empty throwaway home and recorded with <a href="https://github.com/charmbracelet/vhs">vhs</a> from <a href="assets/tapes/demo-install.tape"><code>assets/tapes/demo-install.tape</code></a>. Real output.</sub></p>
+
 After that, a commit that touches your rule files (`CLAUDE.md` or `rules/*.md`) shows a one-line warning if the always-on total is over budget (change the limit with `OUROBOROS_ALWAYS_ON_BUDGET`). The same marketplace also has `harness-mod` (a status band above the prompt) and `decision-popup`. Most of their on-screen text is Korean (see each mod's README).
 
 The full harness is a sanitized mirror of the `~/.claude` the author actually uses, and its rule and skill bodies are written in Korean. You can read it as a reference architecture or install only the plugins above. To use the whole thing, see [`INSTALL.md`](INSTALL.md).
@@ -100,7 +103,7 @@ The real screens are in Korean. There is also a general **form screen** for ente
 Here is the decision screen from the list above in a real session (a decision popup with three options, its example tab, the pros-and-cons table row that follows the cursor, then the answer going back into the session):
 
 <p align="center"><img src="assets/demo-decision.gif" width="900" alt="Terminal recording: a decision screen opens with three storage options (SQLite, PostgreSQL, DuckDB); the example tab is shown and closed again; the keyboard cursor moves over the options and the matching row of the pros-and-cons table is highlighted; option 2 is picked, the confirmation screen appears, and the answer is sent back into the session as a message."/></p>
-<p align="center"><sub>A real Claude Code session in an empty folder with the haiku model, recorded with <a href="https://github.com/charmbracelet/vhs">vhs</a> from <a href="assets/tapes/demo-decision.tape"><code>assets/tapes/demo-decision.tape</code></a>. The mods draw their screen text in Korean. The band under the popup shows the live numbers of the machine it was recorded on.</sub></p>
+<p align="center"><sub>A real Claude Code session in an empty folder with the haiku model, recorded with <a href="https://github.com/charmbracelet/vhs">vhs</a> from <a href="assets/tapes/demo-decision.tape"><code>assets/tapes/demo-decision.tape</code></a>. The mods draw their screen text in Korean. The band under the popup is the real mod reading made-up numbers: the session runs in a throwaway home whose band collector is a demo stand-in (<a href="assets/tapes/demo-decision-setup.sh"><code>assets/tapes/demo-decision-setup.sh</code></a>, <a href="assets/tapes/demo-band-server.py"><code>assets/tapes/demo-band-server.py</code></a>), so the GPU, memory, disk and session figures are not those of the recording machine.</sub></p>
 
 The status band above the prompt, which the decision screen sits on, is shown below. The real band prints the live numbers and session names of the machine it runs on, so this clip is a separate screen drawn from invented data in the same layout:
 

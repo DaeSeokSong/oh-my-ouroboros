@@ -1,14 +1,15 @@
-# demo-decision.tape: records the decision-popup screen in a real Claude Code session.
-# Needs vhs v2, ffmpeg, a logged-in `claude`, and the harness-mod and decision-popup plugins installed.
+# demo-decision.tape: records the decision-popup screen in a real Claude Code session with made-up band numbers.
+# Needs vhs v2, ffmpeg, a logged-in `claude` (your login file is copied once into a throwaway home) and the two mods.
 # vhs runs this file as shell input and starts a real session (one short haiku turn plus one reply), so read it first.
-# The session uses a little of your usage limit and leaves a folder-trust entry and a session record for /tmp/demo-app in your
-# Claude home. The first time, Claude Code asks whether to trust /tmp/demo-app: answer that by hand once before recording.
+# It uses a little of your usage limit. Nothing is written to your real Claude home: demo-decision-setup.sh builds
+# /tmp/demo-home (login copy, settings that load the mods, a trust entry for /tmp/demo-app, a demo band collector) and the shell
+# then runs with HOME and CLAUDE_CONFIG_DIR pointing there, so the band shows made-up GPU, memory, disk and session numbers.
 # Render from the root of the published oh-my-ouroboros repository, then turn the video into a GIF:
 #   vhs assets/tapes/demo-decision.tape
 #   bash assets/tapes/convert.sh assets/raw/decision.mp4 assets/demo-decision.gif --start <seconds> --end <seconds> --fps 12 --width 1250
 # Pick --start by looking at the video: it is the moment the popup first appears (about 20 to 30 seconds in).
-# The session runs in an empty /tmp/demo-app, the status line is switched off by demo-statusline-off.json, and the band
-# helpers read empty folders, so no account, session name or project name is on screen. Check every frame before publishing.
+# If the mods and scripts are not at the repo root, set DEMO_ROOT before running vhs.
+# Clean up afterwards: rm -rf /tmp/demo-home /tmp/demo-app. Check every frame before publishing.
 Output assets/raw/decision.mp4
 
 Set Shell bash
@@ -22,10 +23,8 @@ Set TypingSpeed 35ms
 
 Hide
 Type 'export PS1="$ " R=$PWD' Enter
-Type 'export BAND_SESSIONS_DIR=/tmp/demo-iso/sessions BAND_JOBS_DIR=/tmp/demo-iso/jobs BAND_TASKS_DIR=/tmp/demo-iso/tasks BAND_CACHE_DIR=/tmp/demo-iso/cache' Enter
-Type 'mkdir -p /tmp/demo-iso/sessions /tmp/demo-iso/jobs /tmp/demo-iso/tasks /tmp/demo-iso/cache /tmp/demo-app' Enter
-Type 'cp "$R/assets/tapes/demo-statusline-off.json" /tmp/demo-iso/settings.json && cd /tmp/demo-app' Enter
-Type 'claude() { command claude --settings /tmp/demo-iso/settings.json "$@"; }' Enter
+Type 'bash "$R/assets/tapes/demo-decision-setup.sh"' Enter
+Type 'export HOME=/tmp/demo-home CLAUDE_CONFIG_DIR=/tmp/demo-home/.claude && cd /tmp/demo-app' Enter
 Type "clear" Enter
 Sleep 500ms
 Show
@@ -36,7 +35,8 @@ Sleep 7s
 Type "Ask me with a decision popup: which storage should the demo app use, SQLite, PostgreSQL or DuckDB? Give each option pros, cons and an example."
 Sleep 500ms
 Enter
-Sleep 32s
+# wait until the popup is drawn (the model sometimes needs a second try, so a fixed sleep would be too long or too short)
+Wait+Screen@90s /Tab 으로/
 
 # the popup is open: look at it, open the example tab and come back
 Sleep 2s

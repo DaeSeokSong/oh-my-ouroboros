@@ -39,6 +39,9 @@ AI 코딩 도우미의 규칙은 쉽게 쌓입니다. 교정할 때마다 상시
 /plugin install ouroboros-budget@oh-my-ouroboros
 ```
 
+<p align="center"><img src="assets/demo-install.gif" width="720" alt="Terminal recording: claude plugin marketplace add DaeSeokSong/oh-my-ouroboros clones the marketplace and reports success; claude plugin install ouroboros-budget@oh-my-ouroboros reports a successful install; claude plugin list shows ouroboros-budget version 0.1.0, user scope, enabled."/></p>
+<p align="center"><sub>같은 두 명령을 셸 꼴(<code>claude plugin ...</code>)로 빈 임시 홈에서 실행하고 <a href="https://github.com/charmbracelet/vhs">vhs</a> 로 녹화했습니다. 대본은 <a href="assets/tapes/demo-install.tape"><code>assets/tapes/demo-install.tape</code></a> 입니다. 실제 출력입니다.</sub></p>
+
 설치 후에는 규칙 파일(`CLAUDE.md` 또는 `rules/*.md`)을 건드린 커밋에서 상시 로드 합계가 예산을 넘으면 한 줄 경고가 뜹니다(한도는 `OUROBOROS_ALWAYS_ON_BUDGET` 으로 바꿉니다). 같은 마켓플레이스에 `harness-mod`(프롬프트 위 상태 띠)와 `decision-popup` 도 있습니다. 두 mod 의 화면 글자는 대부분 한국어입니다(각 mod 의 README 참고).
 
 전체 하네스는 제작자가 실제로 쓰는 `~/.claude` 의 정제 미러이고 규칙과 스킬 본문은 한국어로 쓰여 있습니다. 참고용 아키텍처로 읽거나 위 플러그인만 설치할 수 있습니다. 전체를 쓰려면 [`INSTALL.md`](INSTALL.md)를 보십시오.
@@ -100,7 +103,7 @@ Claude Code mod 는 사람의 검토를 **한 번에 결정 하나, 장단점이
 위 목록의 결정 화면을 실제 세션에서 녹화한 것입니다. 선택지 셋이 있는 결정 팝업 · 예시 탭 · 커서를 따라가는 장단점 표의 줄 · 답이 세션으로 돌아가는 장면이 차례로 나옵니다.
 
 <p align="center"><img src="assets/demo-decision.gif" width="900" alt="Terminal recording: a decision screen opens with three storage options (SQLite, PostgreSQL, DuckDB); the example tab is shown and closed again; the keyboard cursor moves over the options and the matching row of the pros-and-cons table is highlighted; option 2 is picked, the confirmation screen appears, and the answer is sent back into the session as a message."/></p>
-<p align="center"><sub>빈 폴더에서 haiku 모델로 연 실제 Claude Code 세션을 <a href="https://github.com/charmbracelet/vhs">vhs</a> 로 녹화했습니다. 대본은 <a href="assets/tapes/demo-decision.tape"><code>assets/tapes/demo-decision.tape</code></a> 입니다. mod 가 화면 글자를 한국어로 그립니다. 팝업 아래의 띠에는 녹화한 기계의 실시간 수치가 보입니다.</sub></p>
+<p align="center"><sub>빈 폴더에서 haiku 모델로 연 실제 Claude Code 세션을 <a href="https://github.com/charmbracelet/vhs">vhs</a> 로 녹화했습니다. 대본은 <a href="assets/tapes/demo-decision.tape"><code>assets/tapes/demo-decision.tape</code></a> 입니다. mod 가 화면 글자를 한국어로 그립니다. 팝업 아래의 띠는 실제 mod 가 지어낸 수치를 읽어 그린 것입니다. 세션을 빈 임시 홈에서 열고 띠의 수집기를 데모용으로 바꿔(<a href="assets/tapes/demo-decision-setup.sh"><code>assets/tapes/demo-decision-setup.sh</code></a>, <a href="assets/tapes/demo-band-server.py"><code>assets/tapes/demo-band-server.py</code></a>) GPU · 메모리 · 디스크 · 세션 수치가 녹화한 기계의 값이 아닙니다.</sub></p>
 
 결정 화면이 올라앉는 프롬프트 위의 상태 띠는 아래와 같습니다. 실제 띠는 실행 중인 기계의 실시간 수치와 세션 이름을 그대로 보여 주므로, 이 클립은 같은 모양으로 지어낸 데이터를 써서 따로 그린 화면입니다.
 
