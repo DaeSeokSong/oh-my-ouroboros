@@ -15,6 +15,8 @@
 #     tries 를 올리지 않고 원래 적재 시각으로 되돌리므로, 짧은 장애에 줄이 버려지지 않는다.
 #   · ntfy-flush.lock 으로 겹쳐 돌지 않는다. 표준출력·표준에러는 비우고 항상 0 으로 끝난다.
 #   · 토픽·URL 은 claude-notify.sh 가 env-config 에서 읽는다. 여기서 적거나 남기지 않는다.
+#   · WHY: _usage 폴더 주인이 실행 사용자와 다르면(같은 홈을 쓰는 컨테이너 uid 1002 가 만든 폴더) 락 · backoff 파일도 만들지 않고 바로 0 으로 끝난다
+#     (2026-12-16, 계획 docs/superpowers/plans/2026-12-16-ntfy-foreign-owner-and-late-label.md).
 #
 # cron 등록 예시(crontab -e):
 #   * * * * * ~/.claude/scripts/ntfy-flush.sh
@@ -63,6 +65,17 @@ halt_active() {
     [ "$age" -lt "$sec" ]
 }
 
+# WHY: scripts/claude-notify.sh 의 usage_dir_foreign 과 같은 판정이다(같은 이유로 두 스크립트에 둔다). 주인을 읽지 못하면 «다른 사람 것» 으로 본다.
+usage_dir_foreign() {
+    local owner me
+    [ -d "$USAGE_DIR" ] || return 1
+    owner=$(stat -L -c %u "$USAGE_DIR" 2>/dev/null) || return 0
+    me=$(id -u 2>/dev/null)
+    [[ "$owner" =~ ^[0-9]+$ ]] && [[ "$me" =~ ^[0-9]+$ ]] || return 0
+    [ "$owner" != "$me" ]
+}
+
+usage_dir_foreign && exit 0
 [ "$(queue_count)" -gt 0 ] || exit 0
 halt_active && exit 0
 

@@ -28,7 +28,10 @@
   release <세션>                 맡은 세션이 고르지 않고 창을 닫았거나 «나중에» 라고 답했다. 맡김을 풀고 retry_at = 지금 + RETRY_SECONDS(deferred_until 은 그대로)
   done                           월간 보고가 끝났다. last_review = 지금, 미룸 · retry_at · 맡김을 지운다(상태가 없거나 깨졌어도 새로 쓴다).
                                  먼저 feedback_family.reset_cycle 로 계열 횟수를 0 부터로 되돌린다(개정 1 개-2). 그 잠금 · 저장이 실패하면
-                                 이 상태도 바꾸지 않고 4 · 5 로 끝나 다시 부르면 둘이 함께 바뀐다. 계열 등록부가 깨졌으면 그것은 고치지 않고 이 상태만 바꾼다
+                                 이 상태도 바꾸지 않고 4 · 5 로 끝나 다시 부르면 둘이 함께 바뀐다. 계열 등록부가 깨졌으면 그것은 고치지 않고 이 상태만 바꾼다.
+                                 되돌리기 전에 그 순간의 보고 대상(feedback_family.monthly_targets)을 찍고, 상태 저장까지 성공하면
+                                 ~/.claude/_audit/feedback-log/monthly.jsonl 에 한 줄을 덧붙인다(2026-12-16 개정 5, 칸은 그 폴더의 README.md).
+                                 최선 시도라 이 줄 쓰기가 실패해도 종료 코드는 그대로이고 stderr 경고 한 줄만 낸다. 실패로 끝난 done 은 줄을 쓰지 않는다
   family-claim <세션>             피드백 계열의 3의 배수 물음 하나를 맡는다(상태 띠가 프로세스로 부른다). feedback_family.claim 의 JSON · 종료 코드 그대로
   family-adopt <계열> <배수> [선택 칸]  «확정:» 답 뒤 채택 답을 적는다(feedback_family.record_adopt). 선택 칸 --by · --note · --consulted 의
                                  꼴은 feedback_family.py 머리(매니저가 스스로 정한 채택은 --by manager, 2026-12-15 개정 3)
@@ -310,10 +313,30 @@ def main(argv):
     if cmd == "init" and not args:
         return locked(lambda s, now, src: (2, None) if s is None else (0, s if src == "marker" else None))
     if cmd == "done" and not args:
+        seen = {}
+
         def done(s, now, _src):
+            # WHY: 보고 대상은 reset_cycle 이 횟수를 0 으로 돌리기 전에 찍고, 줄은 done 이 상태 저장까지 성공한 뒤에만 쓴다(계획 2026-12-16-feedback-log.md 2-2).
+            # WHY: 월간 대상 만들기의 예외가 done(횟수 되돌리기 · 상태 저장)을 막지 않게 한다(계획 2026-12-16-feedback-log.md 2-4 최선 시도, 2026-12-16 qa 비차단 2).
+            try:
+                view = feedback_family.monthly_targets()
+            except Exception as e:  # noqa: BLE001
+                print(f"feedback_log: 기록 실패(월간 대상 만들기 {type(e).__name__})", file=sys.stderr)
+                view = None
+            seen.update(start=s["last_review"] if s else None, now=now, view=view)
             rc = feedback_family.reset_cycle()
             return (rc, None) if rc in (4, 5) else (0, fresh(now))
-        return locked(done)
+        rc = locked(done)
+        if rc == 0 and seen.get("view") is not None:
+            rel = f"_audit/feedback-log/monthly/{time.strftime('%Y-%m', time.gmtime(seen['now']))}.md"
+            try:
+                rep = rel if stat.S_ISREG((Path(os.path.expanduser("~/.claude")) / rel).lstat().st_mode) else None
+            except OSError:
+                rep = None
+            v, iso = seen["view"], feedback_family.iso
+            feedback_family.append_log("monthly.jsonl", {"ts": iso(seen["now"]), "period_start": iso(seen["start"]) if seen["start"] else None,
+                                                         "period_end": iso(seen["now"]), **v, "report": rep})
+        return rc
     if cmd == "defer" and len(args) in (2, 4) and (len(args) == 2 or args[2] == "--sid"):
         sid = args[3] if len(args) == 4 else None
         if sid is not None and not sid_ok(sid):

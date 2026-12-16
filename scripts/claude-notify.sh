@@ -8,6 +8,10 @@
 # 42908 중단(halt)은 «유효 시간이 있는 중단» 이다: halt 파일의
 #   수정 시각이 NTFY_HALT_RETRY_SEC(기본 3600) 초를 넘으면 중단이 풀린 것으로 보고 한 건만 시험한다
 #   (한 시간에 한 건). 다시 42908 이면 halt 를 갱신, 2xx 면 halt 를 지운다. 0 이면 종전(하루 통째).
+# WHY: 같은 홈을 쓰는 다른 사용자(컨테이너 uid 1002)가 만든 예산 · 대기열 파일은 주인이 달라 실제 사용자가 읽고 쓰지 못해
+#   알림이 전부 대기열로 가거나 대기열이 비어 보였다(2026-12-15 17:31 적재 → 12-16 09:02 발송). 그래서 _usage 주인이 실행 사용자와
+#   다르면 ntfy 블록을 통째로 건너뛰고, 대기열에서 600초 넘게 늦게 나가는 알림은 제목 앞에 «늦은 전달 · 발생 HH:MM» 을 붙인다.
+# REF: docs/superpowers/plans/2026-12-16-ntfy-foreign-owner-and-late-label.md
 # REF: knowledge/harness/code-history/scripts__claude-notify.sh.md
 # =============================================================
 
@@ -51,6 +55,27 @@ MASK_SED=(
 )
 sanitize_text() {  # WHY: 200 코드포인트 절단은 jq 슬라이스로 한다(한글이 깨지지 않는다)
     printf '%s' "$1" | tr -d '\n\t\r\033' | sed -E "${MASK_SED[@]}" | jq -Rr '.[0:200]' 2>/dev/null
+}
+# WHY: 폴더가 있는데 주인을 읽지 못해도(stat 실패 · 숫자 아님) «다른 사람 것» 으로 본다. 모르는 채로 파일을 만드는 쪽이 더 해롭다.
+#   폴더가 아직 없으면 거짓(처음 만드는 사용자가 주인이 된다). ntfy-flush.sh 에 같은 함수가 있다.
+usage_dir_foreign() {
+    local d="$HOME/.claude/_usage" owner me
+    [ -d "$d" ] || return 1
+    owner=$(stat -L -c %u "$d" 2>/dev/null) || return 0
+    me=$(id -u 2>/dev/null)
+    [[ "$owner" =~ ^[0-9]+$ ]] && [[ "$me" =~ ^[0-9]+$ ]] || return 0
+    [ "$owner" != "$me" ]
+}
+# WHY: 대기열에서 꺼낸 알림의 발생 시각(큐 첫 칸, UTC ISO)을 서버 지역 시간으로 적는다. 600초 이하 · 미래 · 형식이 다른 시각은 빈 문자열.
+late_label() {
+    local ts="$1" at now fmt
+    [[ "$ts" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 0
+    at=$(date -u -d "$ts" +%s 2>/dev/null) || return 0
+    now=$(date +%s)
+    [ $((now - at)) -gt 600 ] || return 0
+    fmt='%H:%M'
+    [ "$(date -d "@$at" +%F)" = "$(date -d "@$now" +%F)" ] || fmt='%m-%d %H:%M'
+    printf '늦은 전달 · 발생 %s ' "$(date -d "@$at" +"$fmt")"
 }
 curl_cfg_escape() {
     local s="${1//\\/\\\\}"
@@ -166,7 +191,7 @@ if [ -n "${CLAUDE_NOTIFY_DRYRUN:-}" ]; then
     exit 0
 fi
 
-if [ -n "$NTFY_TOPIC" ] && command -v curl >/dev/null 2>&1; then
+if [ -n "$NTFY_TOPIC" ] && command -v curl >/dev/null 2>&1 && ! usage_dir_foreign; then
     umask 077
     TITLE=$(printf '%s' "$TITLE" | tr -d '\n\t\r\033')
     USAGE_DIR="$HOME/.claude/_usage"
@@ -562,9 +587,12 @@ if [ -n "$NTFY_TOPIC" ] && command -v curl >/dev/null 2>&1; then
                 # curl 설정으로 표준입력(-K -)에 실어 보낸다. printf 는 내장이라 프로세스 목록에 나타나지 않고, data-raw 는 «@파일» 해석을 하지 않는다.
                 SEND_TITLE=$(sanitize_text "$SEND_TITLE")
                 SEND_MSG=$(sanitize_text "$SEND_MSG")
+                # WHY: 표시는 보내는 제목에만 붙이고 SEND_TITLE 은 그대로 둔다. 실패해 다시 대기열에 들어갈 때 표시가 겹쳐 쌓이지 않게(2026-12-16, 계획 §2 나).
+                WIRE_TITLE="$SEND_TITLE"
+                [ "$FROM_QUEUE" -eq 1 ] && WIRE_TITLE=$(sanitize_text "$(late_label "$SEND_TS")$SEND_TITLE")
                 RESPONSE=$(printf '%s\n' \
                     "url = \"$(curl_cfg_escape "$NTFY_SERVER/$NTFY_TOPIC")\"" \
-                    "header = \"$(curl_cfg_escape "Title: $SEND_TITLE")\"" \
+                    "header = \"$(curl_cfg_escape "Title: $WIRE_TITLE")\"" \
                     "header = \"$(curl_cfg_escape "Priority: $SEND_PRIORITY")\"" \
                     "header = \"$(curl_cfg_escape "Tags: $SEND_TAG")\"" \
                     "data-raw = \"$(curl_cfg_escape "$SEND_MSG")\"" \

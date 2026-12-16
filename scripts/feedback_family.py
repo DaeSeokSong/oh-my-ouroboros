@@ -8,8 +8,14 @@
   읽기 · notice · monthly · 계열 밖 후보 묶기(new · add) · 요약 쓰기 · 기각/보류 답만 둔다. 물음 맡기 · 채택 답 · 반영 커밋 잇기 · 후보 옮기기는
   이 모듈의 함수(claim · record_adopt · link_commit · move_candidate)로만 있고 게이트에 막히는 scripts/feedback_review.py 의
   family-claim · family-adopt · family-link · family-move 가 부른다(2026-12-08 1차 검수 차단 A · 2차 검수 차단 F: 기록용 통로만으로
-  사용자 판정 없이 «처리됨» 을 꾸미거나 물음을 없앨 수 있었다). 어느 길이든 등록부 · 그 잠금 · 임시 파일 밖을 쓰지 않는다.
+  사용자 판정 없이 «처리됨» 을 꾸미거나 물음을 없앨 수 있었다). 어느 길이든 등록부 · 그 잠금 · 임시 파일과 _audit/feedback-log/families.jsonl
+  덧붙이기 밖을 쓰지 않는다(같은 폴더의 monthly.jsonl 은 scripts/feedback_review.py done 이 이 모듈의 append_log 로 덧붙인다).
   인자로 경로를 받지 않고 쓰는 자리는 HOME 아래 고정 경로뿐이다. _evolve 가 링크이거나 등록부 · 잠금이 링크면 쓰지 않는다.
+결정 기록(2026-12-16 개정 5, 계획 docs/superpowers/plans/2026-12-16-feedback-log.md): answer(기각 · 보류) · record_adopt · link_commit(커밋이 새로
+  이어진 때만)이 등록부 저장에 성공하면 같은 잠금 안에서 ~/.claude/_audit/feedback-log/families.jsonl 에 한 줄을 덧붙인다(칸은 그 폴더의 README.md).
+  최선 시도라 기록이 실패해도 결정 · 종료 코드는 그대로이고 stderr 에 «feedback_log: 기록 실패(<까닭>)» 한 줄만 낸다. _audit · feedback-log
+  폴더나 기록 파일이 링크면 쓰지 않는다. monthly_targets() 는 등록부를 쓰지 않고 monthly 와 같은 묶기 · 분류를 메모리에서만 해
+  processed · targets · manager · counts 와 targets 계열마다 후보 {id, status, note} 를 돌려준다(done 의 월간 기록).
 등록부: ~/.claude/_evolve/feedback-families.json (git 비추적, 0600). 시각은 UTC 초(정수).
   {"version": 1, "cycle": 주기 시작 초, "seq": 마지막 계열 번호,
    "families": {"fam-N": {"key": 기계 열쇠|null, "title": 글|null, "summary": 글|null, "example": 글|null,
@@ -266,7 +272,7 @@ def ledger_rows():
         c = line.split("\t")
         if len(c) < 6 or c[0] == "id" or not CID.fullmatch(c[0]):
             continue
-        rows.append({"id": c[0], "source": c[1], "status": c[4], "text": c[5]})
+        rows.append({"id": c[0], "source": c[1], "status": c[4], "text": c[5], "note": c[6] if len(c) > 6 else ""})
     return rows
 
 
@@ -445,6 +451,49 @@ def emit(obj):
     print(json.dumps(obj, ensure_ascii=False))
 
 
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def append_log(name, rec):
+    # NEVER: 이 기록이 실패해도 결정 · done 의 결과와 종료 코드를 바꾸지 않는다. 기록 때문에 결정이 막히는 쪽이 더 나쁘다(계획 2026-12-16-feedback-log.md 2-4).
+    #   폴더는 dir_fd 로 이어 열고 모든 단계에 O_NOFOLLOW 를 걸어, 검사와 쓰기 사이에 링크로 바뀐 폴더 · 파일도 따라가지 않는다.
+    fds = []
+    try:
+        data = (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8")
+        for part in (os.path.expanduser("~/.claude/_audit"), "feedback-log"):
+            dfd = fds[-1] if fds else None
+            try:
+                os.mkdir(part, 0o755, dir_fd=dfd)
+                made = True
+            except FileExistsError:
+                made = False
+            fds.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dfd))
+            if made:
+                os.fchmod(fds[-1], 0o755)
+        fds.append(os.open(name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644, dir_fd=fds[1]))
+        st = os.fstat(fds[2])
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError("정규 파일이 아님")
+        # WHY: 모드가 umask 에 따라 달라지지 않게(2026-12-16 실측 ~/.claude/_audit 는 0775) 새로 만든 폴더와 빈 기록 파일은 계획 2-4 의 0755 · 0644 로 둔다.
+        #   있던 폴더와 내용이 있는 파일의 모드는 건드리지 않는다.
+        if st.st_size == 0:
+            os.fchmod(fds[2], 0o644)
+        if os.write(fds[2], data) != len(data):
+            raise OSError("한 줄을 한 번에 다 쓰지 못함")
+    except (OSError, ValueError) as e:
+        print(f"feedback_log: 기록 실패({getattr(e, 'strerror', None) or e})", file=sys.stderr)
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+def log_line(now, reg, event, fid, d):
+    return {"ts": iso(now), "event": event, "family": fid, "title": reg["families"][fid]["title"], "mult": d["mult"], "stage": stage_of(d["mult"]),
+            "answer": d["answer"], "by": dec_by(d), "note": dec_note(d), "consulted": dec_consulted(d), "commit": d["commit"], "subject": d["subject"],
+            "cycle": d["cycle"]}
+
+
 def save(reg, now):
     evolve, path, _, _ = paths()
     # NEVER: 검증을 거치지 않은 등록부를 쓰지 않는다. 쓰기가 만든 파일을 읽기가 «깨짐» 으로 읽으면 그 뒤 물음 · 알림이 모두 조용히 멈춘다(2026-12-08 1차 검수 차단 B).
@@ -496,10 +545,12 @@ def locked(fn):
                 time.sleep(0.05)
         now = int(time.time())
         reg, reason = load(now)
-        rc, new, out = fn(reg, reason, ledger_rows(), now)
+        rc, new, out, *logged = fn(reg, reason, ledger_rows(), now)
         if rc == 0 and new is not None and not save(new, now):
             print("feedback_family: 등록부 저장 실패(검증 · 쓰기)", file=sys.stderr)
             return 5
+        if logged:
+            append_log("families.jsonl", logged[0])
         if out is not None:
             print(out) if isinstance(out, str) else emit(out)
         return rc
@@ -569,7 +620,7 @@ def answer_go(fid, mult, ans, extra=None):
         if mult > f["asked"]:
             return refuse(f"{fid} 는 아직 {mult}회 물음을 맡지 않았습니다(물은 배수 {f['asked']})")
         add_decision(f, {"cycle": reg["cycle"], "mult": mult, "answer": ans, "at": now, "commit": None, "subject": None, **(extra or {})}, reg["cycle"])
-        return 0, reg, f"{fid} {mult} {ans}"
+        return 0, reg, f"{fid} {mult} {ans}", log_line(now, reg, "adopt" if ans == "adopt" else "answer", fid, f["decisions"][-1])
     return go
 
 
@@ -674,7 +725,7 @@ def link_commit(fid, h):
         if ct < d["at"] - SKEW:
             return refuse(f"커밋 {h} 은 채택 답보다 앞선 커밋이라 반영 커밋으로 잇지 않습니다")
         d["commit"], d["subject"] = h, subj
-        return 0, reg, f"{fid} commit={h}"
+        return 0, reg, f"{fid} commit={h}", log_line(now, reg, "link", fid, d)
     return locked(go)
 
 
@@ -708,24 +759,44 @@ def cmd_monthly(args):
     def go(reg, reason, rows, now):
         if reg is None:
             return 2, None, {"state": None, "reason": reason}
-        sync(reg, rows, now)
-        p, t, loose = classify(reg, rows)
-        out = {"state": "ok", "cycle": reg["cycle"], "processed": p, "targets": t, "unassigned": len(loose),
-               "counts": {"processed": len(p), "targets": len(t), "unassigned": len(loose)}}
-        # WHY: 그달(이번 주기)에 매니저가 정한 것을 월간 보고에서 사용자가 유지 · 되돌림 · 고침으로 다시 본다(2026-12-15 의뢰서 개정 3 제안 결과 4).
-        #   없으면 칸을 싣지 않아 옛 출력과 글자까지 같다.
-        #   consulted · replied 는 항목 수가 아니라 서로 다른 sid8 수다. 한 세션이 원래 세션이면서 이어받은 세션이면 항목이 둘이어도 물은 세션은 하나다
-        #   (계획 3절 묶음 나 5번, 2026-12-15 검수 지적). live 는 그 결정이 그 계열의 지금 살아 있는 답인지다. 기준은 processed · targets 와 같은
-        #   best_decision 하나다(배수가 큰 답 먼저, 같으면 나중에 적힌 답. 2026-12-15 재검수: «마지막에 적힌 답» 기준은 큰 배수 뒤 작은 배수 답에서 엇갈린다).
-        mine = [{"id": fid, "title": f["title"], "mult": d["mult"], "answer": d["answer"], "note": dec_note(d), "commit": d["commit"], "subject": d["subject"],
-                 "consulted": len({c["sid8"] for c in cs if c["via"] != "none"}), "replied": len({c["sid8"] for c in cs if c["replied"]}),
-                 "live": d is best}
-                for fid, f in sorted(reg["families"].items(), key=lambda kv: int(kv[0][4:])) for best in (best_decision(f, reg["cycle"]),)
-                for d in f["decisions"] if d["cycle"] == reg["cycle"] and dec_by(d) == "manager" for cs in (dec_consulted(d),)]
-        if mine:
-            out["manager"] = mine
-        return 0, reg, out
+        return 0, reg, monthly_view(reg, rows, now)
     return locked(go)
+
+
+def monthly_view(reg, rows, now):
+    # NEVER: 이 함수는 reg 를 메모리에서만 바꾼다(기계 줄 묶기). 저장은 cmd_monthly 의 locked 만 하고 monthly_targets 는 저장하지 않는다.
+    sync(reg, rows, now)
+    p, t, loose = classify(reg, rows)
+    out = {"state": "ok", "cycle": reg["cycle"], "processed": p, "targets": t, "unassigned": len(loose),
+           "counts": {"processed": len(p), "targets": len(t), "unassigned": len(loose)}}
+    # WHY: 그달(이번 주기)에 매니저가 정한 것을 월간 보고에서 사용자가 유지 · 되돌림 · 고침으로 다시 본다(2026-12-15 의뢰서 개정 3 제안 결과 4).
+    #   없으면 칸을 싣지 않아 옛 출력과 글자까지 같다.
+    #   consulted · replied 는 항목 수가 아니라 서로 다른 sid8 수다. 한 세션이 원래 세션이면서 이어받은 세션이면 항목이 둘이어도 물은 세션은 하나다
+    #   (계획 3절 묶음 나 5번, 2026-12-15 검수 지적). live 는 그 결정이 그 계열의 지금 살아 있는 답인지다. 기준은 processed · targets 와 같은
+    #   best_decision 하나다(배수가 큰 답 먼저, 같으면 나중에 적힌 답. 2026-12-15 재검수: «마지막에 적힌 답» 기준은 큰 배수 뒤 작은 배수 답에서 엇갈린다).
+    mine = [{"id": fid, "title": f["title"], "mult": d["mult"], "answer": d["answer"], "note": dec_note(d), "commit": d["commit"], "subject": d["subject"],
+             "consulted": len({c["sid8"] for c in cs if c["via"] != "none"}), "replied": len({c["sid8"] for c in cs if c["replied"]}),
+             "live": d is best}
+            for fid, f in sorted(reg["families"].items(), key=lambda kv: int(kv[0][4:])) for best in (best_decision(f, reg["cycle"]),)
+            for d in f["decisions"] if d["cycle"] == reg["cycle"] and dec_by(d) == "manager" for cs in (dec_consulted(d),)]
+    if mine:
+        out["manager"] = mine
+    return out
+
+
+def monthly_targets():
+    # WHY: done 이 횟수를 되돌리기 전에 그 순간의 보고 대상을 월간 기록에 남긴다(계획 2026-12-16-feedback-log.md 2-2). 등록부는 쓰지 않는다.
+    #   후보 상태 · 비고는 대장 그 순간 값이다. 대장에 상태가 바뀐 시각 칸이 없어 «사용자가 고른 판정» 은 이 끝 상태로 갈음한다.
+    now = int(time.time())
+    reg, reason = load(now)
+    if reg is None:
+        return {"processed": None, "targets": None, "manager": None, "counts": {"registry": reason}}
+    rows = ledger_rows()
+    v = monthly_view(reg, rows, now)
+    fams = tally(reg, rows)[0]
+    for t in v["targets"]:
+        t["candidates"] = [{"id": r["id"], "status": r["status"], "note": r["note"]} for r in fams[t["id"]]["rows"]] if t["id"] else []
+    return {"processed": v["processed"], "targets": v["targets"], "manager": v.get("manager", []), "counts": v["counts"]}
 
 
 def cmd_show(args):

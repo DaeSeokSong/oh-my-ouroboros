@@ -1,0 +1,34 @@
+{
+  "name": "oh-my-ouroboros",
+  "description": "A Claude Code harness that audits its own output: a status band, one-at-a-time decision popups and an always-on context budget check.",
+  "owner": { "name": "DaeSeokSong", "url": "https://github.com/DaeSeokSong" },
+  "plugins": [
+    {
+      "name": "harness-mod",
+      "source": "./mods/harness-mod",
+      "description": "Status band above the prompt with session and server state, a collapsible feedback view and a mobile-mode toggle.",
+      "version": "0.1.0",
+      "author": { "name": "DaeSeokSong", "url": "https://github.com/DaeSeokSong" },
+      "keywords": ["status-band", "ui", "session", "mobile-mode"],
+      "category": "interface"
+    },
+    {
+      "name": "decision-popup",
+      "source": "./mods/decision-popup",
+      "description": "Decision popups shown one item at a time with options, pros-and-cons rows that follow the cursor and the chosen answer sent back to the session.",
+      "version": "0.1.0",
+      "author": { "name": "DaeSeokSong", "url": "https://github.com/DaeSeokSong" },
+      "keywords": ["decision", "popup", "ui", "choices"],
+      "category": "interface"
+    },
+    {
+      "name": "ouroboros-budget",
+      "source": "./plugins/ouroboros-budget",
+      "description": "Measures the always-on context (CLAUDE.md plus rules/*.md) against a byte budget and warns before a commit without ever blocking it.",
+      "version": "0.1.0",
+      "author": { "name": "DaeSeokSong", "url": "https://github.com/DaeSeokSong" },
+      "keywords": ["context-budget", "claude-md", "rules", "token-budget", "git-hook"],
+      "category": "productivity"
+    }
+  ]
+}

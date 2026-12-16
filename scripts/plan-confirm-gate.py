@@ -80,7 +80,8 @@
   cwd 의 git 뿌리 아래 .scratch/ · ~/.claude/config/scratch-root 가 가리키는 곳 · 경로 꼴 ~/.claude/projects/<한 칸>/memory/ 아래 ·
   ~/.claude/jobs/<잡>/tmp/ 아래 · 결정 기록 파일(config/hosts/<호스트>.json 의 paths.short_term_root + decisions.md, rules-lazy/memory-write.md),
   Bash 는 record_commands(감시 서명 oversight-append.sh · 피드백 계열 등록부 feedback_family.py, 2026-12-08 개정 1 가-6) 만.
-  feedback_family.py 는 어느 명령도 _evolve/feedback-families.json(+ 그 잠금 · 임시 파일) 밖을 쓰지 않는 것이 이 통과의 조건이다(그 파일 머리의 설계 근거).
+  feedback_family.py 는 어느 명령도 _evolve/feedback-families.json(+ 그 잠금 · 임시 파일)과 결정 기록 _audit/feedback-log/families.jsonl 덧붙이기
+  밖을 쓰지 않는 것이 이 통과의 조건이다(그 파일 머리의 설계 근거. 덧붙이기는 2026-12-16 의뢰서 intent/2026-12-08-monthly-feedback-review.md 개정 5).
   그 명령 분기는 읽기 · notice · 묶기 · 요약 쓰기 · 기각/보류 답뿐이고, 물음 맡기 · 채택 답 · 반영 커밋 잇기는 확정 전에 막히는
   feedback_review.py family-* 에만 있다(2026-12-08 1차 검수 차단 A). 경로는 실제 경로로 풀어 비교한다(.. · 링크로 벗어나면 기록용이 아니다).
   실제 경로의 어느 요소든 «.git» 이면 기록용이 아니다(기록용 폴더 안에 git 설정 폴더를 만들면 그 폴더의 git 조회가 설정의 실행 항목을 돌린다, 2026-11-11 security 상).

@@ -1,7 +1,10 @@
 {
   "name": "decision-popup",
   "version": "0.1.0",
-  "description": "결정 항목을 대화창처럼 한 항목씩 띄워 선택지를 고르고 확인하면 이 세션에 답을 보낸다",
-  "author": { "name": "harness" },
+  "description": "Decision popups shown one item at a time with options, pros-and-cons rows that follow the cursor and the chosen answer sent back to the session.",
+  "author": { "name": "DaeSeokSong", "url": "https://github.com/DaeSeokSong" },
+  "keywords": ["decision", "popup", "ui", "choices"],
+  "license": "MIT",
+  "repository": "https://github.com/DaeSeokSong/oh-my-ouroboros",
   "types": "./types/index.d.ts"
 }

@@ -1,4 +1,4 @@
-"""feedback_family.py · feedback_review.py family-* 시험: 계열 횟수 · 3의 배수 물음 · 한 번만 쓰는 요약 · 월간 보고 대상 · 통로 분리 · 깨진 등록부 · 나쁜 값 · 쓰기 범위.
+"""feedback_family.py · feedback_review.py family-* 시험: 계열 횟수 · 3의 배수 물음 · 한 번만 쓰는 요약 · 월간 보고 대상 · 통로 분리 · 깨진 등록부 · 나쁜 값 · 쓰기 범위 · 결정 기록(families.jsonl).
 
 의뢰서 intent/2026-12-08-monthly-feedback-review.md 개정 1 의 성공 기준을 시험 이름에 적는다(기준 1 · 2 · 3 · 4). 기준 5(세션 시작 점검)는
 scripts/tests/test_usage_check_t41_note.py, 기준 6(띠 글자)은 mods/harness-mod/tests/feedback.test.ts, 물음 글 · 기록용 명령 · 새 진입점의 게이트 판정은
@@ -660,11 +660,14 @@ def test_every_command_writes_only_the_registry(home):
             "describe": (fid, "가", "나", "다"), "answer": (fid, "3", "hold")}
     assert set(args) == set(ff.COMMANDS)
     auto = claim(home)[1]["family"]
-    for name in ff.COMMANDS:
-        run(home, name, *args[name])
+    rcs = {name: run(home, name, *args[name])[0] for name in ff.COMMANDS}
     assert adopt(home, auto, 3) == 0 and link(home, auto, h)[0] == 0
     assert run(home, "family-move", "T12-2", auto, script=REVIEW)[0] == 0
-    assert tree(home) == before
+    # WHY: 결정 기록(계획 2026-12-16-feedback-log.md 2-1)만 예외다. answer 는 물음을 맡지 않은 fid 라 거부(3)되어 줄이 없고, adopt · link 가 한 줄씩이다.
+    after = tree(home)
+    log = after.pop(".claude/_audit/feedback-log/families.jsonl", None)
+    events = [json.loads(x)["event"] for x in (home / ".claude" / "_audit" / "feedback-log" / "families.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert log is not None and after == before and rcs["answer"] == 3 and events == ["adopt", "link"]
     leftovers = [p.name for p in (home / ".claude" / "_evolve").iterdir() if p.name.endswith(".tmp")]
     assert leftovers == [] and oct(reg_path(home).stat().st_mode & 0o777) == oct(0o600)
 
@@ -881,3 +884,150 @@ def test_rev3_manager_hold_and_record_channel_adopt_are_refused(home):
     assert run(home, "answer", fid, "3", "hold", "--by", "manager", "--note", "x")[0] == 1
     assert run(home, "answer", fid, "3", "adopt", "--by", "manager", "--note", "x")[0] == 1
     assert reg_path(home).read_bytes() == before
+
+
+# REF: 2026-12-16 의뢰서 개정 5 · 계획 docs/superpowers/plans/2026-12-16-feedback-log.md 2-1 · 2-4 · 4절 1 · 3(결정 기록 families.jsonl).
+LOG_KEYS = ["ts", "event", "family", "title", "mult", "stage", "answer", "by", "note", "consulted", "commit", "subject", "cycle"]
+TS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+
+def log_path(home):
+    return home / ".claude" / "_audit" / "feedback-log" / "families.jsonl"
+
+
+def log_lines(home):
+    p = log_path(home)
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").split("\n") if x] if p.exists() else []
+
+
+def test_rev5_answer_adopt_and_link_each_append_one_line_with_the_planned_fields(home):
+    fid = asked_family(home, 6)
+    cycle = reg(home)["cycle"]
+    assert run(home, "answer", fid, "3", "hold")[0] == 0
+    assert run(home, "answer", fid, "6", "reject", "--by", "manager", "--note", NOTE, "--consulted", CONSULTED)[0] == 0
+    assert run(home, "family-adopt", fid, "6", script=REVIEW)[0] == 0
+    h = git_commit(home, "feat: 지어낸 기록 반영")
+    assert link(home, fid, h)[0] == 0
+    lines = log_lines(home)
+    assert [list(x) for x in lines] == [LOG_KEYS] * 4 and all(TS.fullmatch(x["ts"]) for x in lines)
+    assert [{k: v for k, v in x.items() if k != "ts"} for x in lines] == [
+        {"event": "answer", "family": fid, "title": None, "mult": 3, "stage": 1, "answer": "hold", "by": "user", "note": None, "consulted": [],
+         "commit": None, "subject": None, "cycle": cycle},
+        {"event": "answer", "family": fid, "title": None, "mult": 6, "stage": 2, "answer": "reject", "by": "manager", "note": NOTE, "consulted": CONSULTED_ROWS,
+         "commit": None, "subject": None, "cycle": cycle},
+        {"event": "adopt", "family": fid, "title": None, "mult": 6, "stage": 2, "answer": "adopt", "by": "user", "note": None, "consulted": [],
+         "commit": None, "subject": None, "cycle": cycle},
+        {"event": "link", "family": fid, "title": None, "mult": 6, "stage": 2, "answer": "adopt", "by": "user", "note": None, "consulted": [],
+         "commit": h, "subject": "feat: 지어낸 기록 반영", "cycle": cycle}]
+    raw = log_path(home).read_bytes()
+    assert raw.endswith(b"\n") and raw.count(b"\n") == 4 and "지어낸".encode() in raw
+    assert oct(log_path(home).stat().st_mode & 0o777) == oct(0o644) and oct(log_path(home).parent.stat().st_mode & 0o777) == oct(0o755)
+
+
+def test_rev5_repeated_answer_adds_a_line_each_time_and_title_is_carried(home):
+    fid = asked_family(home)
+    assert run(home, "describe", fid, "지어낸 제목", "요약", "예시")[0] == 0
+    for _ in range(2):
+        assert run(home, "answer", fid, "3", "reject")[0] == 0
+    assert [(x["event"], x["title"], x["answer"]) for x in log_lines(home)] == [("answer", "지어낸 제목", "reject")] * 2
+    assert len(reg(home)["families"][fid]["decisions"]) == 2
+
+
+def test_rev5_refused_failed_and_already_linked_calls_add_no_line(home):
+    fid = asked_family(home)
+    assert run(home, "answer", fid, "6", "reject")[0] == 3
+    assert run(home, "answer", "fam-99", "3", "reject")[0] == 3
+    assert run(home, "answer", fid, "3", "adopt")[0] == 1
+    assert run(home, "answer", fid, "3", "reject", "--by", "manager")[0] == 1
+    assert run(home, "family-adopt", fid, "6", script=REVIEW)[0] == 3
+    assert link(home, fid, git_commit(home))[0] == 3
+    for name in ("status", "todo", "monthly", "notice", "show"):
+        run(home, name, *((fid,) if name == "show" else ()))
+    assert run(home, "family-claim", A, script=REVIEW)[0] == 3
+    assert not log_path(home).exists()
+    assert adopt(home, fid, 3) == 0
+    h = git_commit(home, "c2")
+    assert link(home, fid, h)[0] == 0
+    assert len(log_lines(home)) == 2
+    rc, out, _ = link(home, fid, h)
+    assert rc == 0 and "이미 있음" in out and len(log_lines(home)) == 2
+    lock = home / ".claude" / "_evolve" / "feedback-families.lock"
+    fd = os.open(lock, os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        assert run(home, "answer", fid, "3", "hold")[0] == 4
+    finally:
+        os.close(fd)
+    evolve = home / ".claude" / "_evolve"
+    evolve.chmod(0o555)
+    try:
+        assert run(home, "answer", fid, "3", "hold")[0] == 5
+    finally:
+        evolve.chmod(0o755)
+    assert len(log_lines(home)) == 2
+
+
+def test_rev5_missing_or_broken_registry_adds_no_line(home):
+    ledger(home, [("T41-1", "T41", "pending", agg(3))])
+    assert run(home, "answer", "fam-1", "3", "reject")[0] == 2
+    reg_path(home).write_text("{", encoding="utf-8")
+    assert run(home, "answer", "fam-1", "3", "reject")[0] == 2
+    assert run(home, "family-adopt", "fam-1", "3", script=REVIEW)[0] == 2
+    assert not log_path(home).exists()
+
+
+@pytest.mark.parametrize("block", ["dir-link", "file-link", "audit-link", "read-only", "fifo"])
+def test_rev5_blocked_log_leaves_the_decision_and_exit_code_alone(home, tmp_path_factory, block):
+    if block == "read-only" and os.geteuid() == 0:
+        pytest.skip("root ignores directory modes")
+    outside = tmp_path_factory.mktemp("outside")
+    audit = home / ".claude" / "_audit"
+    if block == "audit-link":
+        audit.symlink_to(outside)
+    else:
+        audit.mkdir()
+        if block == "dir-link":
+            (audit / "feedback-log").symlink_to(outside)
+        else:
+            (audit / "feedback-log").mkdir()
+    if block == "file-link":
+        (audit / "feedback-log" / "families.jsonl").symlink_to(outside / "victim.jsonl")
+    if block == "fifo":
+        os.mkfifo(audit / "feedback-log" / "families.jsonl")
+    fid = asked_family(home)
+    if block == "read-only":
+        (audit / "feedback-log").chmod(0o555)
+    try:
+        rc, out, err = run(home, "answer", fid, "3", "reject")
+    finally:
+        if block == "read-only":
+            (audit / "feedback-log").chmod(0o755)
+    assert rc == 0 and out.strip() == f"{fid} 3 reject"
+    assert err.count("feedback_log: 기록 실패(") == 1 and err.endswith(")\n")
+    d = last_decision(home, fid)
+    assert (d["answer"], d["mult"], set(d)) == ("reject", 3, ff.DEC_KEYS)
+    assert list(outside.iterdir()) == []
+    assert run(home, "family-adopt", fid, "3", script=REVIEW)[0] == 0 and last_decision(home, fid)["answer"] == "adopt"
+    assert list(outside.iterdir()) == []
+
+
+def test_rev5_monthly_targets_matches_monthly_and_never_writes(home, monkeypatch):
+    fam = make_monthly_fixture(home)
+    assert run(home, "answer", fam["b"], "3", "reject", "--by", "manager", "--note", NOTE)[0] == 0
+    rows = [f"T41-{n}\tT41\t2026-12-08\t-\t{'rejected' if n == 'c' else 'pending'}\t{agg(2 if n == 'd' else 3, n + '/x')}\t{'hold: 지어낸 사유' if n == 'c' else ''}"
+            for n in "abcdehg"]
+    (home / ".claude" / "_evolve" / "candidates.tsv").write_text("\n".join([HEADER, *rows, f"T41-z\tT41\t2026-12-08\t-\tpending\t{agg(4, 'z/new')}"]) + "\n",
+                                                                 encoding="utf-8")
+    before, logged = reg_path(home).read_bytes(), log_path(home).read_bytes()
+    monkeypatch.setenv("HOME", str(home))
+    v = ff.monthly_targets()
+    assert log_path(home).read_bytes() == logged and not (log_path(home).parent / "monthly.jsonl").exists()
+    assert reg_path(home).read_bytes() == before and "auto:T41:z/new" not in json.dumps(reg(home), ensure_ascii=False)
+    rc, m = jrun(home, "monthly")
+    assert rc == 0 and list(v) == ["processed", "targets", "manager", "counts"]
+    assert v["processed"] == m["processed"] and v["manager"] == m["manager"] and v["counts"] == m["counts"]
+    assert [{k: x for k, x in t.items() if k != "candidates"} for t in v["targets"]] == m["targets"]
+    cands = {t["id"]: t["candidates"] for t in v["targets"]}
+    assert cands[fam["c"]] == [{"id": "T41-c", "status": "rejected", "note": "hold: 지어낸 사유"}]
+    assert cands[fam["d"]] == [{"id": "T41-d", "status": "pending", "note": ""}]
+    assert [{"id": "T41-z", "status": "pending", "note": ""}] in cands.values()

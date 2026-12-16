@@ -83,6 +83,29 @@ while IFS= read -r f; do
 done < <(git ls-files -- public)
 printf '%s\n' 'public-export mirror: scripts/public-export.sh 가 통째로 재생성합니다. 직접 편집 금지.' > "$STAGE/.public-export-mirror"
 
+# WHY: README 배지의 개수는 손으로 적으면 폴더와 어긋난다(2026-12-16 B5). 표지 @@SKILLS@@ @@AGENTS@@ @@LAZY_RULES@@ @@MODS@@ @@PLUGINS@@ 를 정제본의 실제 파일 수로 채운다.
+# NEVER: 이 단계를 sanitize·게이트 뒤로 옮기지 않는다(게이트가 최종 글자를 봐야 한다). 표지가 없는 README 는 바이트 그대로 둔다.
+# WHY: stage_count <폴더> <깊이> <path 꼴> — -printf 로 세므로 파일 이름의 공백·개행에 안 흔들린다(2026-12-16 B5, test_public_export.py 의 «agents/a b.md»).
+stage_count() {
+  [ -d "$STAGE/$1" ] || { echo 0; return; }
+  echo $(( $(find "$STAGE/$1" -mindepth "$2" -maxdepth "$2" -type f ! -name '.*' -path "*/$3" -printf x | wc -c) ))
+}
+N_MODS=$(stage_count mods 3 '.claude-plugin/plugin.json')
+COUNT_TOKENS=("SKILLS:$(stage_count skills 2 SKILL.md)" "AGENTS:$(stage_count agents 1 '*.md')"
+  "LAZY_RULES:$(stage_count rules-lazy 1 '*.md')" "MODS:$N_MODS"
+  "PLUGINS:$((N_MODS + $(stage_count plugins 3 '.claude-plugin/plugin.json')))")
+for rd in README.md README.ko.md; do
+  [ -f "$STAGE/$rd" ] || continue
+  for pair in "${COUNT_TOKENS[@]}"; do
+    tok=${pair%%:*}; n=${pair#*:}
+    LC_ALL=C grep -aqF "@@${tok}@@" "$STAGE/$rd" || continue
+    [ "$n" -gt 0 ] || { echo "ERROR: $rd 의 @@${tok}@@ 가 세는 파일이 정제본에 0개입니다 — 0개짜리 배지를 싣지 않으므로 발행하지 않습니다." >&2; exit 2; }
+    LC_ALL=C sed -i "s/@@${tok}@@/${n}/g" "$STAGE/$rd"
+  done
+  unk=$(LC_ALL=C grep -aoE '@@[A-Z0-9_]+@@' "$STAGE/$rd" | sort -u | tr '\n' ' ' || true)
+  [ -z "$unk" ] || { echo "ERROR: $rd 에 알 수 없는 표지: $unk" >&2; exit 2; }
+done
+
 # WHY: 구분자는 제어 문자 \x01 — ERE 에 / 나 # 가 들어가도 된다.
 SEP=$'\001'
 apply_scoped() {

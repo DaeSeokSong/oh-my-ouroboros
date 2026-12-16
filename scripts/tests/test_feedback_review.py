@@ -1,4 +1,4 @@
-"""feedback_review.py 시험: 상태 없음 · init · 깨진 상태 · 미룸 · 맡김(동시 호출 · 만료 · 생존 표시) · 넘김 · 닫음 · 검토 끝 · 대기 건수.
+"""feedback_review.py 시험: 상태 없음 · init · 깨진 상태 · 미룸 · 맡김(동시 호출 · 만료 · 생존 표시) · 넘김 · 닫음 · 검토 끝 · 대기 건수 · 월간 기록(monthly.jsonl).
 
 격리: 임시 HOME 에 .claude/{_usage,_evolve} 를 짓고 스크립트를 HOME 을 바꿔 부른다(실제 ~/.claude 는 읽지도 쓰지도 않는다).
 상한 값(3600 · 86400)은 스크립트 상수가 아니라 숫자로 적는다(상수를 바꾸면 시험이 깨지게, 2026-12-08 검수 2회차).
@@ -391,6 +391,124 @@ def test_mod_contract_strings_match():
     assert "args === REVIEW_BEAT_ARG" in popup
     assert "return { text: `${REVIEW_OPENED}.` }" in popup
     assert "${REVIEW_ASK_HEAD} " in popup
+
+
+# REF: 2026-12-16 의뢰서 개정 5 · 계획 docs/superpowers/plans/2026-12-16-feedback-log.md 2-2 · 2-4 · 4절 2 · 3(월간 기록 monthly.jsonl).
+FAMILY = str(Path(__file__).resolve().parents[1] / "feedback_family.py")
+
+
+def family(home, *args):
+    r = subprocess.run([sys.executable, "-I", FAMILY, *args], check=False, env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=30)
+    return r.returncode, (json.loads(r.stdout) if r.stdout.strip().startswith("{") else r.stdout)
+
+
+def monthly_log(home):
+    p = home / ".claude" / "_audit" / "feedback-log" / "monthly.jsonl"
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").split("\n") if x] if p.exists() else []
+
+
+def ledger(home, rows):
+    lines = ["id\tsource\t생성일\tbench_id\tstatus\t요약\tnote"] + [f"{cid}\tT41\t2026-12-01\t-\t{st}\t{text}\t{note}" for cid, st, text, note in rows]
+    (home / ".claude" / "_evolve" / "candidates.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def test_rev5_done_appends_the_monthly_targets_taken_before_the_reset(home):
+    last = int(time.time()) - 31 * DAY
+    write_state(home, last_review=last)
+    ledger(home, [])
+    assert family(home, "notice")[0] == 0
+    ledger(home, [("T41-1", "pending", "a/x: 자동 집계 2026-12 ×3", ""), ("T41-2", "pending", "b/x: 자동 집계 2026-12 ×4", "")])
+    assert family(home, "notice")[0] == 0
+    assert [run(home, "family-claim", A)[1]["family"] for _ in range(2)] == ["fam-2", "fam-1"]
+    assert family(home, "answer", "fam-1", "3", "reject", "--by", "manager", "--note", "지어낸 까닭")[0] == 0
+    ledger(home, [("T41-1", "rejected", "a/x: 자동 집계 2026-12 ×3", "hold: 지어낸 사유"), ("T41-2", "pending", "b/x: 자동 집계 2026-12 ×4", "")])
+    rc, m = family(home, "monthly")
+    assert rc == 0 and not monthly_log(home)
+    month = time.strftime("%Y-%m", time.gmtime())
+    report = home / ".claude" / "_audit" / "feedback-log" / "monthly" / f"{month}.md"
+    report.parent.mkdir(parents=True)
+    report.write_text("지어낸 보고서", encoding="utf-8")
+    rc, out = run(home, "done")
+    assert rc == 0
+    (line,) = monthly_log(home)
+    assert list(line) == ["ts", "period_start", "period_end", "processed", "targets", "manager", "counts", "report"]
+    assert line["period_start"] == iso(last) and line["ts"] == line["period_end"] == iso(out["last_review"])
+    assert line["processed"] == m["processed"] and line["manager"] == m["manager"] and line["counts"] == m["counts"]
+    assert [{k: v for k, v in t.items() if k != "candidates"} for t in line["targets"]] == m["targets"]
+    assert {t["id"]: t["candidates"] for t in line["targets"]} == {"fam-1": [{"id": "T41-1", "status": "rejected", "note": "hold: 지어낸 사유"}],
+                                                                    "fam-2": [{"id": "T41-2", "status": "pending", "note": ""}]}
+    assert line["report"] == f"_audit/feedback-log/monthly/{month}.md"
+    assert family(home, "status")[1]["families"] == []
+    report.unlink()
+    assert run(home, "done")[0] == 0
+    second = monthly_log(home)[1]
+    assert second["report"] is None and second["targets"] == [] and second["manager"] == [] and second["period_start"] == line["period_end"]
+
+
+def test_rev5_done_without_or_with_broken_registry_writes_null_lists(home):
+    marker_path(home).touch()
+    assert run(home, "done")[0] == 0
+    (line,) = monthly_log(home)
+    assert (line["processed"], line["targets"], line["manager"], line["counts"], line["report"]) == (None, None, None, {"registry": "no-registry"}, None)
+    reg = home / ".claude" / "_evolve" / "feedback-families.json"
+    reg.write_text("{", encoding="utf-8")
+    assert run(home, "done")[0] == 0
+    assert monthly_log(home)[1]["counts"] == {"registry": "broken"} and reg.read_text(encoding="utf-8") == "{"
+
+
+def test_rev5_failed_done_writes_no_line(home):
+    overdue(home)
+    before = body(home)
+    fd = os.open(home / ".claude" / "_usage" / "feedback-review.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        assert run(home, "done")[0] == 4
+    finally:
+        os.close(fd)
+    fd = os.open(home / ".claude" / "_evolve" / "feedback-families.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        assert run(home, "done")[0] == 4
+    finally:
+        os.close(fd)
+    assert body(home) == before
+    if os.geteuid() != 0:
+        usage = home / ".claude" / "_usage"
+        usage.chmod(0o555)
+        try:
+            assert run(home, "done")[0] == 5
+        finally:
+            usage.chmod(0o755)
+        assert body(home) == before
+    assert not (home / ".claude" / "_audit").exists()
+
+
+@pytest.mark.parametrize("block", ["dir-link", "read-only"])
+def test_rev5_blocked_monthly_log_keeps_done_result(home, tmp_path_factory, block):
+    if block == "read-only" and os.geteuid() == 0:
+        pytest.skip("root ignores directory modes")
+    outside = tmp_path_factory.mktemp("outside")
+    log = home / ".claude" / "_audit" / "feedback-log"
+    log.parent.mkdir()
+    if block == "dir-link":
+        log.symlink_to(outside)
+    else:
+        log.mkdir()
+        log.chmod(0o555)
+    overdue(home)
+    try:
+        r = subprocess.run([sys.executable, "-I", SCRIPT, "done"], check=False, env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=30)
+    finally:
+        if block == "read-only":
+            log.chmod(0o755)
+    assert r.returncode == 0 and json.loads(r.stdout)["state"] == "ok" and r.stderr.count("feedback_log: 기록 실패(") == 1
+    s = json.loads(body(home))
+    assert s["owner"] is None and int(time.time()) - s["last_review"] <= 5
+    assert list(outside.iterdir()) == [] and (block == "dir-link" or list(log.iterdir()) == [])
 
 
 def test_usage_errors(home):

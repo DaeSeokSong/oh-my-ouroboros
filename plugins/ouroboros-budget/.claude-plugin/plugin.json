@@ -1,0 +1,9 @@
+{
+  "name": "ouroboros-budget",
+  "version": "0.1.0",
+  "description": "Measures the always-on context (CLAUDE.md plus rules/*.md) against a byte budget and warns before a commit without ever blocking it.",
+  "author": { "name": "DaeSeokSong", "url": "https://github.com/DaeSeokSong" },
+  "keywords": ["context-budget", "claude-md", "rules", "token-budget", "git-hook"],
+  "license": "MIT",
+  "repository": "https://github.com/DaeSeokSong/oh-my-ouroboros"
+}

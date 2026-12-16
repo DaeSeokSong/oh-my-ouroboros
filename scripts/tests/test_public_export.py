@@ -221,3 +221,115 @@ def test_d_rule_ere_may_contain_slash_and_hash(ex):
     r = ex.run("--stage-out", str(out))
     assert r.returncode == 0, r.stdout + r.stderr
     assert (out / "docs/a.md").read_text() == "keep\nkeep2\n"
+
+
+TOKEN_README = (
+    "![s](https://img.shields.io/badge/skills-@@SKILLS@@-blue) @@SKILLS@@ skills, @@SKILLS@@ again\n"
+    "agents @@AGENTS@@ / lazy @@LAZY_RULES@@ / mods @@MODS@@ / plugins @@PLUGINS@@\n"
+)
+
+
+def put(ex, rel, text="x\n"):
+    p = ex.h / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+
+
+def build_counted_harness(ex, readme=TOKEN_README, ko=None):
+    # WHY: 센 값은 skills 3 · agents 2 · rules-lazy 4 · mods 2 · plugins 1 이고 나머지는 세면 안 되는 함정 파일이다(깊이 · 확장자 · 공백 이름 · x| 제외).
+    for n in ("a", "b", "c"):
+        put(ex, f"skills/{n}/SKILL.md")
+    put(ex, "skills/nofile/notes.md")
+    put(ex, "skills/a/sub/SKILL.md")
+    put(ex, "agents/one.md")
+    put(ex, "agents/a b.md")
+    put(ex, "agents/notes.txt")
+    put(ex, "agents/sub/deep.md")
+    put(ex, "agents/secret.md")
+    put(ex, "agents/.x.md")
+    put(ex, "skills/foo/.SKILL.md")
+    put(ex, "rules-lazy/.hidden.md")
+    for n in ("w", "x", "y", "z"):
+        put(ex, f"rules-lazy/{n}.md")
+    for n in ("m1", "m2"):
+        put(ex, f"mods/{n}/.claude-plugin/plugin.json", "{}\n")
+    put(ex, "mods/m3/README.md")
+    put(ex, "plugins/p1/.claude-plugin/plugin.json", "{}\n")
+    put(ex, "plugins/p2/other.json", "{}\n")
+    (ex.h / "public/README.md").write_text(readme)
+    if ko is not None:
+        (ex.h / "public/README.ko.md").write_text(ko)
+    (ex.h / "config/public-export-rules.txt").write_text(
+        "a|docs\na|skills\na|agents\na|rules-lazy\na|mods\na|plugins\nx|agents/secret.md\nf|FORBIDDENWORD\n")
+    ex.commit()
+
+
+def test_count_tokens_are_filled_from_staged_file_counts(ex):
+    build_counted_harness(ex, ko="한글 @@PLUGINS@@개 · @@SKILLS@@개\n")
+    out = ex.tmp / "c1"
+    r = ex.run("--stage-out", str(out))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (out / "README.md").read_text() == (
+        "![s](https://img.shields.io/badge/skills-3-blue) 3 skills, 3 again\n"
+        "agents 2 / lazy 4 / mods 2 / plugins 3\n")
+    assert (out / "README.ko.md").read_text() == "한글 3개 · 3개\n"
+    assert "@@" not in r.stdout + r.stderr
+
+
+def test_readme_without_tokens_is_byte_identical_and_silent(ex):
+    build_counted_harness(ex, readme="배지 없음 @@ 한 쌍 아님\n", ko="그대로 12\n")
+    out = ex.tmp / "c2"
+    r = ex.run("--stage-out", str(out))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (out / "README.md").read_bytes() == "배지 없음 @@ 한 쌍 아님\n".encode()
+    assert (out / "README.ko.md").read_bytes() == "그대로 12\n".encode()
+    assert "ERROR" not in r.stderr and "표지" not in r.stdout + r.stderr
+
+
+def test_unknown_marker_exits_2_naming_file_and_marker_only(ex):
+    build_counted_harness(ex, readme="a @@SKILLS@@ b @@FOO@@\n")
+    out = ex.tmp / "c3"
+    r = ex.run("--stage-out", str(out))
+    assert r.returncode == 2 and "README.md" in r.stderr and "@@FOO@@" in r.stderr
+    assert not out.exists()
+    assert ex.run().returncode == 2
+
+
+def test_unknown_marker_with_digit_exits_2_and_known_ones_still_fill(ex):
+    build_counted_harness(ex, readme="@@V2@@ @@SKILLS@@\n")
+    r = ex.run("--stage-out", str(ex.tmp / "c3b"))
+    assert r.returncode == 2 and "@@V2@@" in r.stderr and "@@SKILLS@@" not in r.stderr
+
+
+def test_unknown_marker_in_korean_readme_also_blocks(ex):
+    build_counted_harness(ex, ko="@@BAR_BAZ@@\n")
+    r = ex.run("--stage-out", str(ex.tmp / "c4"))
+    assert r.returncode == 2 and "README.ko.md" in r.stderr and "@@BAR_BAZ@@" in r.stderr
+
+
+@pytest.mark.parametrize("tok", ["SKILLS", "AGENTS", "LAZY_RULES", "MODS", "PLUGINS"])
+def test_zero_count_marker_exits_2(ex, tok):
+    (ex.h / "public/README.md").write_text(f"n=@@{tok}@@\n")
+    ex.commit()
+    r = ex.run("--stage-out", str(ex.tmp / "c5"))
+    assert r.returncode == 2 and f"@@{tok}@@" in r.stderr and "0개" in r.stderr
+
+
+def test_zero_count_but_unused_marker_is_fine_and_plugins_counts_mods_alone(ex):
+    put(ex, "mods/m1/.claude-plugin/plugin.json", "{}\n")
+    (ex.h / "public/README.md").write_text("plugins @@PLUGINS@@ mods @@MODS@@\n")
+    (ex.h / "config/public-export-rules.txt").write_text("a|docs\na|mods\n")
+    ex.commit()
+    out = ex.tmp / "c6"
+    r = ex.run("--stage-out", str(out))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (out / "README.md").read_text() == "plugins 1 mods 1\n"
+
+
+def test_no_readme_at_all_skips_step_silently(ex):
+    sh("git", "rm", "-q", "public/README.md", cwd=ex.h, env=ex.env)
+    ex.commit()
+    out = ex.tmp / "c7"
+    r = ex.run("--stage-out", str(out))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (out / "README.md").exists() and r.stderr == ""
