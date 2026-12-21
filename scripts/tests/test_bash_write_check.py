@@ -10,6 +10,7 @@ REF: knowledge/harness/code-history/scripts__tests__test_bash_write_check.py.md
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -578,7 +579,7 @@ def run(cmd: str, home: str, prompt_log: str):
     return '"deny"' in r.stdout, r.returncode, reason
 
 
-def run_own(cmd: str, home: str, sid: str | None, cwd: str | None):
+def run_own(cmd: str, home: str, sid: str | None, cwd: str | None, proc_cwd: str | None = None):
     payload = {"tool_name": "Bash", "tool_input": {"command": cmd}}
     if sid is not None:
         payload["session_id"] = sid
@@ -587,7 +588,7 @@ def run_own(cmd: str, home: str, sid: str | None, cwd: str | None):
     env = dict(os.environ, HOME=home)
     env.pop("BWC_INNER", None)
     r = subprocess.run(["bash", str(HOOK)], input=json.dumps(payload),
-                       check=False, capture_output=True, text=True, env=env)
+                       check=False, capture_output=True, text=True, env=env, cwd=proc_cwd)
     reason = ""
     if '"deny"' in r.stdout:
         reason = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
@@ -761,6 +762,145 @@ def run_own_cases():
     return bad, n
 
 
+# REF: intent/2026-12-21-handoff-archive-cp-allow.md 2절 성공 기준 1~3. 작업 현황 파일 보관 cp 한 형태만 세션 id 와 무관하게 통과한다.
+#   케이스마다 새 프로젝트를 만든다(앞 케이스의 파일이 다음 판정에 섞이지 않게). 기대 값은 «차단 여부» 이다.
+def mkproj(home: str, tag: str):
+    root = os.path.join(home, tag)
+    subprocess.run(["git", "init", "-q", root], check=True)
+    h = os.path.join(root, ".scratch", "handoff")
+    os.makedirs(os.path.join(h, "archive"))
+    Path(h, "a1b2c3d4.md").write_text("cur", encoding="utf-8")
+    Path(h, "a1b2c3d4-current.md").write_text("cur", encoding="utf-8")
+    return {"root": root, "h": h, "a": os.path.join(h, "a1b2c3d4.md"),
+            "b": os.path.join(h, "archive", "a1b2c3d4-20261221.md"), "ar": os.path.join(h, "archive"), "tag": tag}
+
+
+def build_handoff_cases(home: str):
+    def other_root(c):
+        o = os.path.join(home, c["tag"] + "-other")
+        subprocess.run(["git", "init", "-q", o], check=True)
+        os.makedirs(os.path.join(o, ".scratch", "handoff", "archive"))
+        Path(o, ".scratch", "handoff", "z.md").write_text("z", encoding="utf-8")
+        c["o"] = o
+
+    def move_scratch(c):
+        d = os.path.join(home, c["tag"] + "-disk")
+        os.makedirs(d)
+        os.rename(os.path.join(c["root"], ".scratch"), os.path.join(d, "scr"))
+        os.symlink(os.path.join(d, "scr"), os.path.join(c["root"], ".scratch"))
+
+    def link_archive(c):
+        e = os.path.join(home, c["tag"] + "-elsewhere")
+        os.makedirs(e)
+        os.rmdir(c["ar"])
+        os.symlink(e, c["ar"])
+
+    def link_handoff(c):
+        e = os.path.join(home, c["tag"] + "-elsewhere")
+        os.makedirs(os.path.join(e, "archive"))
+        Path(e, "a1b2c3d4.md").write_text("x", encoding="utf-8")
+        shutil.rmtree(c["h"])
+        os.symlink(e, c["h"])
+
+    def link_a(c):
+        os.symlink(c["a"], os.path.join(c["h"], "lnk.md"))
+
+    def mk(path, text="x"):
+        def f(c):
+            Path(path(c)).parent.mkdir(parents=True, exist_ok=True)
+            Path(path(c)).write_text(text, encoding="utf-8")
+        return f
+
+    def mkd(path):
+        return lambda c: os.makedirs(path(c))
+
+    H = lambda c: c["h"]
+    A = lambda c: c["a"]
+    B = lambda c: c["b"]
+    N = lambda c: None
+    return [
+        ("하네스 실례 꼴", N, lambda c: f"cp {A(c)} {B(c)}", False),
+        ("-current 원본", N, lambda c: f"cp {H(c)}/a1b2c3d4-current.md {H(c)}/archive/a1b2c3d4-20261221.md", False),
+        ("b 접미 목적지", N, lambda c: f"cp {A(c)} {H(c)}/archive/a1b2c3d4-20261215b.md", False),
+        (".scratch 가 다른 디스크로 가는 링크", move_scratch, lambda c: f"cp {A(c)} {B(c)}", False),
+        ("cwd 가 뿌리의 하위 폴더", N, lambda c: f"cp {A(c)} {B(c)}", False),
+        ("옵션 -f", N, lambda c: f"cp -f {A(c)} {B(c)}", True),
+        ("옵션 -n", N, lambda c: f"cp -n {A(c)} {B(c)}", True),
+        ("옵션 --", N, lambda c: f"cp -- {A(c)} {B(c)}", True),
+        ("목적지가 이미 있음", mk(B), lambda c: f"cp {A(c)} {B(c)}", True),
+        ("목적지가 끊어진 심볼릭 링크", lambda c: os.symlink(os.path.join(c["root"], "nowhere"), c["b"]),
+         lambda c: f"cp {A(c)} {B(c)}", True),
+        ("archive 폴더 없음", lambda c: os.rmdir(c["ar"]), lambda c: f"cp {A(c)} {B(c)}", True),
+        ("archive 가 링크 폴더", link_archive, lambda c: f"cp {A(c)} {B(c)}", True),
+        ("원본이 심볼릭 링크(handoff 안을 가리킴)", link_a, lambda c: f"cp {H(c)}/lnk.md {B(c)}", True),
+        ("원본 없음", N, lambda c: f"cp {H(c)}/nope.md {B(c)}", True),
+        ("원본이 폴더", mkd(lambda c: f"{H(c)}/dirx.md"), lambda c: f"cp {H(c)}/dirx.md {B(c)}", True),
+        ("원본 .txt", mk(lambda c: f"{H(c)}/t.txt"), lambda c: f"cp {H(c)}/t.txt {B(c)}", True),
+        ("목적지 .txt", N, lambda c: f"cp {A(c)} {H(c)}/archive/t.txt", True),
+        ("목적지 .md.bak", N, lambda c: f"cp {A(c)} {H(c)}/archive/t.md.bak", True),
+        ("목적지가 handoff 바로 아래", N, lambda c: f"cp {A(c)} {H(c)}/x.md", True),
+        ("목적지가 archive 하위 폴더", mkd(lambda c: f"{H(c)}/archive/sub"), lambda c: f"cp {A(c)} {H(c)}/archive/sub/x.md", True),
+        ("목적지가 archive/ 자체", N, lambda c: f"cp {A(c)} {H(c)}/archive/", True),
+        ("원본이 archive 안", mk(lambda c: f"{H(c)}/archive/x.md"), lambda c: f"cp {H(c)}/archive/x.md {H(c)}/archive/y.md", True),
+        ("다른 뿌리의 handoff", other_root, lambda c: f"cp {c['o']}/.scratch/handoff/z.md {c['o']}/.scratch/handoff/archive/z2.md", True),
+        ("상대 경로", N, lambda c: "cp .scratch/handoff/a1b2c3d4.md .scratch/handoff/archive/b.md", True),
+        ("인자 하나", N, lambda c: f"cp {A(c)}", True),
+        ("인자 셋", N, lambda c: f"cp {A(c)} {B(c)} {H(c)}/archive/c.md", True),
+        ("동사 mv", N, lambda c: f"mv {A(c)} {B(c)}", True),
+        ("동사 rm", N, lambda c: f"rm {A(c)}", True),
+        ("cp -r 폴더", N, lambda c: f"cp -r {H(c)} {H(c)}2", True),
+        ("&& 로 다른 명령", N, lambda c: f"cp {A(c)} {B(c)} && echo ok", True),
+        ("; 로 rm", N, lambda c: f"cp {A(c)} {B(c)}; rm {A(c)}", True),
+        ("파이프 앞 명령", N, lambda c: f"echo x | cp {A(c)} {B(c)}", True),
+        ("줄바꿈 뒤 rm", N, lambda c: f"cp {A(c)} {B(c)}\nrm {A(c)}", True),
+        ("끝 줄바꿈은 같은 한 명령(훅 입력 단계에서 잘림)", N, lambda c: f"cp {A(c)} {B(c)}\n", False),
+        ("공백 둘", N, lambda c: f"cp  {A(c)} {B(c)}", True),
+        ("탭 구분", N, lambda c: f"cp\t{A(c)} {B(c)}", True),
+        ("변수 원본", N, lambda c: f'cp "$H/a1b2c3d4.md" {B(c)}', True),
+        ("글롭 원본", N, lambda c: f"cp {H(c)}/a1b2c3d4* {B(c)}", True),
+        ("따옴표 경로", N, lambda c: f"cp '{A(c)}' '{B(c)}'", True),
+        ("~/ 목적지", N, lambda c: f"cp {A(c)} ~/x/archive/b.md", True),
+        (".. 포함", N, lambda c: f"cp {H(c)}/../handoff/a1b2c3d4.md {B(c)}", True),
+        (".scratch/handoff 가 밖으로 가는 링크", link_handoff, lambda c: f"cp {A(c)} {B(c)}", True),
+    ]
+
+
+def run_handoff_cases():
+    bad = 0
+    n = 0
+    with tempfile.TemporaryDirectory() as home:
+        os.makedirs(os.path.join(home, ".claude/config"))
+        for i, (name, prep, cmd_fn, want) in enumerate(build_handoff_cases(home)):
+            c = mkproj(home, f"p{i}")
+            prep(c)
+            cwd = os.path.join(c["root"], "sub") if name == "cwd 가 뿌리의 하위 폴더" else c["root"]
+            os.makedirs(cwd, exist_ok=True)
+            for sid in ("ee99ff00-0000-4000-8000-000000000000", None):
+                blocked, rc, reason = run_own(cmd_fn(c), home, sid, cwd)
+                ok = blocked == want and rc == 0
+                bad += 0 if ok else 1
+                n += 1
+                print(f"{'OK ' if ok else 'FAIL'} [현황 cp] {name} (sid={'있음' if sid else '없음'}): block={blocked} (기대 {want}) rc={rc}")
+                if not ok and reason:
+                    print(f"     사유: {reason}")
+        c = mkproj(home, "pseq")
+        cmd = f"cp {c['a']} {c['b']}"
+        b1, _, _ = run_own(cmd, home, "ee99ff00-0000-4000-8000-000000000000", c["root"])
+        shutil.copyfile(c["a"], c["b"])
+        b2, _, _ = run_own(cmd, home, "ee99ff00-0000-4000-8000-000000000000", c["root"])
+        b3, _, _ = run_own(cmd, home, "ee99ff00-0000-4000-8000-000000000000", None)
+        c2 = mkproj(home, "pnocwd")
+        b4, _, _ = run_own(f"cp {c2['a']} {c2['b']}", home, "ee99ff00-0000-4000-8000-000000000000", None, proc_cwd=c2["root"])
+        for name, got, want in (("이은 호출: 첫 복사 통과", b1, False),
+                                ("입력에 cwd 없음(프로세스 cwd 는 뿌리)", b4, True), ("이은 호출: 같은 명령 재시도는 목적지가 있어 차단", b2, True),
+                                ("cwd 없음", b3, True)):
+            ok = got == want
+            bad += 0 if ok else 1
+            n += 1
+            print(f"{'OK ' if ok else 'FAIL'} [현황 cp] {name}: block={got} (기대 {want})")
+    return bad, n
+
+
 # REF: docs/superpowers/plans/2026-12-15-subagent-approved-marker.md 3절 · 5절. 서브에이전트(agent_id 가 비어 있지 않은 문자열)의
 #   # APPROVED 는 표시만으로 거부되고 승인 기록에 줄을 남기지 않는다. agent_type 은 판정에 쓰지 않는다.
 SUB_REASON = "[쓰기 차단] 서브에이전트의 승인 표시: # APPROVED 는 main 만 붙입니다. 막힌 명령은 실행하지 말고 보고에 적어 돌려주십시오"
@@ -862,6 +1002,9 @@ if not os.environ.get("BWC_ONLY_OWN"):
 own_fail, own_n = run_own_cases()
 fail += own_fail
 total += own_n
+ho_fail, ho_n = run_handoff_cases()
+fail += ho_fail
+total += ho_n
 agent_fail, agent_n = run_agent_cases()
 fail += agent_fail
 total += agent_n

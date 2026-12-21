@@ -10,7 +10,7 @@
 
 <p>
 <img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT license"/>
-<img src="https://img.shields.io/badge/skills-33-8b5cf6?style=flat-square" alt="33 skills"/>
+<img src="https://img.shields.io/badge/skills-34-8b5cf6?style=flat-square" alt="34 skills"/>
 <img src="https://img.shields.io/badge/agents-12-06b6d4?style=flat-square" alt="12 agents"/>
 <img src="https://img.shields.io/badge/lazy__rules-54-f59e0b?style=flat-square" alt="54 lazy rules"/>
 <img src="https://img.shields.io/badge/mods-2-0ea5e9?style=flat-square" alt="2 mods"/>
@@ -130,7 +130,7 @@ flowchart LR
 | 📌 `CLAUDE.md` + `rules/` | 상시 로드 계층: 라우팅 · 모델 위임(opus/sonnet/haiku) · 코드 실행 정책 · 메모리 트리거 · 프롬프트 전처리 |
 | 💤 `rules-lazy/` | 필요할 때 불러오는 정책 54 개: QA 절차 · 컨텍스트 관리 · 오류 처리 · 신뢰할 수 없는 콘텐츠 격리 · 비밀값 취급 · 결정 주권 등 |
 | 🤖 `agents/` | spawn prompt 계약을 가진 전문 subagent 12 개(scout · coder · qa · security · reviewer · planner · researcher · searcher · docs · gitops · citation-verifier · tutor). 에이전트끼리는 서로 부르지 않고 main 이 중계합니다. 그림은 에이전트가 아니라 main 이 `figure` 스킬로 만듭니다 |
-| 🧰 `skills/` | 스킬 33 개: 의뢰서 문서 · 실험 워크플로우 · 논문 읽기 · 다관점 토론 · 하네스 감사와 bench · 가중치 편집 기록 · wandb/checkpoint 정리 · 비용 분석 등 |
+| 🧰 `skills/` | 스킬 34 개: 의뢰서 문서 · 실험 워크플로우 · 논문 읽기 · 다관점 토론 · 하네스 감사와 bench · 가중치 편집 기록 · wandb/checkpoint 정리 · 비용 분석 등 |
 | 🔩 `scripts/` | 훅 스크립트와 자동화: 계획 확인 게이트 · 커밋 게이트 · 세션 시작 패턴 마이닝 · 야간 온톨로지 갱신 · 비용 스냅샷 · 이 내보내기 파이프라인 |
 | 🧩 `mods/` | 검토를 짧고 분명하게 만드는 Claude Code mod 2 개. `decision-popup` 은 결정 화면 · 양식 화면 · 계획 확인 양식 · 월간 검토 창을 제공합니다. `harness-mod` 은 프롬프트 위에 띠를 그립니다. 띠에는 세션과 서버 상태 · 학습 epoch · todo · 다음 월간 피드백 검토까지 남은 시간 · 📝 피드백 보기 전환 · 뉴스 줄 켜고 끄기 · 모바일 모드 전환(모바일 모드는 팝업 대신 선택 창으로 묻고 끌 때 그동안 게시한 페이지의 삭제를 제안합니다) · 열린 이슈의 `/jira` 묶음(버튼은 프롬프트만 채우고 게시는 미리보기와 승인 뒤에 있습니다) · 이메일과 토큰을 화면에서만 가리는 전환 · 답변 속 Mermaid 블록을 ASCII 로 그리기가 있습니다 |
 | ⚙️ `settings.json` | 증빙: 실제 훅 배선 |
@@ -157,7 +157,7 @@ flowchart LR
 </details>
 
 <details>
-<summary><b>🧰 스킬 33 개, 한 줄씩</b></summary>
+<summary><b>🧰 스킬 34 개, 한 줄씩</b></summary>
 <br/>
 
 | 스킬 | 하는 일 |
@@ -189,6 +189,7 @@ flowchart LR
 | `project-init` | 새 연구 프로젝트의 뼈대 생성 |
 | `quick-skill` | 새 규칙 · 스킬 · 에이전트를 빠르게 정의하며 작성 시점의 비대화 게이트가 붙습니다 |
 | `setup-panels` | teammate 세션용 tmux 패널 배치 |
+| `mobile-bang` | 모바일 모드에서 사용자가 `! <명령>` 한 줄을 글로 보내면 훅이 막았던 그 명령을 글 그대로 한 번 실행합니다. 훅이 사람이 친 글인지 · 바이트가 같은지 · 한 번만 쓰는지를 기계로 확인하며 push · pull · 배포 · 여러 줄 명령은 풀리지 않습니다 |
 | `grok` | 격리된 래퍼와 전송 단계 게이트를 거치는 Grok 의 두 번째 의견 |
 | `drawio-skill` | 편집 가능한 draw.io 다이어그램(가져온 것, MIT) |
 | `experimental-design` | 데이터 이전의 연구 설계: 무작위화 · 블록화 · 요인 배치(가져온 것, MIT) |

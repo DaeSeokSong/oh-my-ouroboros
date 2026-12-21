@@ -24,11 +24,17 @@
 #   - 중첩 실행 컨텍스트 내부의 쓰기 명령 ($(...) / `...` / sh -c / | bash)
 #   - eval (3) / 명령 위치 변수 참조 ($VAR 형태, 따옴표 감싼 "$VAR"·exec/env 등 래퍼 뒤 포함 — 0.5)
 #   - 디코더/파이프→셸·인터프리터 (… | bash/sh, 파일·모듈 피연산자가 없거나(`-`·`--`·플래그만) stdin 별칭(/dev/stdin·/dev/fd/N·/proc/*/fd/N)을 받는 … | python3 …,
-#     bash < <(…)·python3 <(…) 프로세스 치환 입력, |&·sudo/xargs/경로 접두·따옴표·뒤따르는 >/dev/null 2>&1 무관 — 0.4, APPROVED 검사보다 앞이라 승인 여부 무관 무조건 차단)
+#     bash < <(…)·python3 <(…) 프로세스 치환 입력, |&·sudo/xargs/경로 접두·따옴표·뒤따르는 >/dev/null 2>&1 무관 — 0.4, APPROVED 검사보다 앞이라 승인 여부 무관 무조건 차단.
+#     예외는 0.4 보다 앞에서 판정하는 # MOBILE-BANG 갈래 하나)
 #   - 명령 위치 토큰의 브레이스·글롭 전개 ({r,}m · r[m] — 0.7, fail-closed)
 #   - 인라인·heredoc·here-string 인터프리터 코드의 쓰기·실행 (python -c / <<EOF / <<< — 3.5. 파이프·프로세스 치환으로 들어오는 stdin 코드는 0.4)
 #   - # APPROVED 는 리터럴 경로의 단순 셸 명령에만 (원장 경로 언급·인터프리터·디코더·find -delete·치환 섞이면 거부)
 #   - # APPROVED 첫 줄은 승인한 사용자 발화를 «…»·"…" 로 인용해야 하고, 그 인용이 8자 이상이며 프롬프트 로그에 실재해야 한다 (2026-09-14)
+#   - # MOBILE-BANG (2026-12-21): 첫 줄이 정확히 이 표지면 조건 13개(1 서브에이전트 아님 · 2 세션 id 모양 · 3 모바일 파일 첫 줄 on(링크 거치지 않음) ·
+#     4 이 세션의 최근 로그 줄(로그가 링크 거치지 않음) · 5 lossy=false 이고 제어 문자 없음 · 6 `!` 로 시작 · 7 `!` 뒤가 비지 않음 · 8 표지 다음 줄이 글과
+#     바이트 단위로 같은 한 줄 · 9 원장 경로 언급 없음 · 10 1회용 · 11 현재 턴을 시작한 사람 글(turnOrigin 없음 · human)이 그 줄과 같음(transcript 끝에서 거꾸로 최대 128MB, 1회용 키에 그 턴의 uuid) · 12 명령에 NUL 없음 ·
+#     13 글에 서식 문자 없음)를 모두 만족할 때만 0.4 를 포함한 뒤 검사를 건너뛰어 통과. 하나라도 어기면 거부(사용 기록 실패 · flock 없음 · 프롬프트 ts 를 못 읽음 ·
+#     기록 자리 링크 · 하드링크도 거부). 표지와 비슷한 첫 줄도 거부
 #
 # 설계 방침: 중첩 실행 컨텍스트가 보이면 fail-closed(원문 그대로 재검사).
 #   드문 오탐(예: echo "$(grep -c foo f)")은 첫 줄 "# APPROVED" 마커로 통과. (미탐 < 오탐 우선)
@@ -68,6 +74,16 @@
 #   판정 불가는 막는다(원문 그대로): 변수·글롭·브레이스·`$(`·백틱·`..`/심볼릭 링크로 폴더 밖으로 나가는 경로·상대 경로(cd 로 달라짐; cp 원본만 예외)·백슬래시·heredoc·괄호·HOME 을 바꿀 수 있는 명령 속 `~/`·`$HOME/`·세션 id/cwd 부재.
 #   명령이 세션 id 앞 8자를 글자로 담지 않으면 이 블록은 아무것도 하지 않아 다른 명령의 판정은 종전과 바이트 단위로 같다. 한계: 같은 명령 안의 «이 훅이 막지 않는 다른 명령»(`python3 plant.py`·`git clone`·`git checkout` 등 스크립트·저장소가 링크를 심는 것)이 링크를 심은 뒤 그 링크 너머로 쓰는 경우는 검사 시점에 링크가 없어 못 잡는다(cp·mv 는 위 단독 규칙으로 막았다).
 
+# REF: intent/2026-12-21-handoff-archive-cp-allow.md — «작업 현황 파일 보관 cp» 한 형태 허용 (2026-12-21, 세션 id 와 무관).
+#   사용자 원문(2026-12-21): «작업 현황 파일 정리를 위한 cp는 허용할태니까 본 세션 뿐만 아니라 다른 세션도 알아서 진행하도록 해.» · 결정 H1 «훅에 정확한 cp 한 형태만 허용». 정본 계획: intent/2026-12-21-handoff-archive-cp-allow.md.
+#   통과 형태 = 명령 전체가 `cp <뿌리>/.scratch/handoff/<이름>.md <뿌리>/.scratch/handoff/archive/<이름2>.md` 한 줄(뿌리 = 입력 cwd 의 git 최상위, 옵션·따옴표·변수·글롭·`..`·상대 경로·구분자 없음, 이름은 `/` 없는 한 낱말).
+#   원본은 링크가 아닌 일반 파일이고 realpath 부모가 handoff 의 실제 경로 H 여야 하며, H 는 `.scratch` 를 푼 경로 아래 `handoff` 와 같아야 한다(`.scratch` 자체가 다른 디스크로 가는 링크인 것은 허용, `.scratch/handoff` 가 링크이면 거부).
+#   목적지는 아직 없어야 하고(덮어쓰기 거부) `archive` 는 링크가 아닌 실제 폴더여야 한다.
+#   판정 순서: 원문을 내부 재실행(BWC_INNER=1) 1회가 다른 검사를 모두 돌리고, 그 사유가 «파일 조작 명령» 하나일 때만 통과시킨다(다른 사유면 그 차단을 그대로 낸다). 이어 도는 `true` 재판정은 형식상 단계이고,
+#   안전 근거는 정규식(옵션·따옴표·변수·글롭·구분자 없는 cp 인자 둘)과 위치 검사다. 정규식 허용 글자 `+,:@%=` 는 위 자기 폴더 갈래의 awk WLC 에서 물려받았고 따옴표 없는 bash 인자 자리에서 특수 의미가 없는 글자다.
+#   한계: 1) TOCTOU: 판정 뒤 목적지가 생기거나 archive·handoff 가 링크로 바뀌면 cp 가 따라간다(같은 사용자의 동시 프로세스 전제, 허용 범위가 자기 프로젝트 handoff 폴더라 받아들인다).
+#   2) 입력 cwd 는 앞선 cd 를 따라가므로 다른 저장소의 handoff/archive 에도 새 .md 를 만들 수 있다(자기 폴더 갈래와 같은 성질, 프로젝트 경계는 규칙 문구가 통제). 3) 경로는 `git rev-parse --show-toplevel` 출력 그대로여야 하고
+#   링크를 거친 표기(예: 홈의 링크 경로)는 불적용이다. 4) 뿌리에 허용 글자 밖 글자가 있으면 그 프로젝트에서는 불적용이다. 5) 서브에이전트에도 적용한다.
 # 바이트 단위 매칭 고정 (14라운드 실측: en_US.UTF-8 에서 grep 의 `.` 이 한글 다바이트를 못 넘어 `.*`·`\\.` 기반 패턴이 다국어 삽입으로 비껴갈 수 있었다 — C 로캘에선 모든 바이트가 `.`·`[^…]` 에 잡힌다)
 export LC_ALL=C
 # REF: knowledge/harness/code-history/scripts__bash-write-check.sh.md
@@ -261,6 +277,37 @@ if printf '%s\n' "$CMD" | head -1 | grep -qE '^# APPROVED([[:space:]]|$)' \
         '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
     exit 0
 fi
+# WHY: 위 헤더 «작업 현황 파일 보관 cp» 판정. 인자 두 개는 화이트리스트 문자뿐인 절대 경로이고 `..`·따옴표·공백 둘·개행이 없어야 하며 realpath 로 실제 위치를 대조한다. 하나라도 어기면 1(불적용 = 종전 판정). 통과 뒤 흐름은 아래 호출 블록: 원문 재실행이 «파일 조작 명령» 하나로만 막힐 때 통과시키고 다른 사유는 그대로 낸다.
+handoff_cp_ok() {
+    local cmd=$1 cwd=$2 re='^cp ([A-Za-z0-9_./+,:@%=-]+) ([A-Za-z0-9_./+,:@%=-]+)$' a b root pre na nb rs h
+    [[ $cwd == /* && $cmd != *$'\n'* && $cmd =~ $re ]] || return 1
+    a=${BASH_REMATCH[1]}; b=${BASH_REMATCH[2]}
+    [[ $a != *..* && $b != *..* ]] || return 1
+    root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || return 1
+    [[ -n $root ]] || return 1
+    pre=$root/.scratch/handoff/
+    [[ $a == "$pre"* && $b == "${pre}archive/"* ]] || return 1
+    na=${a#"$pre"}; nb=${b#"${pre}archive/"}
+    [[ $na == ?*.md && $na != */* && $nb == ?*.md && $nb != */* ]] || return 1
+    [ ! -L "$root/.scratch/handoff" ] || return 1
+    rs=$(realpath -- "$root/.scratch" 2>/dev/null) || return 1
+    h=$(realpath -- "$root/.scratch/handoff" 2>/dev/null) || return 1
+    [[ $h == "$rs/handoff" ]] || return 1
+    [ -d "$h/archive" ] && [ ! -L "$root/.scratch/handoff/archive" ] || return 1
+    [ -f "$a" ] && [ ! -L "$a" ] && [ "$(realpath -- "$a" 2>/dev/null)" = "$h/$na" ] || return 1
+    [ ! -e "$b" ] && [ ! -L "$b" ]
+}
+if [ -z "${BWC_INNER:-}" ] && [[ $CMD == cp\ * ]] && handoff_cp_ok "$CMD" "$(printf '%s' "$INPUT" | jq -r '(.cwd // "") | tostring' 2>/dev/null)"; then
+    OUT_ORIG=$(printf '%s' "$INPUT" | BWC_INNER=1 bash "${BASH_SOURCE[0]}")
+    [ -z "$OUT_ORIG" ] && exit 0
+    case $OUT_ORIG in
+        *"파일 조작 명령"*)
+            OUT_N=$(printf '%s' "$INPUT" | jq -c '.tool_input.command = "true"' | BWC_INNER=1 bash "${BASH_SOURCE[0]}")
+            [ -z "$OUT_N" ] && exit 0 ;;
+    esac
+    printf '%s\n' "$OUT_ORIG"
+    exit 0
+fi
 # WHY: 세션 id 앞 8자·cwd 에서 자기 임시 폴더 후보 둘을 구하고, 명령이 그 id 를 글자로 담을 때만 중화본을 만든다(담지 않으면 이 블록은 아무것도 안 한다 → 다른 명령의 판정은 종전과 같다).
 # 판정 흐름: 1) 원문을 내부 재실행(BWC_INNER=1) → 통과면 통과 2) 차단 사유가 «쓰기 대상 계열»(리다이렉션·rm/mv/cp/touch/mkdir 의 파일 조작)이 아니면 그 차단을 그대로 낸다
 #   3) 쓰기 대상 계열이면 중화본을 같은 훅 전체(0.4·0.5·0.7·3.5·APPROVED 포함)로 내부 재실행 → 중화본이 통과일 때만 통과.
@@ -353,7 +400,150 @@ fold_newlines() {
 CMD_RAW=$CMD   # WHY: 0.46 허용 목록 판정은 실제로 실행되는 원문도 본다
 CMD=$(printf '%s\n%s' "$CMD" "$DECODED" | fold_newlines | sed -E 's/\\([A-Za-z])/\1/g' | sed -E 's/\$\{IFS\}|\$IFS/ /g')   # WHY: ${IFS} 는 실행 시 공백 — 정적 검사에도 공백으로 (10라운드 렌즈2)
 
+# WHY: 감사 원장 경로 정규식. # MOBILE-BANG 갈래(2026-12-21)와 # APPROVED 갈래가 같은 것을 쓴다(근거는 아래 APPROVED 갈래의 NEVER 주석, 6·7라운드 Grok · 2026-11-16 사용자 결정).
+LEDGER_RE='_audit/|approved-commands\.log|mobile-bang\.(log|lock)|agent-spawn\.log|_audit/history\.md|history\.md|_evolve/(candidates\.(tsv|lock)|crosscheck\.(tsv|lock)|prompts\.(jsonl|lock)|t41-ledger\.(jsonl|lock))'
+MB_JQ='{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+# WHY: 모바일 «!» 승인 갈래(2026-12-21 사용자 결정 B1 «관련 스킬을 만들고 훅으로 제한도 걸자» · B2 «글과 정확히 같으면 인터프리터까지 푼다» ·
+#   B3 «세션 파일을 읽어 켜짐일 때만», intent/2026-12-21-mobile-bang-approval.md). 모바일 모드에서는 사용자의 «! 명령» 글이 로컬 셸이 아니라 프롬프트로 들어온다.
+#   첫 줄이 정확히 `# MOBILE-BANG` 이면 이 갈래가 판정한다. 조건 13개를 모두 만족할 때만 0.4 를 포함한 뒤 검사를 건너뛰어 통과하고, 하나라도 어기면 거부한다(일반 흐름으로 떨어뜨리지 않는다).
+#   0.4 보다 앞에 두는 까닭: 실행되는 것은 사용자가 친 글과 바이트 단위로 같은 한 줄뿐이라 셸이 해석하는 것이 사용자 글 그대로다(B2). 본문은 파서로 해석하지 않고 글자만 비교한다.
+#   1회용: 사용 기록 _audit/mobile-bang.log 에 같은 (본문 sha256 · 세션 앞 8자 · 프롬프트 ts) 줄이 있으면 거부한다. 확인과 추가는 flock 한 임계 구역에서 하고
+#   flock 없음 · 잠금 실패 · 기록 읽기 · 쓰기 실패 · _audit · .log · .lock 이 링크이거나 .log · .lock 이 일반 파일이 아니거나 하드링크 수가 1 이 아님 · 프롬프트 ts 를 못 읽음은 거부한다(닫힘 처리).
+#   다른 Bash 훅(git-guardrails 의 deny_strict · train-launch-warn · external-model-gate · plan-confirm-gate)은 독립이라 이 갈래가 통과해도 각자 판정한다. 그 훅이 거부해도 이 기록은 남아 글은 소비된다(의뢰서 5절, 사용자가 다시 보냄).
+if [ "$FIRST" != "# MOBILE-BANG" ] && printf '%s\n' "$FIRST" | grep -qE '^[[:space:]]*#[[:space:]]*MOBILE-BANG'; then
+    jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 표지 꼴이 틀림: 첫 줄은 앞뒤 글자 없이 정확히 «# MOBILE-BANG» 이어야 합니다" "$MB_JQ"
+    exit 0
+fi
+if [ "$FIRST" = "# MOBILE-BANG" ]; then
+    # REF: 조건 1(intent/2026-12-21-mobile-bang-approval.md 2절) 서브에이전트가 아님. 위 # APPROVED 판정과 같은 식이다(agent_id 가 비어 있지 않은 문자열이면 서브에이전트).
+    if [ -n "$(printf '%s' "$INPUT" | jq -r '(.agent_id | strings) // ""' 2>/dev/null)" ]; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 서브에이전트의 표지: 이 표지는 main 만 붙입니다. 막힌 명령은 실행하지 말고 보고에 적어 돌려주십시오" "$MB_JQ"
+        exit 0
+    fi
+    # WHY: 조건 2. 세션 id 는 파일 이름 부품이라 모양을 jq 에서 본다(셸 치환은 끝 개행을 지워 «id⏎» 가 셸 정규식을 통과한다, jq 1.6 의 `$` 도 끝 개행 앞에서 맞음을 2026-12-21 실측).
+    MB_SID=$(printf '%s' "$INPUT" | jq -r '(.session_id | strings | select(length >= 1 and length <= 64 and (test("[^A-Za-z0-9_-]") | not))) // ""' 2>/dev/null)
+    if [ -z "$MB_SID" ]; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 세션 id 를 읽지 못함(영문 · 숫자 · _ · - 로 된 1~64자가 아님)" "$MB_JQ"
+        exit 0
+    fi
+    # REF: 조건 3. 모바일 파일은 mods/decision-popup/hooks/register.tsx 의 writeMobileFile 이 on · off 로 쓴다. 첫 줄이 on 이 아니거나 HOME 이 절대 경로가 아니거나 파일이 없으면 꺼짐이다.
+    # NEVER: 링크를 따라 다른 파일의 on 을 읽지 않는다. 모바일 파일 · 프롬프트 로그는 링크를 다 푼 경로가 «푼 ~/.claude + 정해진 상대 경로» 일 때만 읽는다(coder 경로 가드 규칙 2026-11-12 G07).
+    MB_HC=$(realpath -e -- "$HOME/.claude" 2>/dev/null)
+    MB_MOBILE="$HOME/.claude/_usage/decision-popup/mobile/$MB_SID"
+    if [[ $HOME != /* ]] || [ -z "$MB_HC" ] || { [ -e "$MB_MOBILE" ] && [ "$(realpath -e -- "$MB_MOBILE" 2>/dev/null)" != "$MB_HC/_usage/decision-popup/mobile/$MB_SID" ]; }; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 모바일 파일의 경로가 정해진 자리가 아님(HOME 이 절대 경로가 아니거나 링크를 거침)" "$MB_JQ"
+        exit 0
+    fi
+    if [ ! -f "$MB_MOBILE" ] || [ "$(head -n 1 -- "$MB_MOBILE" 2>/dev/null | tr -d '[:space:]')" != on ]; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 모바일 모드가 켜져 있지 않음(세션 모바일 파일 첫 줄이 on 이 아님). 기존 길(# APPROVED 인용 · 사용자 터미널)을 쓰십시오" "$MB_JQ"
+        exit 0
+    fi
+    # REF: 조건 4. 프롬프트 로그(scripts/prompt-log.sh) 마지막 400줄에서 이 세션 id 인 마지막 줄. 반쯤 쓴 줄 · 다른 세션 줄 · session_id 없는 옛 꼴 줄은 고르지 않는다.
+    MB_LINE=""
+    if [ -e "$HOME/.claude/_evolve/prompts.jsonl" ] && [ "$(realpath -e -- "$HOME/.claude/_evolve/prompts.jsonl" 2>/dev/null)" != "$MB_HC/_evolve/prompts.jsonl" ]; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 프롬프트 로그의 경로가 정해진 자리가 아님(링크를 거침)" "$MB_JQ"
+        exit 0
+    fi
+    MB_TAIL=$(tail -n 400 -- "$HOME/.claude/_evolve/prompts.jsonl" 2>/dev/null) \
+        && MB_LINE=$(printf '%s\n' "$MB_TAIL" | jq -cR --arg s "$MB_SID" 'fromjson? | objects | select(.session_id == $s)' 2>/dev/null | tail -n 1)
+    if [ -z "$MB_LINE" ]; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 프롬프트 로그에 이 세션의 글이 없음(최근 400줄). 사용자에게 «! 명령» 을 다시 보내 달라고 하십시오" "$MB_JQ"
+        exit 0
+    fi
+    # REF: 조건 6(intent/2026-12-21-mobile-bang-approval.md 2절) 그 글의 맨 앞 글자가 정확히 «!». 조건 5 보다 먼저 보아 «! 아닌 여러 줄 글» 도 이 문구로 나간다(spec H7, 판정은 같음).
+    if ! printf '%s' "$MB_LINE" | jq -e '.prompt | strings | startswith("!")' >/dev/null 2>&1; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 이 세션의 가장 최근 글이 «!» 로 시작하지 않음. 사용자에게 «! 명령» 을 다시 보내 달라고 하십시오" "$MB_JQ"
+        exit 0
+    fi
+    # WHY: 조건 5. lossy 가 정확히 false(키 없는 옛 꼴 · 다른 값은 거부)이고 글에 제어 문자가 없다. bash 명령 치환이 NUL 을 버리고 끝 개행을 지워 아래 바이트 비교가 어긋나므로(2026-12-21).
+    if ! printf '%s' "$MB_LINE" | jq -e '.lossy == false' >/dev/null 2>&1; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 글이 로그에 원문 그대로 남지 않음(개행 · 탭 · 2000자 초과로 lossy 이거나 lossy 없는 옛 꼴 줄). 여러 줄 · 긴 명령은 이 표지로 풀지 않습니다" "$MB_JQ"
+        exit 0
+    fi
+    if ! printf '%s' "$MB_LINE" | jq -e '.prompt | type == "string" and (test("[[:cntrl:]]") | not)' >/dev/null 2>&1; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 로그의 글에 제어 문자가 있음(NUL 등)" "$MB_JQ"
+        exit 0
+    fi
+    # REF: 조건 7(intent/2026-12-21-mobile-bang-approval.md 2절) 글 P = 맨 앞 «!» 하나를 떼고 앞뒤 스페이스를 뗀 것. 비면 거부.
+    MB_P=$(printf '%s' "$MB_LINE" | jq -r '.prompt[1:] | sub("^ +"; "") | sub(" +$"; "")' 2>/dev/null)
+    if [ -z "$MB_P" ]; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG «!» 뒤가 비어 있음" "$MB_JQ"
+        exit 0
+    fi
+    # WHY: 조건 13. 글에 보이지 않거나 다르게 보이는 유니코드 글자가 있으면 거부한다(spec G3 · H4, 2026-12-21 security). 거부 목록(코드포인트 범위):
+    #   U+00AD · U+034F · U+061C · U+115F~1160 · U+180B~180F · U+200B~200F · U+2028~202E · U+2060~2064 · U+2066~206F · U+3164 · U+FE00~FE0F ·
+    #   U+FEFF · U+FFA0 · U+E0000~E007F. 목록 밖 글자는 아래 바이트 비교로만 판정한다.
+    if ! printf '%s' "$MB_LINE" | jq -e '.prompt | explode | any(. == 173 or . == 847 or . == 1564 or (. >= 4447 and . <= 4448) or (. >= 6155 and . <= 6159)
+        or (. >= 8203 and . <= 8207) or (. >= 8232 and . <= 8238) or (. >= 8288 and . <= 8292) or (. >= 8294 and . <= 8303) or . == 12644
+        or (. >= 65024 and . <= 65039) or . == 65279 or . == 65440 or (. >= 917504 and . <= 917631)) | not' >/dev/null 2>&1; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 글에 보이지 않는 서식 문자가 있음(U+200B · U+202E · U+2066 · U+FEFF 등)" "$MB_JQ"
+        exit 0
+    fi
+    # WHY: 조건 12. 명령 원문(JSON 문자열)에 NUL 이 있으면 거부한다. 셸로 꺼낸 CMD_RAW 는 NUL 이 빠져 «글과 같다» 가 통과할 수 있다(spec G2, 2026-12-21).
+    if ! printf '%s' "$INPUT" | jq -e '.tool_input.command | strings | explode | any(. == 0) | not' >/dev/null 2>&1; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 명령에 NUL 문자가 있음" "$MB_JQ"
+        exit 0
+    fi
+    # REF: 조건 8(intent/2026-12-21-mobile-bang-approval.md 2절) 본문(표지 다음 줄부터 끝까지)의 앞 스페이스 · 끝 스페이스와 개행을 뗀 것이 P 와 바이트 단위로 같은 한 줄(LC_ALL=C 의 문자열 비교).
+    MB_BODY=""
+    case $CMD_RAW in *$'\n'*) MB_BODY=${CMD_RAW#*$'\n'} ;; esac
+    MB_BODY=${MB_BODY#"${MB_BODY%%[! ]*}"}
+    while :; do case $MB_BODY in *' '|*$'\n') MB_BODY=${MB_BODY%?} ;; *) break ;; esac; done
+    if [[ $MB_BODY == *$'\n'* ]] || [ "$MB_BODY" != "$MB_P" ]; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 명령이 글과 다름: 표지 다음 줄은 «!» 를 뗀 글과 바이트 단위로 같은 한 줄이어야 합니다(앞뒤 공백만 뗌)" "$MB_JQ"
+        exit 0
+    fi
+    # REF: 조건 9(intent/2026-12-21-mobile-bang-approval.md 2절) 원장 경로 언급 없음. 원문 · 디코드본을 접은 CMD 에 APPROVED 갈래와 같은 정규식을 쓴다.
+    if echo "$CMD" | grep -qE "$LEDGER_RE"; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 감사 원장 경로가 든 명령은 이 표지로 실행할 수 없음(정리는 사용자가 터미널에서 직접)" "$MB_JQ"
+        exit 0
+    fi
+    # WHY: 조건 11. 로그의 가장 최근 줄은 예약 · 알림 · 플러그인이 넣은 글일 수 있다(spec G1, 2026-12-21 security 차단 지적). 그래서 main transcript 에서
+    #   «현재 턴을 시작한 사람이 직접 친 글» 이 그 줄의 prompt 와 같을 때만 통과한다. 판정은 scripts/mobile_bang_origin.py 가 external-model-gate.py ·
+    #   plan-confirm-gate.py 의 기준을 불러 한다(읽기 전용). transcript 는 표지 명령에서만 연다. python3 없음 · 10초 초과 · 판정 불가는 거부한다.
+    #   통과하면 도우미가 턴 시작 항목의 uuid(없으면 timestamp)를 한 줄 내고, 아래 1회용 키가 그것을 쓴다(spec H3).
+    # WHY: 10초는 settings.json 의 이 훅 timeout 30초 안에 맞춘 값이다. 조건 11 최대 11초(-k 1 포함) + flock 대기 5초 + 나머지가 30초 안에 든다(spec H7).
+    MB_PROMPT=$(printf '%s' "$MB_LINE" | jq -r '.prompt' 2>/dev/null)
+    MB_TURN=$(printf '%s' "$INPUT" | timeout -k 1 10 python3 -I "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/mobile_bang_origin.py" "$MB_PROMPT" 2>/dev/null) \
+        || MB_TURN=""
+    if ! [[ $MB_TURN =~ ^[A-Za-z0-9._:+-]{1,128}$ ]]; then
+        jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 현재 턴을 시작한 사람이 친 글을 대화 기록에서 확인하지 못함(예약 · 알림 · 플러그인 입력 · 기록 없음 · 글이 다름). 사용자에게 «! 명령» 을 다시 보내 달라고 하십시오" "$MB_JQ"
+        exit 0
+    fi
+    # REF: 조건 10(intent/2026-12-21-mobile-bang-approval.md 2절 · spec H3) 1회용. 사용 기록 한 줄 = ISO 시각 \t 본문 sha256 \t 세션 앞 8자 \t 프롬프트 ts \t 턴 시작 uuid.
+    #   본문 sha256 · 세션 앞 8자 · 턴 시작 uuid 가 같은 줄이 있으면 이미 쓴 글이다(같은 턴의 글이 로그에 새 ts 로 다시 남아도 두 번째는 거부).
+    #   uuid 칸이 없는 옛 4칸 줄은 cut 결과가 두 칸이라 어떤 키와도 같지 않다(다른 키로 둔다).
+    #   MB_TS 는 이제 키에 들지 않지만 비거나 제어 문자가 있으면 거부한다(기록 줄의 ts 칸을 채우려는 것).
+    MB_TS=$(printf '%s' "$MB_LINE" | jq -r '.ts | strings | select(length > 0 and (test("[[:cntrl:]]") | not))' 2>/dev/null)
+    MB_AUD="$HOME/.claude/_audit"
+    MB_SHA=$(printf '%s' "$MB_BODY" | sha256sum | cut -c1-64)
+    MB_KEY="$MB_SHA"$'\t'"${MB_SID:0:8}"$'\t'"$MB_TURN"
+    mkdir -p -- "$MB_AUD" 2>/dev/null
+    (
+        # WHY: 기록 · 잠금 파일은 umask 077 로 만들고, 있는 파일은 링크가 아닌 일반 파일이며 하드링크 수가 1 이어야 한다(scripts/hook-deny-wrap.sh 의 one_link 와 같은 식, spec G4).
+        umask 077
+        [ -n "$MB_TS" ] && command -v flock >/dev/null 2>&1 && [ -d "$MB_AUD" ] && [ ! -L "$MB_AUD" ] || exit 2
+        for MB_F in "$MB_AUD/mobile-bang.log" "$MB_AUD/mobile-bang.lock"; do
+            [ ! -L "$MB_F" ] && { [ ! -e "$MB_F" ] || { [ -f "$MB_F" ] && [ "$(stat -c %h -- "$MB_F")" = 1 ]; }; } || exit 2
+        done
+        exec 9>>"$MB_AUD/mobile-bang.lock" || exit 2
+        # WHY: 5초는 settings.json 의 이 훅 timeout 30초 안에 끝나게 잡은 값이다. 넘으면 잠금 실패로 거부한다.
+        flock -x -w 5 9 || exit 2
+        [ ! -e "$MB_AUD/mobile-bang.log" ] || [ -r "$MB_AUD/mobile-bang.log" ] || exit 2
+        cut -f2,3,5 -- "$MB_AUD/mobile-bang.log" 2>/dev/null | grep -qxF -- "$MB_KEY" && exit 3
+        printf '%s\t%s\t%s\t%s\t%s\n' "$(date -Iseconds)" "$MB_SHA" "${MB_SID:0:8}" "$MB_TS" "$MB_TURN" >> "$MB_AUD/mobile-bang.log" || exit 2
+    ) 2>/dev/null
+    case $? in
+        0) exit 0 ;;
+        3) jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 이미 쓴 글: 같은 글은 한 번만 실행합니다. 사용자에게 «! 명령» 을 다시 보내 달라고 하십시오" "$MB_JQ"
+           exit 0 ;;
+    esac
+    jq -cn --arg r "[쓰기 차단] # MOBILE-BANG 사용 기록을 남기지 못함(flock 없음 · 잠금 · 기록 실패 · 기록 자리 링크 · 하드링크 · 프롬프트 ts 이상) — 닫힘 처리" "$MB_JQ"
+    exit 0
+fi
+
 # WHY: 0.4 파이프-투-셸은 APPROVED 보다 **앞**에서 한 번만 (10라운드 Grok: APPROVED 복제본엔 래퍼가 없고 0.6 은 조기 exit 0 뒤라 헤더 "APPROVED 무관" 과 어긋났다)
+#    예외는 바로 위 # MOBILE-BANG 갈래 하나다(2026-12-21 결정 B2): 조건을 모두 만족한 표지 명령은 여기 오기 전에 통과로 끝난다.
 #    `|&` 허용, 래퍼 목록은 0.5 와 공유(xargs·builtin 포함), 셸명 경로 접두 허용. 스트림 실행은 검사 불가 → 파일로 저장 후 검토.
 #    인터프리터(python/perl/node/ruby/php)로의 파이프도 같은 원리로 무조건 차단 (11라운드 렌즈2: `curl … | python3` 는 정적 텍스트에 페이로드가 없다)
 #    허용은 **`.` 또는 `/` 를 포함한 파일·모듈 피연산자가 있을 때만**(`| python3 -m json.tool`·`| python3 script.py`·`| python3 -W ignore x.py`).
@@ -682,9 +872,10 @@ if printf '%s\n' "$FIRST" | grep -qE '^# APPROVED([[:space:]]|$)'; then
     # NEVER: 감사 원장 자체를 겨누는 명령은 APPROVED 가 있어도 통과시키지 않는다(6라운드 Grok: `# APPROVED` + `rm _audit/approved-commands.log` 로 원장 소거).
     # 동사 무관 (7라운드 Grok: cp /dev/null·python -c open('w')·ln 으로 우회) — 원장 경로를 언급하는 APPROVED 명령은 전부 거부(읽기는 APPROVED 없이 하면 된다)
     # 2026-11-16 사용자 결정(«승인 Bash 도 막기»): _evolve/ 의 스크립트 전용 원장 4종(candidates·crosscheck·prompts·t41-ledger, 각 .lock 포함)도 같은 취급.
+    # 2026-12-21: # MOBILE-BANG 사용 기록(mobile-bang.log · .lock)도 이름만으로 막는다. 정규식 LEDGER_RE 는 # MOBILE-BANG 갈래와 함께 쓴다.
     # _evolve/ 의 다른 파일(harness-opt-plan-*.md·quiz/ 등)은 막지 않는다. 읽기 명령은 원래 APPROVED 없이 하면 되므로 영향 없음.
     # t41-ledger.sh add 같은 스크립트 내부 쓰기는 APPROVED 명령이 아니라 이 검사를 지나지 않는다. 복구는 사용자가 터미널에서 직접.
-    if echo "$CMD" | grep -qE '_audit/|approved-commands\.log|agent-spawn\.log|_audit/history\.md|history\.md|_evolve/(candidates\.(tsv|lock)|crosscheck\.(tsv|lock)|prompts\.(jsonl|lock)|t41-ledger\.(jsonl|lock))'; then
+    if echo "$CMD" | grep -qE "$LEDGER_RE"; then
         jq -cn --arg r "[쓰기 차단] 감사 원장(_audit/)·_evolve 스크립트 전용 원장(candidates·crosscheck·prompts·t41-ledger) 경로가 든 명령은 # APPROVED 로 실행할 수 없음(읽기는 APPROVED 없이, 정리는 사용자가 터미널에서 직접)" \
             '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
         exit 0

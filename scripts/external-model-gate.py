@@ -32,6 +32,22 @@
   xhigh 호출은 Bash 10분 한도 때문에 `setsid bash 래퍼.sh &` 로 백그라운드 기동하는 관행이 정착돼 있다.
   명령 위치 토큰이 위 대상이 아니고 실재하는 셸 래퍼 파일(.sh 확장자 또는 #! 셔뱅, 256KB 이하)이면
   그 파일의 주석 아닌 각 논리행을 1단계만 재분류한다. 줄 끝 백슬래시 연속행은 한 논리행으로 합친 뒤 본다.
+  래퍼 안 `codex exec` 의 CODEX_HOME 은 그 논리행의 `CODEX_HOME=` 접두가 먼저이고, 없으면 같은 파일 앞쪽의
+  한 줄짜리 `export CODEX_HOME=<값>` 줄 가운데 마지막 것의 값이다. 순수 export 한 줄이 아닌데 CODEX_HOME 을 적은 줄이 있으면
+  그 줄부터(같은 줄의 codex 포함) export 값은 판정 불능(거부)이다. export 값을 받는 codex 줄의 접두도 아래 허용 목록 안이어야 한다.
+
+■ 격리 CODEX_HOME (2026-12-20, 의뢰서 intent/2026-12-18-harness-sync-skill.md 개정 1 결정 Z4 · D8 · D2)
+  REQUIRE_ISOLATED_CODEX_HOME 이 참이면 `codex exec`(와 `codex exec resume`)는 같은 세그먼트 앞의 `CODEX_HOME=<절대 경로>`
+  (`env CODEX_HOME=…` 포함)가 있어야 한다. 그 폴더는 하네스 규칙이 실리지 않는 고정 격리 홈 ~/codex-exchange/.home 이어야 한다:
+  ~/.codex 와 같지 않고 ~/workspace/.codex 밖, realpath 가 고정 격리 홈과 같음, 소유자가 현재 uid 이고 그룹 · 기타 쓰기 권한 없음,
+  위험 파일(AGENTS.md · AGENTS.override.md · config.toml · hooks.json · hooks/ · skills/ 안의 .system 밖 항목) 없음,
+  auth.json 은 원본(~/.codex/auth.json 의 realpath)을 가리키는 링크. 준비는 scripts/codex-iso-home.sh prepare.
+  같은 세그먼트에 CODEX_HOME 할당이 둘 이상이거나 `-u CODEX_HOME` 처럼 다른 꼴로 적혔거나, 할당과 codex 사이에
+  허용 목록(setsid · nohup · `timeout <기간>` · 옵션 없는 env 와 그 뒤 VAR=값) 밖의 토큰이 하나라도 있으면 판정 불능(거부)이다.
+  환경을 비우는 꼴(env -i 변형 · exec -c · setpriv --reset-env · su · runuser · sudo 등)을 글자로 따라가지 않고 허용 목록으로 닫는다.
+  codex 플러그인(codex-companion.mjs) 경로는 이 규칙을 받지 않는다: broker 가 작업 폴더마다 하나 떠서 재사용되고 그 app-server 는
+  broker 를 띄운 때의 환경으로 돌아(플러그인 1.0.6 lib/broker-lifecycle.mjs ensureBrokerSession), 명령 앞 CODEX_HOME 이 격리를 보장하지 못한다.
+  그 경로는 하네스 설정이 실린 채로 돈다.
 
 ■ 분류 규칙
   · 접두 명령의 옵션(`bash -e 래퍼.sh`·`nohup setsid bash -x …`): 접두를 걷어낸 뒤 `-` 로 시작하는 토큰을 건너뛴다.
@@ -55,6 +71,10 @@
     · 접두 제거 목록 밖의 명령을 앞에 세우는 경우(목록: bash·sh·nohup·time·env·exec·setsid·nice·timeout·stdbuf·ionice·taskset·command·sudo·doas — basename 비교, 소괄호·중괄호 묶음은 벗김, 접두 뒤 옵션 값은 첫 codex·grok-ask.sh·node 토큰부터 다시 본다).
     · 변수로 조립한 명령 이름(`C=grok-ask.sh; bash "$C"` 처럼 실행 시점에야 이름이 정해지는 것).
     · 상대 경로로 적힌 래퍼. 적힌 그대로 파일을 열기 때문에 훅의 실행 디렉터리가 다르면 못 연다.
+    · 래퍼 안 `export CODEX_HOME=…` 줄이 조건문 · 함수 안에 있어 실제로는 실행되지 않는 경우. 줄 꼴만 보고 앞쪽 줄이면 인정한다.
+    · 래퍼 안에서 source · eval 이나 이름을 조립한 export(`export "$N"=…`)로 CODEX_HOME 을 바꾸는 경우. 글자 «CODEX_HOME» 이 없는 줄은 보지 않는다.
+    · 검사 뒤 실행 전에 다른 프로세스가 ~/codex-exchange/.home 안을 바꾸는 경우. 소유자 · 권한 검사(남이 쓸 수 없는 폴더)로 줄이지만 닫지는 못한다.
+    · Codex 가 CODEX_HOME 과 상관없이 읽는 ~/.agents/skills 와 작업 폴더 조상들의 .agents/skills. 격리 홈으로는 막지 못한다.
   이 게이트는 «매번 기억해서 지킨다» 대신 서는 1차 방어선이지 우회 불가 통제가 아니다.
   우회 의도가 있으면 뚫리며, 뚫리는 경로를 위에 적어 두는 것이 목적이다.
 
@@ -94,6 +114,12 @@ DEADLINE_S = 50.0   # WHY: settings.json 훅 timeout(60초)보다 짧게 — 사
 # WHY: Grok 기록은 끝에서 이만큼만 읽는다(plan-confirm-gate.py SCAN_LIMIT_BYTES 와 같은 64MB). 앞이 잘리면 더 오래된 사용자 글 · 답만 빠지므로
 # 마지막 사용자 글을 못 찾거나 그 뒤 답의 질문 호출을 못 찾아 막는 쪽으로만 틀린다.
 GROK_SCAN_LIMIT_BYTES = 64 * 1024 * 1024
+# WHY: 2026-12-20 결정 Z4(intent/2026-12-18-harness-sync-skill.md 개정 1). 계획 docs/superpowers/plans/2026-12-20-harness-sync.md 4.1 절 C5 점검이 이 값을 읽는다.
+REQUIRE_ISOLATED_CODEX_HOME = True
+# REF: 목록은 계획 7절 · U2 명세의 «위험 파일»(skills/ 는 codex_home_problem 이 따로 본다). 전역 지시 파일 근거는 codex-rs/codex-home/src/instructions/mod.rs
+ISO_RISK_NAMES = ("AGENTS.md", "AGENTS.override.md", "config.toml", "hooks.json", "hooks")
+HOME_AMBIGUOUS = "<판정 불능>"
+ISO_HOME_REL = "codex-exchange/.home"   # WHY: scripts/codex-iso-home.sh 의 ISO 와 같은 자리(2026-12-20 U2 검수 S1)
 
 
 def deny(reason: str) -> None:
@@ -124,6 +150,12 @@ def _logical_lines(text: str):
 
 
 def _segments(cmd: str):
+    for _prefix, toks in _segments_p(cmd):
+        yield toks
+
+
+def _segments_p(cmd: str):
+    # WHY: 걷어 낸 접두 토큰을 함께 내야 같은 세그먼트의 CODEX_HOME= 할당을 읽는다(접두 제거가 VAR= 토큰을 지운다, 2026-12-20 Z4).
     # WHY: 단일 `&`(백그라운드)도 구분자다(2026-10-02 I: `sleep 1 & codex exec …` 의 codex 가 sleep 의 인자로 묻혔다). `2>&1`·`&>`·`|&` 의 `&` 는 구분자가 아니다.
     # 따옴표 안의 `|` 도 구분자로 자르는 기존 동작은 그대로다: `grep "a|codex exec" f` 가 전송으로 오분류되는 닫힘 방향 오탐을 알고 둔다.
     for seg in re.split(r"\s*(?:&&|\|\||\|&|;|\||(?<![>&])&(?![>&])|\n)\s*", "\n".join(_logical_lines(cmd))):
@@ -135,6 +167,7 @@ def _segments(cmd: str):
             toks = shlex.split(seg, posix=True)
         except ValueError:
             toks = [t.strip("\"'") for t in seg.split()]
+        full = list(toks)
         stripped = False
         while toks:
             # WHY: 실행 파일은 basename 으로 비교한다(`/usr/bin/env`·`/usr/bin/sudo` — 2026-10-01 P6 보안 재검수 H)
@@ -153,13 +186,13 @@ def _segments(cmd: str):
                 continue
             break
         if toks:
-            yield toks
+            yield full[:len(full) - len(toks)], toks
             # WHY: 접두를 걷은 뒤에도 head 가 호출 이름이 아니면(`env -u X codex exec` 의 X 같은 옵션 값) 첫 호출 이름 토큰부터 한 번 더 낸다.
             # 판정이 애매하면 전송으로 본다(D3, docs/superpowers/plans/2026-10-01-harness-structural-redesign.md) — 그래서 원래 목록도 위에서 그대로 냈다(래퍼 파일 head 판정 보존).
             if stripped and os.path.basename(toks[0]) not in LAUNCHERS:
                 for i, t in enumerate(toks):
                     if os.path.basename(t) in LAUNCHERS:
-                        yield toks[i:]
+                        yield full[:len(full) - len(toks) + i], toks[i:]
                         break
 
 
@@ -263,7 +296,86 @@ def prompt_secret_names(prompts):
     return [name for name, rx in PROMPT_SECRET_PATTERNS if re.search(rx, blob)]
 
 
-def _classify_tokens(toks):
+def _prefix_keeps_env(toks):
+    # WHY: 2026-12-20 U2 검수 반송(security · reviewer): 환경을 비우는 꼴을 글자로 막으면 `env -iu X` · `env --ignore-e` · `exec -c` ·
+    # setpriv --reset-env · su · runuser 처럼 표기 변형이 샌다. 그래서 환경을 그대로 넘기는 것이 확실한 접두만 허용 목록으로 둔다.
+    i = 0
+    while i < len(toks):
+        name = os.path.basename(toks[i])
+        if name in ("setsid", "nohup"):
+            i += 1
+        elif name == "timeout" and i + 1 < len(toks) and DURATION_RX.match(toks[i + 1]):
+            i += 2
+        elif name == "env":
+            i += 1
+            while i < len(toks) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[i]):
+                i += 1
+        else:
+            return False
+    return True
+
+
+def codex_home_from_prefix(prefix):
+    # NEVER: 할당 뒤 접두가 허용 목록(setsid · nohup · timeout <기간> · 옵션 없는 env 와 VAR=값) 밖이면 codex 가 받는 값을 확정할 수 없어 인정하지 않는다.
+    idx = [i for i, t in enumerate(prefix) if t.startswith("CODEX_HOME=")]
+    if not idx and not any("CODEX_HOME" in t for t in prefix):
+        return None
+    if len(idx) != 1 or sum("CODEX_HOME" in t for t in prefix) != 1 or not _prefix_keeps_env(prefix[idx[0] + 1:]):
+        return HOME_AMBIGUOUS
+    return prefix[idx[0]].split("=", 1)[1]
+
+
+def iso_home_owner_problem(path):
+    st = os.lstat(path)
+    if st.st_uid != os.getuid():
+        return f"폴더 {path} 의 소유자(uid {st.st_uid})가 현재 사용자가 아니다"
+    if st.st_mode & 0o022:
+        return f"폴더 {path} 에 그룹 · 기타 쓰기 권한이 있다({oct(st.st_mode & 0o777)})"
+    return None
+
+
+def codex_home_problem(value):
+    if value is None:
+        return "가 없다"
+    if value == HOME_AMBIGUOUS:
+        return ("를 판정할 수 없다(할당이 둘 이상 · `-u CODEX_HOME` · 할당 뒤 허용 목록 밖 접두(env 옵션 · sudo · exec 등), "
+                "또는 래퍼에서 export 뒤 CODEX_HOME 을 다른 꼴로 건드림)")
+    if not value or re.search(r"""[\s;|&$`"'\\*?\[\]{}()<>!~]""", value):
+        return f"값 «{value[:80]}» 에 전개 · 구분 문자가 있다"
+    if not value.startswith("/"):
+        return f"값 «{value[:80]}» 이 절대 경로가 아니다"
+    real = os.path.realpath(value)
+    repo = os.path.realpath(HOME / "workspace/.codex")
+    if real == os.path.realpath(HOME / ".codex") or real == repo or real.startswith(repo + os.sep):
+        return f"가 하네스 규칙이 실리는 Codex 홈({real})이다"
+    fixed = os.path.realpath(HOME / ISO_HOME_REL)
+    # WHY: 2026-12-20 U2 검수 S1: 격리 홈은 prepare 가 만드는 한 곳만 인정한다(게이트 · codex-iso-home.sh 같은 기준).
+    if real != fixed:
+        return f"가 고정 격리 홈({fixed})이 아니다(실경로 {real})"
+    if not os.path.isdir(real):
+        return f"폴더 {real} 이 없다"
+    owner = iso_home_owner_problem(real)
+    if owner:
+        return owner
+    home = Path(real)
+    bad = [n for n in ISO_RISK_NAMES if os.path.lexists(home / n)]
+    skills = home / "skills"
+    if os.path.lexists(skills):
+        if skills.is_symlink() or not skills.is_dir():
+            bad.append("skills")
+        else:
+            # WHY: Codex 는 시작할 때 내장 스킬을 $CODEX_HOME/skills/.system 에 스스로 깐다(codex-rs/skills/src/lib.rs SYSTEM_SKILLS_DIR_NAME, 이 서버 ~/.codex/skills 도 .system 하나뿐).
+            bad += [f"skills/{e.name}" for e in skills.iterdir() if e.name != ".system" or e.is_symlink() or not e.is_dir()]
+    if bad:
+        return f"폴더 {real} 에 규칙 · 설정 파일이 있다({', '.join(sorted(bad))})"
+    auth = home / "auth.json"
+    orig = os.path.realpath(HOME / ".codex/auth.json")
+    if not auth.is_symlink() or os.path.realpath(auth) != orig or not os.path.isfile(orig):
+        return f"폴더 {real} 의 auth.json 이 원본({orig})을 가리키는 링크가 아니다"
+    return None
+
+
+def _classify_tokens(toks, prefix=()):
 
     def val(flag_names, default=None):
         found = []
@@ -279,9 +391,9 @@ def _classify_tokens(toks):
 
     head = os.path.basename(toks[0])
     if head == "grok-ask.sh":
-        return ("grok", val(["--model"], "grok-4.7"), val(["--effort"], "xhigh"), str(EXCHANGE), True)
+        return ("grok", val(["--model"], "grok-4.7"), val(["--effort"], "xhigh"), str(EXCHANGE), True, None)
     if head == "gen_gptimg.sh":
-        return ("gptimg", val(["--model"]), val(["--effort"]), None, True)
+        return ("gptimg", val(["--model"]), val(["--effort"]), None, True, None)
     opts = _codex_exec_options(toks) if head == "codex" else None
     if opts is not None:
         # WHY: 2026-10-01 P6 검수: `codex -C /x exec hi`·`codex --cd /x -m m exec hi`·별칭 `e` 처럼 전역 옵션이 앞서도 exec 이다.
@@ -302,11 +414,11 @@ def _classify_tokens(toks):
                 eff = m.group(1)
         # WHY: §0: `-s read-only` 없는 호출도 금지다(판정 불능=거부). 값은 main 이 거부 문구에 쓴다.
         return ("codex-exec", val(["-m", "--model"]), eff, val(["-C", "--cd"]),
-                val(["-s", "--sandbox"]) == "read-only")
+                val(["-s", "--sandbox"]) == "read-only", codex_home_from_prefix(prefix))
     # WHY: 2026-10-01 감사: task 만 보면 /codex:review·adversarial-review·transfer 가 게이트·사전검사 없이 나간다. 전부 전송이다.
     if head == "node" and len(toks) > 2 and os.path.basename(toks[1]) == "codex-companion.mjs" \
             and any(s in toks[2:] for s in PLUGIN_SEND_SUBCMDS):
-        return ("codex-plugin", val(["--model"]), val(["--effort"]), None, True)
+        return ("codex-plugin", val(["--model"]), val(["--effort"]), None, True, None)
     return None
 
 
@@ -336,21 +448,33 @@ def _classify_wrapper_file(head_tok):
     if not (p.suffix == ".sh" or (lines and lines[0].startswith("#!"))):
         return []
     hits = []
+    exported = None
     for line in lines:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        for toks in _segments(line):
-            hit = _classify_tokens(toks)
+        # NEVER: CODEX_HOME 을 건드리는 줄은 그 줄을 분류하기 전에 판정 불능으로 둔다. 뒤에 두면 같은 줄의
+        # `unset CODEX_HOME; codex exec` · `export CODEX_HOME=~/.codex; codex exec` 가 앞 export 값으로 통과한다(2026-12-20 U2 검수 B2).
+        if "CODEX_HOME" in line:
+            m = re.fullmatch(r"export\s+CODEX_HOME=(\S+)", line)
+            try:
+                toks = shlex.split(line) if m else []
+            except ValueError:
+                toks = []
+            exported = toks[1].split("=", 1)[1] if len(toks) == 2 else HOME_AMBIGUOUS
+        for prefix, toks in _segments_p(line):
+            hit = _classify_tokens(toks, prefix)
             if hit:
+                if hit[0] == "codex-exec" and hit[5] is None:
+                    hit = hit[:5] + (exported if exported is None or _prefix_keeps_env(prefix) else HOME_AMBIGUOUS,)
                 hits.append(hit)
     return hits
 
 
 def classify_all(cmd: str):
     hits = []
-    for toks in _segments(cmd):
-        hit = _classify_tokens(toks)
+    for prefix, toks in _segments_p(cmd):
+        hit = _classify_tokens(toks, prefix)
         if hit:
             hits.append(hit)
             # WHY: 하네스 실경로의 gen_gptimg.sh 는 안쪽(-s workspace-write 의 codex exec)을 다시 읽지 않는다. 같은 이름의 다른 파일(2026-10-01 감사)은 안쪽도 본다.
@@ -594,7 +718,7 @@ def main() -> None:
             deny(f"[외부 모델 게이트] {bad_cfg}. 허용: model_reasoning_effort 류 모델 키·mcp_servers.<이름>.enabled=false·sandbox_mode=read-only "
                  "(rules-lazy/codex-model-gate.md §0, 상수 CODEX_CONFIG_OK).")
 
-    for kind, model, effort, reach, sandbox_ok in hits:
+    for kind, model, effort, reach, sandbox_ok, codex_home in hits:
         if not model or not effort:
             deny(f"[외부 모델 게이트] {kind}: 명령에 모델·effort 가 없다. 사용자에게 보기로 질문한 뒤 답을 명령에 명시하라.")
         # WHY: 2026-10-01 감사: `cd X && codex exec …`(-C 없음)는 cd 를 추적하지 않아 훅 cwd 를 검사하게 되고, 실제 codex 루트는
@@ -608,6 +732,13 @@ def main() -> None:
         if kind == "codex-exec" and not sandbox_ok:
             deny("[외부 모델 게이트] codex exec 에 `-s read-only`(--sandbox read-only)가 없다. 읽기 전용 샌드박스를 못박지 않은 호출은 금지다"
                  "(rules-lazy/codex-model-gate.md §0 «이 두 플래그를 뺀 호출은 금지»). `-C <깨끗한 폴더> -s read-only` 를 명시해 다시 실행하라.")
+        problem = codex_home_problem(codex_home) if kind == "codex-exec" and REQUIRE_ISOLATED_CODEX_HOME else None
+        if problem:
+            deny(f"[외부 모델 게이트] codex exec 의 CODEX_HOME {problem}. 교차검증 codex 는 하네스 규칙이 실리지 않는 격리 홈에서만 부른다"
+                 "(rules-lazy/codex-model-gate.md §0). `bash ~/.claude/scripts/codex-iso-home.sh prepare` 가 낸 절대 경로를 "
+                 "같은 세그먼트 앞에 `CODEX_HOME=<그 경로> codex exec …` 꼴로 붙여 다시 실행하라($HOME · ~ 는 훅이 풀지 않는다). "
+                 "할당과 codex 사이에는 setsid · nohup · `timeout <기간>` · 옵션 없는 env 만 둘 수 있다. "
+                 "래퍼는 파일 안 그 줄의 접두나 앞쪽 한 줄짜리 `export CODEX_HOME=<절대 경로>` 로 적는다.")
 
     # WHY: 2026-10-17 Codex 반례: 트리는 사전검사하지만 프롬프트 본문은 안 봤다. 비밀값 꼴 문자열이 본문에 있으면 막는다.
     # 위치 인자만 뽑지 않고 명령 전체를 훑는다(2026-10-17 Codex 2차): 분류기는 따옴표 안의 `;` 에서도 조각을 내고(`"review; sk-…"`)
@@ -628,7 +759,7 @@ def main() -> None:
         return (model.lower() in low,
                 re.search(rf"(?<![a-z]){re.escape(effort.lower())}(?![a-z])", low) is not None)
 
-    for kind, model, effort, _reach, _sb in hits:
+    for kind, model, effort, _reach, _sb, _home in hits:
         ok_model, ok_effort = matches(msg, model, effort)
         if not (ok_model and ok_effort) and answers:
             ok_model, ok_effort = matches(" ".join(answers), model, effort)
@@ -643,7 +774,7 @@ def main() -> None:
     if not PREFLIGHT.is_file():
         deny(f"[외부 모델 게이트] preflight 스크립트 없음: {PREFLIGHT}")
     reaches = []
-    for _kind, _model, _effort, reach, _sb in hits:
+    for _kind, _model, _effort, reach, _sb, _home in hits:
         if _kind == "gptimg":
             continue
         reach = reach or inp.get("cwd") or os.getcwd()

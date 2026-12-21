@@ -517,3 +517,56 @@ def test_usage_errors(home):
     assert run(home, "claim", A, "--other", B)[0] == 1
     assert run(home, "defer", "1", "day", "--who", A)[0] == 1
     assert run(home, "bogus")[0] == 1
+
+
+# REF: 2026-12-17 사용자 지시 «families.jsonl 은 변경사항 생기면 자동으로 커밋» — done 이 monthly.jsonl 을 쓴 직후 audit-history-autocommit.sh 를 백그라운드로 한 번 부른다.
+def fake_autocommit(home, body="exit 0"):
+    d = home / ".claude" / "scripts"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "audit-history-autocommit.sh").write_text(f'#!/usr/bin/env bash\necho x >> "{home}/autocommit.marks"\n{body}\n', encoding="utf-8")
+    return home / "autocommit.marks"
+
+
+def wait_marks(marks):
+    end = time.monotonic() + 5
+    while time.monotonic() < end and not marks.exists():
+        time.sleep(0.05)
+    time.sleep(0.3)
+    return len(marks.read_text().split()) if marks.exists() else 0
+
+
+def raw_done(home):
+    r = subprocess.run([sys.executable, "-I", SCRIPT, "done"], check=False, env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=30)
+    return r.returncode, json.loads(r.stdout)["state"], r.stderr
+
+
+def test_done_without_autocommit_script_is_a_silent_noop(home):
+    overdue(home)
+    assert raw_done(home) == (0, "ok", "") and len(monthly_log(home)) == 1
+    assert not (home / ".claude" / "scripts").exists()
+
+
+@pytest.mark.parametrize("body", ["exit 0", "exit 1"])
+def test_done_runs_autocommit_script_once_and_keeps_result(home, body):
+    overdue(home)
+    marks = fake_autocommit(home, body)
+    assert raw_done(home) == (0, "ok", "")
+    assert wait_marks(marks) == 1 and len(monthly_log(home)) == 1
+
+
+def test_failed_done_or_blocked_log_does_not_call_autocommit(home):
+    overdue(home)
+    marks = fake_autocommit(home)
+    fd = os.open(home / ".claude" / "_usage" / "feedback-review.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        assert run(home, "done")[0] == 4
+    finally:
+        os.close(fd)
+    assert wait_marks(marks) == 0
+    (home / ".claude" / "_audit").mkdir()
+    (home / "outside").mkdir()
+    (home / ".claude" / "_audit" / "feedback-log").symlink_to(home / "outside")
+    rc, state, err = raw_done(home)
+    assert (rc, state) == (0, "ok") and err.count("feedback_log: 기록 실패(") == 1
+    assert wait_marks(marks) == 0

@@ -61,12 +61,16 @@
 # append-only 기대 파일과 줄 형식 (정본 — 룰·스킬 산문은 이 표를 복제하지 않는다. 실제 파일 형식 실측 기준):
 #   */_audit/agent-spawn.log        ^[^\t]+\t(pre|post)\t
 #   */_audit/approved-commands.log  ^[^\t]+\t[0-9a-f]{64}\t[0-9]+\t
+#   */_audit/mobile-bang.log        ^[^\t]+\t[0-9a-f]{64}\t[A-Za-z0-9_-]{1,8}\t[^\t]+\t[A-Za-z0-9._:+-]{1,128}$ (ISO 시각 · 본문 sha256 · 세션 앞 8자 · 프롬프트 ts · 턴 시작 uuid,
+#                                   scripts/bash-write-check.sh 의 # MOBILE-BANG 갈래. 2026-12-21 spec H3 전의 4칸 줄은 새로 붙으면 형식 밖으로 본다)
+#                                   한계(spec G8, 2026-12-21): 검사 창 안에서 이 파일이나 _audit/mobile-bang.lock 이 처음 생기면 «허용 밖» 이 한 번 난다(approved-commands.log 와 같은 처지, W13_EXEMPT 에 넣지 않음)
 #   */_audit/history.md             ^(#{2,3} 20YY-MM-DD 헤더 | "- " | "  " | "|" | "**" | "T41: " | "> " | 빈 줄)
 #   */_evolve/crosscheck.tsv        ^[^\t]+\t[^\t]+\t[0-9]+\t[0-9]+\t
 #   $HOME/.claude/projects/<프로젝트>/<세션>.jsonl · $HOME/.claude/projects/<프로젝트>/<세션>/subagents/<이름>.jsonl   ^\{.*"type":
 #                                   (이 두 깊이만 transcript 다. 그 밖의 `projects/…jsonl` 은 일반 파일 — 3차 보완)
 #   아래는 하네스 홈 정확 경로만(런타임 기록). tree 에 없던 이 파일이 창 안에 새로 생기면 허용 접두 대신 형식 검사만 한다(INFO, 기록기가 처음 쓰는 경우):
-#   $HOME/.claude/_evolve/prompts.jsonl            키가 ts · cwd · prompt 뿐인 한 줄 JSON(scripts/prompt-log.sh:53 의 jq 키 순서). 5000줄 넘으면 3000줄로 회전 → 크기 감소 FAIL(회전 안내 붙임)
+#   $HOME/.claude/_evolve/prompts.jsonl            키가 ts · cwd · session_id · lossy · prompt 인 한 줄 JSON 또는 회전 전에 남은 옛 꼴 ts · cwd · prompt(scripts/prompt-log.sh 의 jq 키 순서).
+#                                                  session_id 는 빈 값이나 영문 · 숫자 · _ · - 64자 이하, lossy 는 true · false. 5000줄 넘으면 3000줄로 회전 → 크기 감소 FAIL(회전 안내 붙임)
 #   $HOME/.claude/_usage/propagate/pending.jsonl   키가 ts(숫자, 초 · 현재 시각 이하) · hash(9~40자) · subject · author(빈 값 또는 UUID) 뿐인 JSON + hash 가 하네스 저장소 HEAD 의 조상인 커밋
 #                                                  + subject 가 그 커밋 제목 앞 200자와 같음(scripts/propagate-queue.sh:85,104). git 이 없거나 저장소가 아니면 FAIL. 500줄 넘으면 회전
 #   $HOME/.claude/_usage/propagate/held.jsonl      pending 과 같은 줄 검사(커밋 훅의 보류, 2026-11-24 개정 3). main 의 release 가 비우면 크기 감소 FAIL(안내 붙임)
@@ -123,6 +127,7 @@ ao_kind() {
         "$HOMEC/_audit/oversight.tsv") echo oversight ;;
         */_audit/agent-spawn.log) echo spawnlog ;;
         */_audit/approved-commands.log) echo approved ;;
+        */_audit/mobile-bang.log) echo mobilebang ;;
         */_audit/history.md) echo history ;;
         */_evolve/crosscheck.tsv) echo crosscheck ;;
         *) echo "" ;;
@@ -153,7 +158,8 @@ line_ok() {
         history)    printf '%s\n' "$2" | grep -qE '^(#{2,3} 20[0-9]{2}-[0-9]{2}-[0-9]{2}|- |  |\||\*\*|T41: |> |$)' ;;
         crosscheck) printf '%s\n' "$2" | grep -qE $'^[^\t]+\t[^\t]+\t[0-9]+\t[0-9]+\t' ;;
         transcript) printf '%s\n' "$2" | grep -qE '^\{.*"type":' ;;
-        prompts)    printf '%s\n' "$2" | grep -qE '^\{"ts":"[^"]*","cwd":"([^"\\]|\\.)*","prompt":"([^"\\]|\\.)*"\}$' ;;
+        prompts)    printf '%s\n' "$2" | grep -qE '^\{"ts":"[^"]*","cwd":"([^"\\]|\\.)*",("session_id":"[A-Za-z0-9_-]{0,64}","lossy":(true|false),)?"prompt":"([^"\\]|\\.)*"\}$' ;;
+        mobilebang) printf '%s\n' "$2" | grep -qE $'^[^\t]+\t[0-9a-f]{64}\t[A-Za-z0-9_-]{1,8}\t[^\t]+\t[A-Za-z0-9._:+-]{1,128}$' ;;
         pending|held) pending_line_ok "$2" ;;
         plancg)     printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^\t]+\t[^\t]*\t[^\t]*\t등록 전 시작 세션이라 막지 않음: [^\t]*$' ;;
         ntfysend)   printf '%s\n' "$2" | grep -qE $'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z(\t[^\t]*){5}$' ;;

@@ -1,6 +1,6 @@
 # Codex 모델·Effort 선택 게이트
 
-> **로드 시점**: codex 위임 직전 — 사용자가 `/codex:rescue` 입력, main이 `codex:codex-rescue` spawn, 또는 직접 `codex exec` 사용 시 (agent-routing § 소집 도구 선택 기준에서 진입)
+> **로드 시점**: codex 위임 직전 — 직접 `codex exec` 사용 시 (agent-routing § 소집 도구 선택 기준에서 진입)
 > **원칙 (2026-07-10 사용자 결정, 2026-09-28 단위 재정의)**: **작업 사이클마다** 모델·effort를 보기로 물어본다 — 원하는 모델이 사이클마다 다를 수 있으므로 mem0 기억으로 질문을 생략하지 않는다. `~/.codex/config.toml`의 기본값은 같은 날 제거됨(기본값이 있으면 "안 묻고 기본값 실행"이 조용히 일어나기 때문 — 게이트가 항상 명시 전달하므로 기본값 무의존). **사이클** = 실제 사용자 메시지 하나가 촉발해 그록·코덱스를 여러 번 부르고 최종 보고로 끝나는 구간(§2.1 예외 참조) — 개별 호출 단위가 아니다.
 
 ## §0 실행 컨텍스트 사전 검사 (MANDATORY — 2026-08-25 실사고로 신설)
@@ -14,12 +14,13 @@
 **절차 (3단 모두 필수)**
 
 1. **트리 검사**: `python3 ~/.claude/scripts/external_send_preflight.py <작업디렉터리>` — 차단 0건이어야 진행. UID·DB 접속 문자열·개인키·AWS 키·자격증명 대입을 잡는다. 차단이 나오면 보내지 말고 폴더를 바꾼다.
-2. **작업 루트 못박기**: `codex exec ... -C <깨끗한 폴더> -s read-only` — `--cd` 없이 돌리면 **현재 폴더가 루트**가 된다. 이 두 플래그를 뺀 호출은 금지.
+2. **격리 홈과 작업 루트 못박기**: 먼저 `bash ~/.claude/scripts/codex-iso-home.sh prepare` 로 격리 홈을 준비하고, 그것이 낸 절대 경로를 같은 명령 앞에 붙여 `CODEX_HOME=<그 절대 경로> codex exec ... -C <깨끗한 폴더> -s read-only` 로 부른다. `--cd` 없이 돌리면 **현재 폴더가 루트**가 된다. 격리 접두와 이 두 플래그를 뺀 호출은 금지.
+   - **격리 홈 (2026-12-20 변경, 의뢰서 `intent/2026-12-18-harness-sync-skill.md` 개정 1 결정 Z4 · D8 · D2)**: `~/.codex` 가 하네스 저장소를 가리키면 그 홈의 `AGENTS.md` · 설정 · 훅 · 스킬이 모든 codex 호출에 실리므로 교차검증은 규칙이 없는 고정 홈 `~/codex-exchange/.home`(0700)에서만 부른다. 그 홈의 `auth.json` 은 원본 로그인 파일을 가리키는 링크이고 복사하지 않는다(토큰 갱신이 원본에 그대로 쓰인다). `AGENTS.md` · `AGENTS.override.md` · `config.toml` · `hooks.json` · `hooks/` · `skills/` 안의 `.system`(Codex 가 스스로 까는 내장 스킬) 밖 항목이 생기면 준비 스크립트는 지우지 않고 종료 1 이고 훅도 거부한다. 사용자가 확인해 치운다. 훅은 이 고정 자리 하나만 인정하고, 그 폴더의 소유자가 현재 사용자이며 그룹 · 기타 쓰기 권한이 없을 때만 통과시킨다. 부모 `~/codex-exchange` 는 그룹 쓰기 가능이라 다른 계정이 `.home` 을 먼저 만들 수 있다. 부모 권한을 좁힐지는 사용자가 정한다.
+   - **훅이 보는 꼴**: `CODEX_HOME=<절대 경로>` 또는 `env CODEX_HOME=<절대 경로>` 가 `codex exec`(와 `codex exec resume`)와 같은 세그먼트 앞에 있어야 한다. 훅은 `$HOME` · `~` 를 풀지 않으므로 절대 경로를 글자 그대로 적는다. `export CODEX_HOME=…; codex exec` 처럼 다른 세그먼트에 둔 꼴은 거부다. 할당과 `codex` 사이에는 `setsid` · `nohup` · `timeout <기간>` · 옵션 없는 `env`(뒤따르는 `VAR=값` 포함)만 둘 수 있다. 그 밖의 토큰(`env -i` 변형 · `exec -c` · sudo 등)이 하나라도 있으면 거부다. 래퍼 `.sh` 안에서는 그 줄의 접두나 파일 앞쪽 한 줄짜리 `export CODEX_HOME=<절대 경로>` 를 인정한다. export 값을 받는 줄의 접두도 같은 허용 목록 안이어야 하고, export 줄 뒤에 CODEX_HOME 을 다른 꼴로 건드린 줄이 있으면 그 줄부터 거부다.
    - **read-only 는 쓰기만 막는다**: 읽기 범위는 막지 않아 절대 경로로 폴더 밖을 읽을 수 있다(코덱스 `-s read-only`·그록 `--sandbox read-only` 공통, 그록 공식 문서 18-sandbox 표). 그래서 3번(깨끗한 폴더)과 1번(트리 검사)이 필요하며, 1번은 1차 점검이지 충분 조건이 아니다.
-   - **MCP·플러그인 끄기 (2026-09-28 사용자 결정 3-1)**: `~/.codex/config.toml` 에 mem0·tavily·context7 MCP 와 Atlassian·Linear 플러그인이 전역 등록돼 있어 모든 코덱스 세션에 열린다. 직접 exec 호출에는 아래를 붙인다. 서버별로 끄는 이유는 `-c 'mcp_servers={}'` 가 병합돼 무효이기 때문이다(`codex mcp list` 실측).
-     `-c mcp_servers.mem0.enabled=false -c mcp_servers.tavily.enabled=false -c mcp_servers.context7.enabled=false --disable apps --disable plugins`
-     config.toml 에 MCP 서버를 새로 등록하면 이 줄에도 추가한다. 확인은 같은 `-c` 를 붙인 `codex mcp list` 가 전부 `disabled` 인지 본다.
-   - **한계**: `/codex:rescue` 플러그인 경로는 app-server 를 이 설정 없이 띄우므로 MCP 가 열린 채로 돈다(플러그인 1.0.6 코드 확인).
+   - **MCP·플러그인 끄기 (2026-09-28 사용자 결정 3-1, 2026-12-20 격리 홈 반영)**: 격리 홈에는 `config.toml` 이 없어 MCP 서버가 등록되지 않는다. 그래서 `-c mcp_servers.<이름>.enabled=false` 는 붙이지 않는다. command · url 없는 서버 항목은 Codex 가 설정 오류(«invalid transport», `codex-rs/config/src/mcp_types.rs`)로 거부한다. 앱 · 플러그인 끄기 `--disable apps --disable plugins` 는 그대로 붙인다.
+   - **한계**: Codex 가 `CODEX_HOME` 과 상관없이 읽는 `~/.agents/skills` 와 작업 폴더 조상의 `.agents/skills` 도 격리 홈으로는 막지 못한다.
+   - `scripts/gen_gptimg.sh` 도 같은 격리 홈에서 codex 를 부른다(결정 D2).
 3. **필요한 것만 복사**: 민감 자료가 있는 폴더에서 직접 돌리지 않는다. 전용 폴더를 만들어 검토에 필요한 소스만 넣는다. 근거 번들(`docs/**/results/` 등)은 기본 제외.
 
 **경계**: 1번 통과는 "아는 위험 패턴이 없다"는 뜻이지 안전 보장이 아니다. 패턴에 없는 형태의 식별자는 못 잡는다.
@@ -27,8 +28,7 @@
 **검사 범위와 호출 형태 (2026-10-01 감사 반영)**
 - 사전검사는 파일 내용뿐 아니라 **파일·폴더 이름**과 목록 밖 확장자의 파일도 본다(식별자가 이름에 든 트리를 통과시키던 구멍을 막는 구현이 반영됐다: `external_send_preflight.py`. 폴더 심볼릭 링크도 «미검사» 로 세어 차단한다). 이름에 식별자가 든 파일은 깨끗한 폴더로 옮기지 말고 제외한다.
 - **`-C` 없는 `codex exec` 는 훅이 거부한다.** 작업 루트를 못박지 않으면 훅이 검사한 트리와 실제 루트가 달라지기 때문이다(`cd X && codex exec …` 도 같다). 위 절차 2번의 `-C <깨끗한 폴더>` 는 훅 통과용 옵션이 아니라 이 절의 필수 조건이다.
-- **`-C` 절대 경로·프롬프트 본문 비밀값 검사 (2026-10-17)**: `codex exec -C` 는 절대 경로만 허용하고(상대·`~`·`$HOME` 거부), 프롬프트 문자열도 고신뢰 비밀값 패턴(`sk-`·`AKIA`·`xox[bp]-`·`ntfy.sh/`·개인키)으로 훑어 걸리면 훅이 거부한다. 한계: 본문 검사는 명령문의 리터럴만 본다. `$(cat …)`·변수·stdin·분할 문자열·codex 플러그인 경유 프롬프트는 못 본다.
-- **플러그인 companion 의 하위 명령도 외부 전송이다**: `codex-companion.mjs` 의 `review`·`adversarial-review`·`transfer`(와 `task`)는 전부 작업 트리를 OpenAI 로 보내므로 같은 모델·effort 게이트(사이클당 1회)와 위 사전검사의 대상이다. 훅이 어떤 하위 명령까지 분류하는지와 무관하게 이 규칙을 적용한다.
+- **`-C` 절대 경로·프롬프트 본문 비밀값 검사 (2026-10-17)**: `codex exec -C` 는 절대 경로만 허용하고(상대·`~`·`$HOME` 거부), 프롬프트 문자열도 고신뢰 비밀값 패턴(`sk-`·`AKIA`·`xox[bp]-`·`ntfy.sh/`·개인키)으로 훑어 걸리면 훅이 거부한다. 한계: 본문 검사는 명령문의 리터럴만 본다. `$(cat …)`·변수·stdin·분할 문자열 프롬프트는 못 본다.
 
 **Grok 도 동일 적용**: 래퍼(`tools/grok-exchange/grok-ask.sh`)는 HOME 을 호출별 빈 폴더로 바꾸고 `--sandbox strict` 를 고정한다. 읽기 도구는 있지만 읽기 범위가 그 빈 폴더와 시스템 경로뿐이다. 예외를 두지 않는다 (`skills/grok/SKILL.md` Step 1.5 와 한 쌍).
 
@@ -57,7 +57,7 @@
 | Luna 5.6 | `gpt-5.6-luna` | 이전 세대 고속·저가($1/$6) — 단순 확인·빠른 왕복 |
 | 그 밖 | `gpt-5.5` 등 | Other로 직접 입력 (spark = `gpt-5.3-codex-spark`) |
 
-갱신 규약: `codex --version`·공식 모델 목록과 다르면 이 표를 먼저 갱신한다. 기준일 2026-11-19(GPT-6.2 Astra · Sol 발표 반영, 출처 openai.com/index/introducing-gpt-6-2-astra-sol · developers.openai.com/api/docs/models · developers.openai.com/codex/changelog, Codex 기본 창과 ultra 는 이 서버 `~/.codex/models_cache.json` 11-16 판). 새 모델을 표에 넣은 뒤에는 1) CLI 가 그 모델을 받는 버전인지 2) 플러그인 broker 가 CLI 업그레이드 뒤에 다시 떴는지(§2.1 의 2번)를 확인한다. 로컬 `~/.codex/models_cache.json` 의 `client_version` 이 설치된 CLI 보다 낮으면 옛 broker 가 목록을 받아 온 것이다(09-30 실측: 설치 0.156.1, 캐시 0.144.1, broker 08-25 기동).
+갱신 규약: `codex --version`·공식 모델 목록과 다르면 이 표를 먼저 갱신한다. 기준일 2026-11-19(GPT-6.2 Astra · Sol 발표 반영, 출처 openai.com/index/introducing-gpt-6-2-astra-sol · developers.openai.com/api/docs/models · developers.openai.com/codex/changelog, Codex 기본 창과 ultra 는 이 서버 `~/.codex/models_cache.json` 11-16 판). 새 모델을 표에 넣은 뒤에는 CLI 가 그 모델을 받는 버전인지(`codex --version`, 구버전이면 `npm i -g @openai/codex@latest`) 확인한다.
 
 **Grok 모델 (Grok 호출 시 Q1 보기, 2026-10-01 갱신)**: `grok-4.7`(기본)·`grok-4.6`. Grok 4.7 = 모델 ID `grok-4.7`, 2026-09 하순 공개, effort low·medium·high·xhigh, CLI 1.0.13 이상 필요(미만은 서버가 HTTP 426 으로 거부, 업데이트는 사용자 `grok update`).
 
@@ -83,23 +83,16 @@
 - **연결성 절단(선택)**: 질문이 여러 개면 작은 독립 질문으로 쪼개 전송 — 전체 그림의 재구성 가능성을 낮춘다 (쪼갰는지 여부는 최종 보고에 함께 적는다).
 - **한계 정직 고지**: 위장은 의도·맥락의 연결을 숨기는 것이지 전송된 골격 내용 자체의 서버 보존(§3.5)을 없애지 않는다 — 골격 그 자체가 신규성의 핵심이면 위장으로도 보호되지 않으므로, 그 경우 '취소 → 내부 검증'을 권한다.
 
-## §2 전달 규약 — 직접 exec 기본, 플러그인은 대체 (2026-11-12 사용자 결정, 종전 2026-07-10 플러그인 기본)
+## §2 전달 규약 — 직접 exec (2026-11-12 사용자 결정, 종전 2026-07-10 플러그인 기본)
 
-1. **기본 경로**: 직접 exec: `codex exec -m {모델} -c model_reasoning_effort="{effort}" -C <깨끗한 폴더> -s read-only --skip-git-repo-check <§0 절차 2번의 MCP·플러그인 끄기 줄> "{작업}"` (Bash `run_in_background` — 완료 시 자동 알림으로 감시됨, 폴링 불필요). §0 의 전송 사전검사를 먼저 통과해야 한다.
-2. **대체 수단 — 플러그인**: `/codex:rescue --model {모델} --effort {effort} {작업}`. app-server 가 §0 의 MCP 끄기 없이 떠 MCP 가 열린 채 돈다(§0 한계). 이를 사용자에게 알리고 **그 호출에서 사용자가 허용했을 때만** 쓴다. 허용은 결정 팝업 항목의 답이나 이번 요청문의 명시로만 인정하고 단답은 허용으로 보지 않는다(작업 추적·리뷰 게이트가 필요할 때). 플러그인 호출이 실패하면(모델 미지원·"requires a newer version"·effort 검증 거부 등 사유 불문) 1 로 전환하고 §2.1 진단을 제안한다.
-3. **공통**:
+> Codex 플러그인(codex@openai-codex)은 2026-12-20 사용자 결정 D2c 로 지웠다. 플러그인은 작업 폴더마다 재사용되는 broker 로 돌아 격리 홈을 적용할 수 없었다. 교차 검증은 1 의 직접 exec 로만 한다. 다시 설치하면 그 호출은 게이트(`scripts/external-model-gate.py` 의 플러그인 분류, 모델 · effort 만 확인)를 격리 없이 통과하므로 설치하지 않는다.
+
+1. **기본 경로**: 직접 exec. 먼저 `bash ~/.claude/scripts/codex-iso-home.sh prepare` 를 돌려 격리 홈 절대 경로를 받는다. 그다음 `CODEX_HOME=<그 절대 경로> codex exec -m {모델} -c model_reasoning_effort="{effort}" -C <깨끗한 폴더> -s read-only --skip-git-repo-check --disable apps --disable plugins "{작업}"` 으로 부른다. Bash `run_in_background` 로 돌리면 완료 때 자동 알림이 오므로 폴링하지 않는다. §0 의 전송 사전검사를 먼저 통과해야 한다. 격리 접두는 2026-12-20 결정 Z4 · D8 · D2 로 들어왔다(§0 절차 2번).
+2. **공통**:
    - (4) **결과 보고 형식(MANDATORY, 2026-09-02)**: Codex·Grok 답을 사용자에게 옮길 때는 `rules-lazy/answer-detail.md` § 외부 검증 결과 보고 형식 — `지표 용어표 → 요약 블록(표 + 본문 2줄) → 상세 대조표`, 지적 대조는 qa·security 포함 검수팀
    - (5) **호출 정책(2026-09-02 사용자 확정)**: 상시 외부 검증자는 Grok(`/grok`)이며 Codex는 **사용자가 명시 허용·지정한 건에만** 호출한다. 2026-08-25 «Codex 중단» 지시는 «명시 허용 시 재사용 가능»으로 바뀌었다. 허용 없이 Codex 를 먼저 제안하지 않는다(단 §2.3 교차 검토 질문은 예외이며 «예» 답이 그 건의 명시 허용이다)
-   - (6) **세션 이어쓰기(2026-09-02 사용자 결정)**: 이전 맥락과 이어지는 요청은 새 세션이 아니라 같은 세션을 재개한다. 직접 exec 경로는 `codex exec resume <세션 ID>`, 플러그인(허용 시)은 `/codex:rescue --resume`(`task-resume-candidate` 가 available:true 일 때), Grok 은 `grok-ask.sh --session <주제이름>`(ID 는 `~/grok-exchange/.sessions/`). 주제가 바뀌면 새 세션. 재개 호출도 모델·effort 게이트와 `external-model-gate.py` 훅의 대상이다
-4. **알려진 플러그인 한계**: effort `max`는 플러그인 검증 목록 밖(1.0.6 코드 확인)이라 플러그인 허용을 받았어도 max 는 1 로 간다 — 실패가 확정된 시도는 낭비다. 플러그인이 max를 지원하게 되면 이 항목 삭제.
-
-### §2.1 플러그인 경로 복구 진단 (2026-07-10 실측 — Terra·xhigh 라이브 검증)
-
-플러그인은 모델을 검증하지 않으므로(`normalizeRequestedModel` = alias 외 passthrough) "신모델 거부"의 진범은 항상 다른 곳이다:
-1. **CLI 버전**: `codex --version` — 구버전이면 `npm i -g @openai/codex@latest`
-2. **stale broker (업그레이드 후에도 거부되면 십중팔구 이것)**: 플러그인은 장수 broker 데몬(`app-server-broker.mjs` + `codex app-server`)을 상주시키는데, **CLI·플러그인을 업그레이드해도 이미 떠 있는 프로세스는 구버전 코드 이미지로 계속 서빙**한다 (신버전 companion도 기존 소켓에 재접속). 진단: `ps -eo pid,lstart,cmd | grep app-server` — 시작 시각이 업그레이드 이전이거나 구버전 캐시 경로(예: `1.0.4/scripts/`)면 확정. 처방: 해당 PID들 kill → 다음 호출 시 신버전으로 자동 재기동 (진행 중 codex 작업 없는지 `/codex:status` 먼저 확인). 실사례: terra+xhigh·sol+high 거부(2026-07-10)의 원인이 이것 — **effort는 무관했다**.
-
-#### 사이클당 1회 게이트 (모델·effort 질문 규칙, §2.1 소속, agent-routing 이 이 소절을 가리킨다)
+   - (6) **세션 이어쓰기(2026-09-02 사용자 결정)**: 이전 맥락과 이어지는 요청은 새 세션이 아니라 같은 세션을 재개한다. 직접 exec 경로는 `CODEX_HOME=<격리 홈 절대 경로> codex exec resume <세션 ID>`, Grok 은 `grok-ask.sh --session <주제이름>`(ID 는 `~/grok-exchange/.sessions/`). 주제가 바뀌면 새 세션. 재개 호출도 모델·effort 게이트와 `external-model-gate.py` 훅의 대상이다
+### §2.1 사이클당 1회 게이트 (모델·effort 질문 규칙, agent-routing 이 이 소절을 가리킨다)
 
 - **★생략의 유일한 근거는 «이번 요청문의 글자»다 (2026-09-02 실사고 후 사용자 지시 — 예외 없음)**: 같은 세션의 앞선 게이트 답, compact 요약에 적힌 «게이트 답 재사용» 류 기록, 메모리, «지난번과 같이»·«늘 쓰던 걸로» 같은 말은 전부 명시가 **아니다**. 이런 근거로 질문을 건너뛰면 위반이다. 실사고: DET confidence 자문에서 앞선 답(sol·xhigh / 4.6·xhigh)을 세션 재사용으로 간주해 묻지 않고 Codex·Grok 두 건을 전송 → 사용자 지적. 판정 문장은 하나다: **이번 사용자 메시지 안에 모델과 effort가 적혀 있는가. 아니면 묻는다.** Grok(`skills/grok/SKILL.md` Step 1.5)도 동일. (같은 사이클 안의 반복 호출 재사용은 아래 항목의 좁은 예외다 — 2026-09-28)
 - **★사이클 내 반복 호출 재사용 (2026-09-28 사용자 결정 — 위 원칙의 예외 범위)**: 위에서 금지한 것은 **다른 요청**(다른 실제 사용자 메시지)의 답을 가져다 쓰는 것이다. **같은 사이클**(하나의 실제 사용자 메시지 → 그록·코덱스 반복 호출 → 최종 보고) 안에서는, 첫 호출에서 확정한 모델·effort(사용자 원문 또는 AskUserQuestion 답)를 그대로 다음 호출 명령에 반복해 적으면 되고 매 호출마다 다시 묻지 않는다. 새 실제 사용자 메시지가 오면(이 훅의 `last_user_message` 앵커가 그 메시지로 넘어가면) 사이클이 끝난 것이므로 다시 묻는다. 기계 집행: 훅은 «마지막 실제 사용자 메시지 뒤에 온 모든 AskUserQuestion 답»을 누적해서 비교하므로 같은 사이클의 반복 호출은 훅 코드 변경 없이 이미 통과한다(회귀 테스트: `test_external_model_gate.py` «사이클 반복 호출»). 모델·effort 를 바꾸려면(사이클 안에서도) 그 값이 아직 transcript 에 없으므로 다시 묻게 된다 — 이것이 안전판이다.
@@ -114,13 +107,13 @@
 | 대상 | 이어쓰기 명령 |
 |------|---------------|
 | Grok | `~/.claude/tools/grok-exchange/grok-ask.sh --session <주제이름>` (ID 는 `~/grok-exchange/.sessions/`) |
-| Codex | `codex exec resume [SESSION_ID] [PROMPT]` — SESSION_ID 는 UUID 또는 thread 이름이고 생략하면 `--last` 로 최근 세션을 잇는다. 목록에 cwd 필터를 풀려면 `--all` |
+| Codex | `CODEX_HOME=<격리 홈 절대 경로> codex exec resume [SESSION_ID] [PROMPT]` — SESSION_ID 는 UUID 또는 thread 이름이고 생략하면 `--last` 로 최근 세션을 잇는다. 목록에 cwd 필터를 풀려면 `--all`. 세션은 그 홈의 `sessions/` 에 있으므로 격리 이전(2026-12-20 전)에 `~/.codex` 에서 연 세션은 이을 수 없고 새 세션을 연다 |
 
 `codex exec resume --help` 원문: `Resume a previous session by id or pick the most recent with --last` / `Usage: codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]`.
 
 **게이트는 그대로다**: 이 §2.2 의 「세션 이어쓰기」는 **다른 사이클**(다른 실제 사용자 메시지)에서 --session/resume 으로 대화를 잇는 경우를 말하며, 이때는 모델·effort 질문을 다시 한다(2026-09-08 사용자 확인). 세션 재사용은 전송 내용을 줄이는 장치이지 승인을 물려받는 장치가 아니다. **같은 사이클 안의 반복 호출**(아직 최종 보고 전, 같은 실제 사용자 메시지 구간)은 §2.1 의 「사이클 내 반복 호출 재사용」 예외가 적용돼 다시 묻지 않는다 — 둘의 경계는 실제 사용자 메시지가 새로 왔는지 여부다.
 
-**정리**: `scripts/exchange-prune.sh` 가 SessionStart 에서 `~/grok-exchange`·`~/codex-exchange` 아래 **14일 이상 손대지 않은** 실행 폴더와 패킷을 지운다(기한은 `EXCHANGE_PRUNE_DAYS`, `--dry-run` 으로 미리보기). 이름이 `.` 으로 시작하는 항목은 지우지 않으며 세션 ID 를 담은 `.sessions/` 가 여기 든다. 지우면 위의 이어쓰기가 깨지기 때문이다. 세션 자체는 같은 스크립트가 끝에서 부르는 대장 정리가 맡는다. 세션 대장(§2.3)에 등록된 Grok · Codex 세션 가운데 7일 넘게 쓰지 않은 것만 지우고 대장에 없는 세션은 건드리지 않는다(2026-11-26 사용자 결정).
+**정리**: `scripts/exchange-prune.sh` 가 SessionStart 에서 `~/grok-exchange`·`~/codex-exchange` 아래 **14일 이상 손대지 않은** 실행 폴더와 패킷을 지운다(기한은 `EXCHANGE_PRUNE_DAYS`, `--dry-run` 으로 미리보기). 이름이 `.` 으로 시작하는 항목은 지우지 않으며 세션 ID 를 담은 `.sessions/` 와 Codex 격리 홈 `~/codex-exchange/.home` 이 여기 든다. 지우면 위의 이어쓰기가 깨지기 때문이다. 세션 자체는 같은 스크립트가 끝에서 부르는 대장 정리가 맡는다. 세션 대장(§2.3)에 등록된 Grok · Codex 세션 가운데 7일 넘게 쓰지 않은 것만 지우고 대장에 없는 세션은 건드리지 않는다(2026-11-26 사용자 결정).
 
 ## §2.3 교차 검토 질문 게이트와 세션 대장 (2026-11-26 사용자 지시)
 
@@ -132,10 +125,10 @@
   3) 계획이나 문서를 고치면 Grok 검토를 맡길지 묻는다. 규칙 · 스킬 · README 수정도 들고 한 줄 수정에도 묻는다.
 - **횟수**: 사이클(실제 사용자 메시지 한 번)마다 대상(Grok · Codex)별로 한 번 묻는다. «아니오» 답은 그 사이클에서 최종이다. 같은 사이클에서 여러 문서를 고쳐도 수정을 모두 마쳐 검토 대상이 확정된 뒤에 한 번만 묻는다.
 - **형식**: 결정 팝업으로 띄우고 추천 표시는 붙이지 않는다. 항목에는 무엇이 전송되는지(대상 파일과 전송 등급)를 적는다. «예» 를 고르면 §1 의 모델 · effort · 전송 범위 질문(§2.1 사이클당 1회 게이트)이 이어진다. 실행 컨텍스트 검사(§0) · 전송 3등급 · 학습 위장 규약(§1.1) · Grok 의 `grok-ask.sh` 경유는 그대로다. Codex 를 먼저 제안하지 않는다는 §2 공통 (5) 의 예외는 이 질문뿐이며 «예» 답이 그 건의 명시 허용이다. 모바일 모드(`/mobile-mode`)가 켜져 있으면 결정 팝업 대신 채팅 선택지와 AskUserQuestion 으로 묻는다(CLAUDE.md 원칙 7.5).
-- **세션 이어쓰기 선택지**: 묻기 직전에 `python3 -I ~/.claude/scripts/ext_session_registry.py match --tool <grok|codex> --project <프로젝트> --topic "<주제>" [--intent <경로>] [--plan <경로>]` 로 같은 맥락의 세션을 찾는다. intent 또는 plan 경로가 같은 세션이 맨 위에 오고 그다음은 같은 프로젝트에서 주제 낱말이 겹치는 세션이다. 후보가 하나라도 있으면 같은 팝업에 «이어쓰기(세션 이름 · 마지막 사용 · 주제)» 와 «새 세션» 을 선택지로 올린다. 이어쓰기를 고르면 Grok 은 `--session <이름>` 으로, Codex 는 `codex exec resume <UUID>` 로 부른다(§2.2). 다른 사이클이면 모델 · effort 를 다시 묻는 §2.2 «게이트는 그대로다» 는 바뀌지 않는다.
+- **세션 이어쓰기 선택지**: 묻기 직전에 `python3 -I ~/.claude/scripts/ext_session_registry.py match --tool <grok|codex> --project <프로젝트> --topic "<주제>" [--intent <경로>] [--plan <경로>]` 로 같은 맥락의 세션을 찾는다. intent 또는 plan 경로가 같은 세션이 맨 위에 오고 그다음은 같은 프로젝트에서 주제 낱말이 겹치는 세션이다. 후보가 하나라도 있으면 같은 팝업에 «이어쓰기(세션 이름 · 마지막 사용 · 주제)» 와 «새 세션» 을 선택지로 올린다. 이어쓰기를 고르면 Grok 은 `--session <이름>` 으로, Codex 는 `CODEX_HOME=<격리 홈 절대 경로> codex exec resume <UUID>` 로 부른다(§2.2). 다른 사이클이면 모델 · effort 를 다시 묻는 §2.2 «게이트는 그대로다» 는 바뀌지 않는다.
 - **등록**: 새 세션을 열면 곧바로 `ext_session_registry.py add --tool <grok|codex> --id <세션> --project <프로젝트> --topic "<주제>" --intent <경로> --plan <경로>` 로 대장에 적는다. Grok 은 `--session` 에 준 이름을 쓰고 Codex 는 출력 첫 `session id:` 줄의 UUID 를 쓴다. 같은 도구와 세션으로 다시 부르면 그 행을 고친다. Grok 이름은 `[A-Za-z0-9_.-]` 만, Codex 는 UUID 형식만 받는다. `--session` 없이 부른 Grok 단발 호출은 세션이 남지 않으므로 등록하지 않는다.
 - **대장**: 스크립트가 `~/.claude/_usage/` 아래에 두는 마크다운 표 한 문서다(서버 전용, git 제외). `## Grok` · `## Codex` 두 절에 세션 · 프로젝트 · 주제 · intent · plan · 만든 날 · 마지막 사용 열을 둔다. 손으로 고치지 않고 스크립트로만 쓰며 동시 쓰기는 잠금으로 직렬화한다. 조회는 `list [--tool <grok|codex>]` 다.
-- **마지막 사용과 자동 삭제**: 마지막 사용은 세션 파일 수정 시각 가운데 가장 늦은 것이다. Grok 은 교환 폴더 `.sessions/` 의 `<이름>.id` · `<이름>.run` 폴더(안쪽까지)와 `~/.grok/sessions/` 아래에서 그 `.run` 경로를 인코딩한 폴더(안쪽까지)를 본다. Codex 는 `~/.codex/sessions` · `~/.codex/archived_sessions` 에서 이름에 UUID 가 든 rollout 파일을 본다. 파일이 하나도 없으면 대장 칸 값을 쓴다. SessionStart 에서 `scripts/exchange-prune.sh` 가 `prune` 을 부르면 7일 넘게 쓰지 않은 등록 세션을 지우고 그 행도 지운다. Grok 은 위 파일과 폴더를 지우고 Codex 는 `codex delete --force <UUID>` 를 부른다. 디스크에 이미 없는 세션은 성공으로 보고 행만 지운다. 링크이거나 두 세션 뿌리 바로 아래가 아닌 경로 · 형식이 맞지 않는 이름 · 래퍼가 잠금을 쥔 사용 중 Grok 세션은 건너뛰고 행을 남긴다. 삭제 기록은 `~/.claude/_audit/ext-session-prune.log` 에 남고 미리보기는 `prune --dry-run` 이다. 기한은 `EXT_SESSION_DAYS`(양의 정수, 어긋나면 7)로 바꾼다. 훅 제한 시간이 20초라 12초가 지나면 남은 Codex 삭제는 다음 SessionStart 로 미룬다.
+- **마지막 사용과 자동 삭제**: 마지막 사용은 세션 파일 수정 시각 가운데 가장 늦은 것이다. Grok 은 교환 폴더 `.sessions/` 의 `<이름>.id` · `<이름>.run` 폴더(안쪽까지)와 `~/.grok/sessions/` 아래에서 그 `.run` 경로를 인코딩한 폴더(안쪽까지)를 본다. Codex 는 `~/.codex` 와 격리 홈 `~/codex-exchange/.home` 각각의 `sessions` · `archived_sessions` 에서 이름에 UUID 가 든 rollout 파일을 본다. 파일이 하나도 없으면 대장 칸 값을 쓴다. SessionStart 에서 `scripts/exchange-prune.sh` 가 `prune` 을 부르면 7일 넘게 쓰지 않은 등록 세션을 지우고 그 행도 지운다. Grok 은 위 파일과 폴더를 지우고 Codex 는 `codex delete --force <UUID>` 를 부른다. 격리 홈의 세션은 `CODEX_HOME=<격리 홈>` 으로 부른다(2026-12-20 결정 Z4, 기본 홈으로 부르면 세션을 못 찾는다). 디스크에 이미 없는 세션은 성공으로 보고 행만 지운다. 링크이거나 두 세션 뿌리 바로 아래가 아닌 경로 · 형식이 맞지 않는 이름 · 래퍼가 잠금을 쥔 사용 중 Grok 세션은 건너뛰고 행을 남긴다. 삭제 기록은 `~/.claude/_audit/ext-session-prune.log` 에 남고 미리보기는 `prune --dry-run` 이다. 기한은 `EXT_SESSION_DAYS`(양의 정수, 어긋나면 7)로 바꾼다. 훅 제한 시간이 20초라 12초가 지나면 남은 Codex 삭제는 다음 SessionStart 로 미룬다.
 
 ## §2.4 교차 검증 묶음 만들기 (2026-11-26 사용자 지시)
 

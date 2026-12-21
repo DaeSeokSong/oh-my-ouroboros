@@ -273,6 +273,22 @@ fi
 
 echo ""
 
+# WHY: 2026-12-17 /model 변경마다 settings.json 의 model · effortLevel 줄이 생기거나 옮겨져 git 수정으로 떴다. .git/config 는 clone 마다 새로 설정해야 한다.
+echo "── 섹션 3.6: git harness-settings 필터 배선 ────────────"
+HARNESS_FILTER_CMD="python3 -I ${HOME}/.claude/scripts/settings_clean_filter.py"
+if ! git -C "${HOME}/.claude" rev-parse --git-dir >/dev/null 2>&1; then
+  # shellcheck disable=SC2088
+  warn "~/.claude 가 git 저장소가 아님 — harness-settings 필터 배선 건너뜀"
+elif [[ "$(git -C "${HOME}/.claude" config --get filter.harness-settings.clean 2>/dev/null || true)" == "${HARNESS_FILTER_CMD}" ]]; then
+  skip "git config filter.harness-settings 이미 등록"
+else
+  git -C "${HOME}/.claude" config filter.harness-settings.clean "${HARNESS_FILTER_CMD}"
+  git -C "${HOME}/.claude" config filter.harness-settings.required false
+  ok "git config filter.harness-settings.clean 등록 (settings.json 의 model · effortLevel 줄을 diff · 커밋에서 제외)"
+fi
+
+echo ""
+
 echo "── 섹션 4: 검증 ────────────────────────────────────────"
 
 if [[ "${HAS_CLAUDE}" -eq 1 ]]; then

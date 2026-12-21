@@ -39,12 +39,23 @@ esac
 # WHY: 200자 절단이 최근 400줄 중 89줄을 잘라 `# APPROVED` 인용 검사와 T12 교정 탐지가 문장 뒤쪽을 못 봤다(2026-09-14, 200 → 2000).
 # 빈도 키는 pattern-detect 가 읽는 쪽에서 앞 200자로 잘라 쓴다.
 # WHY: C 로케일에서 cut -c 는 바이트 절단이라 한글(3B)이 경계에서 깨져 로그 JSON 이 손상된다(2026-07-18 Codex).
-SNIPPET=$(printf '%s' "$PROMPT" | tr '\n\t' '  ' | { python3 -c 'import sys; sys.stdout.write(sys.stdin.read()[:2000])' 2>/dev/null || cut -c1-2000; })
+# WHY: python3 로 못 자르면 바이트 절단(cut) 갈래로 떨어진다. 그 줄은 글자 수가 어긋날 수 있어 아래 lossy 를 반드시 true 로 둔다(spec G7, 2026-12-21 qa).
+CUT=""
+SNIPPET=$(printf '%s' "$PROMPT" | tr '\n\t' '  ' | python3 -c 'import sys; sys.stdout.write(sys.stdin.read()[:2000])' 2>/dev/null) \
+  || { CUT=1; SNIPPET=$(printf '%s' "$PROMPT" | tr '\n\t' '  ' | cut -c1-2000); }
 TS=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")
 CWD=$(pwd 2>/dev/null || echo "")
 
-jq -cn --arg ts "$TS" --arg cwd "$CWD" --arg p "$SNIPPET" \
-  '{ts:$ts, cwd:$cwd, prompt:$p}' >> "$LOG" 2>/dev/null || exit 0
+# WHY: session_id · lossy 는 bash-write-check.sh 의 `# MOBILE-BANG` 갈래가 «이 세션의 가장 최근 글» 과 «글이 원문 그대로 남았나» 를 가리는 데 쓴다(2026-12-21 intent/2026-12-21-mobile-bang-approval.md).
+#   session_id 는 그 갈래가 파일 이름 부품으로 쓰므로 모양(영문 · 숫자 · _ · -, 1~64자)이 아니면 "" 로 둔다(키는 늘 둔다).
+#   lossy 는 원문에 개행 · 탭이 있거나 2000자(코드포인트)를 넘을 때 true 다. 위 SNIPPET 은 개행 · 탭을 공백으로 바꾸고 앞 2000자만 남기므로 그 줄은 친 글과 같다는 증거가 못 된다.
+#   키 순서는 ts · cwd · session_id · lossy · prompt 로 고정한다(spawn-tree.sh 의 prompts 줄 검사가 이 순서를 본다).
+#   NEVER: 원문을 명령 인자로 넘기지 않는다(인자 하나 128KiB 한도를 넘는 붙여넣기는 jq 가 못 떠 줄이 통째로 빠진다). 표준 입력으로만 재고, 못 재면 true 로 둔다.
+SID=$(printf '%s' "$INPUT" | jq -rn 'input | (.session_id | strings | select(length >= 1 and length <= 64 and (test("[^A-Za-z0-9_-]") | not))) // ""' 2>/dev/null)
+LOSSY=$(printf '%s' "$PROMPT" | jq -Rs 'test("[\n\t]") or length > 2000' 2>/dev/null)
+[ "$LOSSY" = false ] && [ -z "$CUT" ] || LOSSY=true
+jq -cn --arg ts "$TS" --arg cwd "$CWD" --arg sid "$SID" --argjson lossy "$LOSSY" --arg p "$SNIPPET" \
+  '{ts:$ts, cwd:$cwd, session_id:$sid, lossy:$lossy, prompt:$p}' >> "$LOG" 2>/dev/null || exit 0
 
 LINES=$(wc -l < "$LOG" 2>/dev/null || echo 0)
 if [ "$LINES" -gt 5000 ]; then

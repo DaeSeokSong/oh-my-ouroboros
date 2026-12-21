@@ -202,11 +202,29 @@ fi
 
 MD_FILES=$(echo "$FILES" | grep -E '\.md$') || true
 if [ -n "$MD_FILES" ]; then
-    POINTER_PATTERN='(rules|rules-lazy|agents|skills|commands|scripts)/[A-Za-z0-9_/.-]+\.(md|sh)'
+    # WHY: 접두 없는 패턴은 플러그인 폴더 안쪽 경로의 뒷부분만 잘라 읽어 저장소 루트의 같은 이름 파일로 오인하고 커밋을 막았다(2026-12-17 graphify-out 온톨로지 커밋 차단 실측).
+    # 그래서 낱말 앞 경로 접두까지 뽑아, 접두가 없음 · .claude/ 로 끝남 · ./ ../ 만 일 때만 옛 판처럼 낱말 이하를 저장소 루트 기준으로 검사하고 그 밖의 접두는 건너뛴다(./ ../ 는 문서 위치 기준 경로지만 옛 동작 그대로 둔다).
+    POINTER_PATTERN='[A-Za-z0-9_./~-]*(rules|rules-lazy|agents|skills|commands|scripts)/[A-Za-z0-9_/.-]+\.(md|sh)'
+    WORD_RE='^(rules|rules-lazy|agents|skills|commands|scripts)/'
     while IFS= read -r FILE; do
         [ -z "$FILE" ] && continue
         git cat-file -e ":$FILE" 2>/dev/null || continue
-        REFS=$(git show ":$FILE" 2>/dev/null | grep -oE "$POINTER_PATTERN" | sort -u) || true
+        REFS=""
+        while IFS= read -r TOKEN; do
+            [ -z "$TOKEN" ] && continue
+            PREFIX=""
+            REST="$TOKEN"
+            while ! [[ "$REST" =~ $WORD_RE ]] && [[ "$REST" == */* ]]; do
+                PREFIX="${PREFIX}${REST%%/*}/"
+                REST="${REST#*/}"
+            done
+            [[ "$REST" =~ $WORD_RE ]] || continue
+            if [ -n "$PREFIX" ] && [[ "$PREFIX" != *.claude/ ]] && ! [[ "$PREFIX" =~ ^(\.\.?/)+$ ]]; then
+                continue
+            fi
+            REFS="${REFS}${REST}"$'\n'
+        done < <(git show ":$FILE" 2>/dev/null | grep -oE "$POINTER_PATTERN")
+        REFS=$(printf '%s' "$REFS" | sort -u) || true
         [ -z "$REFS" ] && continue
         while IFS= read -r REF; do
             [ -z "$REF" ] && continue

@@ -142,7 +142,6 @@ API 키 발급: https://www.notion.so/profile/integrations (새 통합 → 내�
 | `code-simplifier@claude-plugins-official` | 코드 간소화 |
 | `claude-md-management@claude-plugins-official` | CLAUDE.md 관리 |
 | `claudenews@claudenews` | 개발 뉴스 statusline (coralline 체인) |
-| `codex@openai-codex` | Codex CLI 연동 (rescue·second-opinion) |
 | `claude-security@claude-plugins-official` | 보안 스캔 (사용 전 깊이 게이트, `rules-lazy/security-scan-gate.md`) |
 
 네트워크 없는 환경에서 수동 설치:
@@ -153,7 +152,6 @@ claude plugin install ralph-loop@claude-plugins-official
 claude plugin install code-simplifier@claude-plugins-official
 claude plugin install claude-md-management@claude-plugins-official
 claude plugin install claudenews@claudenews
-claude plugin install codex@openai-codex
 claude plugin install claude-security@claude-plugins-official
 ```
 

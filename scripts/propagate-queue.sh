@@ -6,11 +6,15 @@
 # 사용:
 #   enqueue                    post-commit 훅이 부른다. 하네스 저장소 HEAD 의 짧은 해시 · 제목 · 커밋한 세션 id($CLAUDE_CODE_SESSION_ID)를 held.jsonl 에 한 줄 더한다.
 #                              바뀐 파일 가운데 하나라도 config/propagate-paths.txt 의 [behavior] 경로(디렉터리면 접두, 파일이면 정확히 일치) 아래일 때만 적는다.
+#                              단 [exclude] 에 정확히 적힌 파일은 어느 절에 걸려도 판정에서 뺀다.
 #                              빈 커밋 · 기록용 커밋 · 이미 있는 해시는 적지 않고, 목록을 못 읽으면 적는다. 끝에 check-paths 를 부른다.
 #   release                    held.jsonl 에서 가장 최근 줄부터 HEAD 의 조상인 커밋 하나를 골라 ts 를 지금 · subject 를 그 커밋 제목으로 고쳐 pending.jsonl 에
 #                              더하고(같은 해시가 있으면 더하지 않음) held.jsonl 을 비운다. 출력 한 줄: «보류 N건 → 대기 1줄(<해시>)». 제목 글은 출력하지 않는다.
 #   held                       «보류 건수<TAB>가장 오래된 줄의 YYYY-MM-DD HH:MM» 한 줄(0건이면 «0»). scripts/harness-usage-check.sh 의 PROPAGATE_HELD 가 부른다.
 #   check-paths                추적 최상위 경로 가운데 [behavior] · [record] 어디에도 없는 것, 목록에 있으나 저장소에 없는 것을 stderr 한 줄씩 경고한다.
+#                              [exclude] 항목은 최상위가 아니어도 되나, 저장소에 없거나 디렉터리 꼴(끝 /) · 앞 ./ · 글롭 문자(* ? [)면 경고한다.
+#   classify                   표준 입력 줄마다 경로 하나를 받아 «경로<TAB>exclude|behavior|record|unlisted» 를 출력한다(판정 순서 exclude → behavior → record).
+#                              빈 줄은 건너뛰고 탭이 든 경로는 stderr 경고 후 그 줄만 건너뛴다. 분류 목록을 못 읽으면 종료 1.
 #   ack <세션 id> <해시> [manual]  ack/<세션 id> 에 «해시<TAB>시각<TAB>방식» 한 줄을 더한다(Stop 훅 차단 뒤 SendMessage 로 직접 알린 main 이 쓴다).
 # 줄 형식(held · pending 같음): {"ts":초,"hash":"9자 해시","subject":"제목 앞 200자","author":"세션 id 또는 빈 값"}. held · pending 은 마지막 500줄만 남긴다.
 # 파일: $PROPAGATE_DIR(시험용, 기본 ~/.claude/_usage/propagate)의 held.jsonl · pending.jsonl · ack/ · .lock(flock -w 2), 권한은 이 사용자만(umask 077).
@@ -43,23 +47,46 @@ list_section() {
     ' "$1"
 }
 
+path_in_list() {
+    local f="$1" e
+    while IFS= read -r e; do
+        [ -n "$e" ] || continue
+        case "$e" in
+            */) [[ "$f" == "$e"* ]] && return 0 ;;
+            *) [ "$f" = "$e" ] && return 0 ;;
+        esac
+    done <<< "$2"
+    return 1
+}
+
 has_behavior_change() {
-    local entries f e
+    local entries excluded f
     entries=$(list_section "$PATHS_FILE" behavior 2>/dev/null) || return 2
     [ -n "$entries" ] || return 2
+    excluded=$(list_section "$PATHS_FILE" exclude 2>/dev/null) || excluded=""
     while IFS= read -r f; do
-        while IFS= read -r e; do
-            case "$e" in
-                */) [[ "$f" == "$e"* ]] && return 0 ;;
-                *) [ "$f" = "$e" ] && return 0 ;;
-            esac
-        done <<< "$entries"
+        [ -n "$excluded" ] && grep -Fxq -- "$f" <<< "$excluded" && continue
+        path_in_list "$f" "$entries" && return 0
     done <<< "$1"
     return 1
 }
 
+cmd_classify() {
+    local exc beh rec f
+    [ -r "$PATHS_FILE" ] || { warn "분류 목록을 읽지 못함($PATHS_FILE)"; return 1; }
+    exc=$(list_section "$PATHS_FILE" exclude); beh=$(list_section "$PATHS_FILE" behavior); rec=$(list_section "$PATHS_FILE" record)
+    while IFS= read -r f || [ -n "$f" ]; do
+        [ -n "$f" ] || continue
+        case "$f" in *$'\t'*) warn "탭이 든 경로는 건너뜀"; continue ;; esac
+        if [ -n "$exc" ] && grep -Fxq -- "$f" <<< "$exc"; then printf '%s\texclude\n' "$f"
+        elif path_in_list "$f" "$beh"; then printf '%s\tbehavior\n' "$f"
+        elif path_in_list "$f" "$rec"; then printf '%s\trecord\n' "$f"
+        else printf '%s\tunlisted\n' "$f"; fi
+    done
+}
+
 cmd_check_paths() {
-    local repo="${1:-${PROPAGATE_REPO:-$HOME/.claude}}" tops listed t e
+    local repo="${1:-${PROPAGATE_REPO:-$HOME/.claude}}" tops listed t e x
     [ -r "$PATHS_FILE" ] || { warn "분류 목록을 읽지 못함($PATHS_FILE) — 분류 점검 생략"; return 0; }
     tops=$(git -c core.quotePath=false -C "$repo" ls-tree HEAD 2>/dev/null \
         | awk -F'\t' '{ split($1, a, " "); print $2 (a[2] == "tree" ? "/" : "") }') || return 0
@@ -71,6 +98,13 @@ cmd_check_paths() {
     while IFS= read -r e; do
         grep -Fxq -- "$e" <<< "$tops" || warn "config/propagate-paths.txt 의 '$e' 가 저장소에 없음 — config/propagate-paths.txt 에서 지우십시오"
     done <<< "$listed"
+    while IFS= read -r x; do
+        case "$x" in
+            */|./*|*[\*\?\[]*) warn "config/propagate-paths.txt 의 [exclude] '$x' 는 저장소 루트 기준 파일 하나의 정확한 경로여야 함(디렉터리 · 글롭 · ./ 불가) — config/propagate-paths.txt 를 고치십시오" ;;
+            *) [ -n "$(git -c core.quotePath=false -C "$repo" ls-tree HEAD -- "$x" 2>/dev/null)" ] \
+                || warn "config/propagate-paths.txt 의 [exclude] '$x' 가 저장소에 없음 — config/propagate-paths.txt 에서 지우십시오" ;;
+        esac
+    done < <(list_section "$PATHS_FILE" exclude)
     return 0
 }
 
@@ -180,6 +214,7 @@ case "${1:-}" in
     release) cmd_release; exit $? ;;
     held) cmd_held; exit $? ;;
     check-paths) cmd_check_paths; exit 0 ;;
+    classify) cmd_classify; exit $? ;;
     ack) shift; cmd_ack "$@"; exit $? ;;
-    *) echo "사용: $0 enqueue | release | held | check-paths | ack <세션 id> <해시> [manual]" >&2; exit 2 ;;
+    *) echo "사용: $0 enqueue | release | held | check-paths | classify | ack <세션 id> <해시> [manual]" >&2; exit 2 ;;
 esac

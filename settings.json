@@ -282,6 +282,18 @@
         ]
       }
     ],
+    "ConfigChange": [
+      {
+        "matcher": "user_settings",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$HOME/.claude/scripts/settings-index-refresh.sh\" </dev/null >/dev/null 2>&1; true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "SubagentStop": [
       {
         "matcher": "",
@@ -470,7 +482,6 @@
     "code-simplifier@claude-plugins-official": true,
     "claude-md-management@claude-plugins-official": true,
     "claudenews@claudenews": true,
-    "codex@openai-codex": true,
     "claude-security@claude-plugins-official": true
   },
   "extraKnownMarketplaces": {
@@ -497,19 +508,12 @@
         "source": "github",
         "repo": "bhpark1013/claudenews"
       }
-    },
-    "openai-codex": {
-      "source": {
-        "source": "github",
-        "repo": "openai/codex-plugin-cc"
-      }
     }
   },
+  "skipDangerousModePermissionPrompt": true,
   "claudeMdExcludes": [
     "~/workspace/.claude/CLAUDE.md"
   ],
-  "effortLevel": "high",
-  "skipDangerousModePermissionPrompt": true,
   "switchModelsOnFlag": false,
   "teammateMode": "auto",
   "remoteControlAtStartup": true,

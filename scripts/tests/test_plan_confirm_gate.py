@@ -841,6 +841,8 @@ def test_extra_feedback_family_record_command_is_narrow(g):
     # WHY: 2026-12-08 1차 검수 차단 A: 물음 맡기 · 채택 답 · 반영 커밋 잇기는 feedback_review.py 의 family-* 로 옮겨 확정 전에는 막힌다.
     for cmd in ("~/.claude/scripts/feedback_review.py family-adopt fam-1 3", "python3 -I ~/.claude/scripts/feedback_review.py family-adopt fam-1 3",
                 "python3 -I ~/.claude/scripts/feedback_review.py family-link fam-1 abc1234", "~/.claude/scripts/feedback_review.py family-link fam-1 abc1234",
+                "python3 -I ~/.claude/scripts/feedback_review.py family-link fam-1 abc1234 --mult 3",
+                "python3 -I ~/.claude/scripts/feedback_review.py family-relink fam-1 abc1234 3", "~/.claude/scripts/feedback_review.py family-relink fam-1 abc1234 3",
                 "python3 -I ~/.claude/scripts/feedback_review.py family-claim 11111111-1111-4111-8111-111111111111",
                 "python3 -I ~/.claude/scripts/feedback_review.py family-move T12-1 fam-2", "~/.claude/scripts/feedback_review.py family-move T12-1 fam-2",
                 "python3 -I ~/.claude/scripts/feedback_review.py done", "~/.claude/scripts/feedback_review.py done",

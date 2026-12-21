@@ -111,6 +111,114 @@ def gate(payload: dict, script: Path = GATE) -> str:
     return r.stdout.strip()
 
 
+def write_list_x(path: Path, behavior: list[str], record: list[str], exclude: list[str]) -> None:
+    write_list(path, behavior, record)
+    path.write_text(path.read_text(encoding="utf-8") + "\n# 제외\n[exclude]\n" + "".join(f"{x}\n" for x in exclude), encoding="utf-8")
+
+
+def classify(listfile: Path, text: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["bash", str(QUEUE), "classify"], check=False, input=text, capture_output=True, text=True,
+                          env=env(PROPAGATE_PATHS=str(listfile)))
+
+
+def test_exclude(env_lists: Path) -> None:
+    """REF: intent/2026-12-18-harness-sync-skill.md 개정 1 결정 D1 — [exclude] 절의 enqueue · check-paths · classify · 옛 목록 하위 호환."""
+    state = "config/harness-sync-state.json"
+    xlist = env_lists / "x-list.txt"
+    write_list_x(xlist, ["rules/", "config/"], ["README.md", "docs/"], [state, "docs/s.json"])
+
+    n = len(held())
+    commit(state, "chore: state only")
+    r = enqueue(PROPAGATE_PATHS=str(xlist))
+    check("P1 exclude 파일만 바뀐 커밋은 대기에 오르지 않음(기록용 커밋 메시지)", len(held()) == n and "기록용 커밋" in r.stderr, r.stderr)
+    commit(state, "chore: state only again")
+    enqueue(PROPAGATE_PATHS=str(xlist))
+    check("P1 같은 파일을 이어서 또 바꿔도 안 오름", len(held()) == n)
+    commit("docs/s.json", "chore: excluded and not behavior")
+    enqueue(PROPAGATE_PATHS=str(xlist))
+    check("네 칸: exclude 에 있고 behavior 에 안 걸림 → 안 오름", len(held()) == n)
+    commit("intent/none.md", "docs: not excluded, not behavior")
+    enqueue(PROPAGATE_PATHS=str(xlist))
+    check("네 칸: exclude 에 없고 behavior 에 안 걸림 → 안 오름", len(held()) == n)
+    h = commit("config/other.json", "feat: not excluded, behavior")
+    enqueue(PROPAGATE_PATHS=str(xlist))
+    check("네 칸: exclude 에 없고 behavior 에 걸림(config/other.json) → 오름", len(held()) == n + 1 and held()[-1]["hash"] == h, str(held()[-1:]))
+    h = commit_many([state, "rules/x.md"], "feat: state plus rule")
+    enqueue(PROPAGATE_PATHS=str(xlist))
+    check("P2 exclude 파일 + rules/ 파일을 함께 바꾸면 오름", len(held()) == n + 2 and held()[-1]["hash"] == h, str(held()[-1:]))
+    h = commit_many([state, "config/other.json"], "feat: state plus config sibling")
+    enqueue(PROPAGATE_PATHS=str(xlist))
+    check("P2 exclude 파일 + 같은 폴더의 다른 파일도 오름", len(held()) == n + 3 and held()[-1]["hash"] == h)
+    commit("config/harness-sync-state.json.bak", "chore: prefix of exclude entry is not exact")
+    enqueue(PROPAGATE_PATHS=str(xlist))
+    check("exclude 항목과 접두만 같은 파일(.bak)은 제외되지 않음(config/ 로 오름)", len(held()) == n + 4)
+
+    cx = env_lists / "cx"
+    cx.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=cx, check=True)
+    commit_many(["rules/a.md", "config/sub/state.json", "README.md"], "init", cx)
+    ok = env_lists / "cx-ok.txt"
+    write_list_x(ok, ["rules/", "config/"], ["README.md"], ["config/sub/state.json"])
+    r = check_paths(cx, ok)
+    check("P3 check-paths: 깊은 파일 [exclude] 항목은 경고 없음", r.returncode == 0 and r.stderr == "", r.stderr)
+    for bad, why in (("ghost/none.json", "저장소에 없음"), ("config/sub/", "디렉터리 꼴"), ("config/*.json", "글롭 *"),
+                     ("config/s?b/state.json", "글롭 ?"), ("config/[s]ub/state.json", "글롭 ["), ("./config/sub/state.json", "앞 ./")):
+        lst = env_lists / "cx-bad.txt"
+        write_list_x(lst, ["rules/", "config/"], ["README.md"], [bad])
+        r = check_paths(cx, lst)
+        check(f"P3 check-paths: [exclude] {why} → 경고 한 줄(종료 0)", r.returncode == 0 and f"'{bad}'" in r.stderr and r.stderr.count("\n") == 1, r.stderr)
+    empty_x = env_lists / "cx-empty.txt"
+    write_list(empty_x, ["rules/", "config/"], ["README.md"])
+    empty_x.write_text(empty_x.read_text(encoding="utf-8") + "\n[exclude]\n# 비어 있음\n", encoding="utf-8")
+    r = check_paths(cx, empty_x)
+    check("P3 check-paths: 빈 [exclude] 절은 경고 없음", r.returncode == 0 and r.stderr == "", r.stderr)
+
+    cases = {state: "exclude", "rules/x": "behavior", "README.md": "record", "newtop.md": "unlisted", "docs/s.json": "exclude",
+             "config/other.json": "behavior", "docs/a.md": "record", "rules": "unlisted"}
+    r = classify(xlist, "".join(f"{k}\n" for k in cases))
+    got = dict(line.split("\t") for line in r.stdout.splitlines())
+    check("P4 classify: exclude · behavior · record · unlisted 출력", r.returncode == 0 and got == cases, r.stdout + r.stderr)
+    check("P4 classify: 출력 순서는 입력 순서", [line.split("\t")[0] for line in r.stdout.splitlines()] == list(cases), r.stdout)
+    r = classify(xlist, f"\n{state}\n\nrules/x")
+    check("P4 classify: 빈 줄은 건너뛰고 끝 줄바꿈 없는 마지막 줄도 처리", r.stdout == f"{state}\texclude\nrules/x\tbehavior\n", repr(r.stdout))
+    r = classify(xlist, f"bad\tpath\n{state}\n")
+    check("P4 classify: 탭이 든 경로는 stderr 경고 후 그 줄만 건너뜀(종료 0)",
+          r.returncode == 0 and r.stdout == f"{state}\texclude\n" and "탭" in r.stderr, r.stdout + r.stderr)
+    r = classify(xlist, "./config/harness-sync-state.json\nconfig/harness-sync-state.json/\n")
+    check("앞 ./ · 끝 / 가 붙은 경로는 exclude 와 일치하지 않음(./ 는 unlisted, 끝 / 는 config/ 접두라 behavior)",
+          r.stdout == "./config/harness-sync-state.json\tunlisted\nconfig/harness-sync-state.json/\tbehavior\n", r.stdout)
+    r = classify(env_lists / "no-such.txt", f"{state}\n")
+    check("P4 classify: 분류 목록이 없으면 종료 1 · 출력 없음", r.returncode == 1 and r.stdout == "", r.stdout + r.stderr)
+    for f, want in ((state, "exclude"), ("rules/m.md", "behavior")):
+        commit(f, f"chore: agree {want}")
+        before = len(held())
+        enqueue(PROPAGATE_PATHS=str(xlist))
+        c = classify(xlist, f"{f}\n").stdout.split("\t")[1].strip()
+        check(f"P4 classify({c}) 와 enqueue 판정 일치({want})", c == want and (len(held()) == before + 1) == (want == "behavior"), c)
+
+    old = env_lists / "old-list.txt"
+    write_list(old, ["rules/", "config/"], ["README.md"])
+    before = len(held())
+    h = commit(state, "feat: state under old list without [exclude]")
+    r = enqueue(PROPAGATE_PATHS=str(old))
+    check("P5 [exclude] 없는 옛 목록: 같은 파일도 종전처럼 config/ 로 오름", len(held()) == before + 1 and held()[-1]["hash"] == h, r.stderr)
+    check("P5 [exclude] 없는 옛 목록: classify 는 behavior", classify(old, f"{state}\n").stdout == f"{state}\tbehavior\n")
+    empty_sec = env_lists / "empty-sec.txt"
+    empty_sec.write_text(old.read_text(encoding="utf-8") + "\n[exclude]\n", encoding="utf-8")
+    before = len(held())
+    commit(state, "feat: state under empty [exclude]")
+    enqueue(PROPAGATE_PATHS=str(empty_sec))
+    check("P5 빈 [exclude] 절이면 아무것도 빼지 않음", len(held()) == before + 1)
+    before = len(held())
+    commit("intent/old.md", "docs: record under old list")
+    enqueue(PROPAGATE_PATHS=str(old))
+    check("P5 옛 목록: 기록용 커밋은 종전처럼 안 오름", len(held()) == before)
+    commit(state, "feat: state, no list at all")
+    before = len(held())
+    enqueue(PROPAGATE_PATHS=str(env_lists / "none.txt"))
+    check("목록을 못 읽으면 exclude 파일 커밋도 안전 쪽(대기에 넣음)", len(held()) == before + 1)
+
+
 def main() -> int:
     write_list(LIST, ["rules/", "skills/", "settings.json"], ["graphify-out/", "intent/"])
     REPO.mkdir(parents=True)
@@ -313,6 +421,8 @@ def main() -> int:
     r = queue("held")
     check("링크인 보류 파일: held 는 읽지 않고 종료 1", r.returncode == 1 and r.stdout == "", r.stdout + r.stderr)
     (QDIR / "held.jsonl").unlink()
+
+    test_exclude(env_lists=ROOT)
 
     print(f"\n실패 {len(FAILS)}건" + (": " + ", ".join(FAILS) if FAILS else ""))
     return 1 if FAILS else 0

@@ -95,3 +95,247 @@ def test_rebase_in_progress_skips(tmp_path):
     (repo / ".git/rebase-merge").mkdir()
     run(repo)
     assert count(repo) == 1
+
+
+# REF: 2026-12-17 사용자 지시 «families.jsonl 은 변경사항 생기면 자동으로 커밋» — 대상 파일을 families.jsonl · monthly.jsonl 까지 넓혔다.
+FAM = "_audit/feedback-log/families.jsonl"
+MON = "_audit/feedback-log/monthly.jsonl"
+
+
+def make_repo3(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "_audit/feedback-log").mkdir()
+    (repo / FAM).write_text('{"n":1}\n')
+    (repo / MON).write_text('{"m":1}\n')
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "init2")
+    return repo
+
+
+def subjects(repo):
+    return git(repo, "log", "--format=%s").splitlines()[:-2]
+
+
+def test_families_append_commits_only_that_file_with_its_subject(tmp_path):
+    repo = make_repo3(tmp_path)
+    (repo / FAM).write_text('{"n":1}\n{"n":2}\n')
+    (repo / "other.txt").write_text("y\n")
+    git(repo, "add", "other.txt")
+    run(repo)
+    assert subjects(repo) == ["chore: Record feedback family log lines"]
+    assert git(repo, "show", "--name-only", "--format=", "HEAD").split() == [FAM]
+    assert git(repo, "diff", "--cached", "--name-only").split() == ["other.txt"]
+    assert not (repo / "_usage/audit-autocommit.lock").exists()
+
+
+def test_monthly_append_commits_with_its_subject(tmp_path):
+    repo = make_repo3(tmp_path)
+    (repo / MON).write_text('{"m":1}\n{"m":2}\n')
+    run(repo)
+    assert subjects(repo) == ["chore: Record monthly feedback review lines"]
+    assert git(repo, "show", "--name-only", "--format=", "HEAD").split() == [MON]
+
+
+def test_all_three_changed_make_three_commits_in_order(tmp_path):
+    repo = make_repo3(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    (repo / FAM).write_text('{"n":1}\n{"n":2}\n')
+    (repo / MON).write_text('{"m":1}\n{"m":2}\n')
+    run(repo)
+    assert subjects(repo) == ["chore: Record monthly feedback review lines", "chore: Record feedback family log lines", "chore: Record audit history lines"]
+    assert "history.md" in (repo / "_usage/maintenance.log").read_text() and "families.jsonl" in (repo / "_usage/maintenance.log").read_text()
+    run(repo)
+    assert count(repo) == 5
+
+
+def test_families_deleted_line_skips_but_other_files_still_commit(tmp_path):
+    repo = make_repo3(tmp_path)
+    (repo / FAM).write_text('{"n":9}\n')
+    (repo / MON).write_text('{"m":1}\n{"m":2}\n')
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    run(repo)
+    assert subjects(repo) == ["chore: Record monthly feedback review lines", "chore: Record audit history lines"]
+    assert (repo / FAM).read_text() == '{"n":9}\n' and git(repo, "status", "--short", "--", "_audit").split() == ["M", FAM]
+    assert FAM in (repo / "_usage/maintenance.log").read_text()
+
+
+def test_untracked_families_is_skipped_and_others_commit(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "_audit/feedback-log").mkdir()
+    (repo / FAM).write_text('{"n":1}\n')
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    run(repo)
+    assert count(repo) == 2 and git(repo, "status", "--short", "--", "_audit").split() == ["??", "_audit/feedback-log/"]
+
+
+def test_staged_differs_from_worktree_skips_only_that_file(tmp_path):
+    repo = make_repo3(tmp_path)
+    (repo / FAM).write_text('{"n":1}\n{"n":2}\n')
+    git(repo, "add", FAM)
+    (repo / FAM).write_text('{"n":1}\n{"n":2}\n{"n":3}\n')
+    (repo / MON).write_text('{"m":1}\n{"m":2}\n')
+    run(repo)
+    assert subjects(repo) == ["chore: Record monthly feedback review lines"]
+
+
+def test_missing_files_do_not_break_history_commit(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    run(repo)
+    assert count(repo) == 2
+
+
+# REF: 2026-12-18 개정 2 — 커밋 실패 시 사유를 적고 AUDIT_RETRY_SLEEP 초 뒤 한 번만 더 시도한다(intent/2026-11-16-audit-history-autocommit.md).
+def run_env(repo, **extra):
+    r = subprocess.run(["bash", str(SCRIPT)], capture_output=True, text=True, env=dict(ENV, AUDIT_REPO=str(repo), **extra), check=False)
+    assert r.returncode == 0 and r.stdout == ""
+    return r
+
+
+def install_hook(repo, body):
+    hook = repo / ".git/hooks/pre-commit"
+    hook.write_text("#!/bin/sh\n" + body)
+    hook.chmod(0o755)
+
+
+def fail_first_hook(repo):
+    flag, runs = repo / "hook-flag", repo / "hook-runs"
+    install_hook(repo, f"echo x >> '{runs}'\nif [ ! -e '{flag}' ]; then : > '{flag}'; echo '거부 사유 시험' >&2; exit 1; fi\nexit 0\n")
+    return runs
+
+
+def log_text(repo):
+    return (repo / "_usage/maintenance.log").read_text()
+
+
+def fake_sleep(tmp_path):
+    d, rec = tmp_path / "fakebin", tmp_path / "sleep-args"
+    d.mkdir()
+    s = d / "sleep"
+    s.write_text(f"#!/bin/sh\necho \"$1\" >> '{rec}'\n")
+    s.chmod(0o755)
+    return {"PATH": f"{d}:{os.environ['PATH']}"}, rec
+
+
+def test_retry_after_first_hook_rejection_commits_once_and_logs_reason(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    runs = fail_first_hook(repo)
+    run_env(repo, AUDIT_RETRY_SLEEP="0")
+    assert count(repo) == 2 and runs.read_text().split() == ["x", "x"]
+    log = log_text(repo)
+    assert "커밋 실패(1/2)" in log and "사유: 거부 사유 시험" in log and "커밋(재시도 성공)" in log
+    assert not (repo / "_usage/audit-autocommit.lock").exists()
+
+
+def test_two_rejections_log_reason_twice_and_stop_without_third_try(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    runs = repo / "hook-runs"
+    install_hook(repo, f"echo x >> '{runs}'\necho '거부 사유 시험' >&2\nexit 1\n")
+    r = run_env(repo, AUDIT_RETRY_SLEEP="0")
+    assert r.stderr == "" and count(repo) == 1 and runs.read_text().split() == ["x", "x"]
+    log = log_text(repo)
+    assert log.count("사유: 거부 사유 시험") == 2 and "커밋 실패(1/2)" in log and "커밋 실패(2/2)" in log
+    assert not (repo / "_usage/audit-autocommit.lock").exists()
+    assert git(repo, "status", "--short", "--", "_audit").split() == ["M", "_audit/history.md"]
+
+
+def test_reason_is_single_line_and_cut_at_200_chars(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    install_hook(repo, "printf 'L1\\nL2 %s\\n' \"$(printf 'z%.0s' $(seq 1 300))\" >&2\nexit 1\n")
+    run_env(repo, AUDIT_RETRY_SLEEP="0")
+    first = next(ln for ln in log_text(repo).splitlines() if "커밋 실패(1/2)" in ln)
+    reason = first.split("사유: ", 1)[1]
+    assert reason.startswith("L1 L2 zzz") and len(reason) == 200
+
+
+def test_state_change_between_attempts_skips_second_try(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    runs = repo / "hook-runs"
+    install_hook(repo, f"echo x >> '{runs}'\nmkdir -p '{repo}/.git/rebase-merge'\necho '거부 사유 시험' >&2\nexit 1\n")
+    run_env(repo, AUDIT_RETRY_SLEEP="0")
+    assert count(repo) == 1 and runs.read_text().split() == ["x"]
+    log = log_text(repo)
+    assert log.count("사유: 거부 사유 시험") == 1 and "재시도 전에 다른 git 작업이 진행 중" in log
+
+
+def test_others_committed_between_attempts_skips_second_try(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    runs = repo / "hook-runs"
+    install_hook(repo, f"echo x >> '{runs}'\necho '거부 사유 시험' >&2\nexit 1\n")
+    fakes, _ = fake_sleep(tmp_path)
+    bindir = tmp_path / "fakebin"
+    (bindir / "sleep").write_text(
+        f"#!/bin/sh\ncd '{repo}' && GIT_CONFIG_GLOBAL=/dev/null git -c user.name=t -c user.email=t@t commit -q --no-verify -m human -- _audit/history.md\n"
+    )
+    run_env(repo, AUDIT_RETRY_SLEEP="0", **fakes)
+    assert count(repo) == 2 and git(repo, "log", "-1", "--format=%s").strip() == "human"
+    assert runs.read_text().split() == ["x"] and log_text(repo).count("사유: 거부 사유 시험") == 1
+    assert "재시도 전에 이미 처리됨(바뀐 게 없음 등) — 끝" in log_text(repo)
+
+
+def test_first_attempt_nothing_to_do_stays_silent(tmp_path):
+    repo = make_repo3(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    run_env(repo, AUDIT_RETRY_SLEEP="0")
+    assert "이미 처리됨" not in log_text(repo) and count(repo) == 3
+
+
+def test_lines_appended_during_wait_go_into_second_commit(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    fail_first_hook(repo)
+    fakes, _ = fake_sleep(tmp_path)
+    (tmp_path / "fakebin/sleep").write_text(f"#!/bin/sh\necho d >> '{repo}/_audit/history.md'\n")
+    run_env(repo, AUDIT_RETRY_SLEEP="0", **fakes)
+    assert count(repo) == 2 and git(repo, "show", "HEAD:_audit/history.md") == "a\nb\nc\nd\n"
+    assert git(repo, "status", "--short", "--", "_audit").strip() == ""
+
+
+def test_real_index_has_no_staged_file_after_failed_first_attempt(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    fail_first_hook(repo)
+    seen = tmp_path / "staged-at-sleep"
+    fakes, _ = fake_sleep(tmp_path)
+    (tmp_path / "fakebin/sleep").write_text(f"#!/bin/sh\ncd '{repo}' && git diff --cached --name-only > '{seen}'\n")
+    run_env(repo, AUDIT_RETRY_SLEEP="0", **fakes)
+    assert seen.read_text() == "" and count(repo) == 2
+    assert "스테이징분과 워킹 트리가 다름" not in log_text(repo)
+
+
+def test_retry_failure_of_one_file_does_not_block_next_file(tmp_path):
+    repo = make_repo3(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    (repo / MON).write_text('{"m":1}\n{"m":2}\n')
+    install_hook(repo, "git diff --cached --name-only | grep -q history.md && { echo '거부 사유 시험' >&2; exit 1; }\nexit 0\n")
+    run_env(repo, AUDIT_RETRY_SLEEP="0")
+    assert subjects(repo) == ["chore: Record monthly feedback review lines"]
+    assert log_text(repo).count("사유: 거부 사유 시험") == 2
+
+
+def test_sleep_seconds_default_numeric_and_nonnumeric(tmp_path):
+    for env, want in [({}, "5"), ({"AUDIT_RETRY_SLEEP": "2"}, "2"), ({"AUDIT_RETRY_SLEEP": "abc"}, "5"), ({"AUDIT_RETRY_SLEEP": ""}, "5")]:
+        sub = tmp_path / f"c{want}{len(env)}{env.get('AUDIT_RETRY_SLEEP', 'u')}"
+        sub.mkdir()
+        repo = make_repo(sub)
+        (repo / "_audit/history.md").write_text("a\nb\nc\n")
+        install_hook(repo, "echo '거부 사유 시험' >&2\nexit 1\n")
+        fakes, rec = fake_sleep(sub)
+        run_env(repo, **env, **fakes)
+        assert rec.read_text().split() == [want], env
+
+
+def test_no_sleep_when_first_attempt_succeeds_or_is_skipped(tmp_path):
+    repo = make_repo(tmp_path)
+    fakes, rec = fake_sleep(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    run_env(repo, **fakes)
+    assert count(repo) == 2
+    (repo / "_audit/history.md").write_text("a\nB\nc\n")
+    run_env(repo, **fakes)
+    assert not rec.exists() and count(repo) == 2

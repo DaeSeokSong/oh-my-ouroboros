@@ -96,6 +96,36 @@ for name, base, want, musts, mustnots in POINTER_CASES:
     fail += 0 if ok else 1
     print(f"{'OK ' if ok else 'FAIL'} {name}: exit {rc} (기대 {want})" + ("" if ok else f"\n     {out[:400]}"))
 
+# WHY: 2026-12-17 플러그인 폴더 안쪽 경로의 뒷부분만 잘려 저장소 루트 파일로 오인돼 온톨로지 커밋이 막힘 → 경로 접두 인식
+OK_REF = "PASSED"
+BAD_REF = "BROKEN POINTER"
+PREFIX_CASES = [
+    ("접두 plugins/ 의 하위 폴더 경로(일반 문서) → 통과", {"skills/s/SKILL.md": "see plugins/p/scripts/tool.sh\n"}, 0, [OK_REF], [BAD_REF]),
+    ("접두 plugins/ 경로를 source_file 로 든 graphify 노트 → 통과",
+     {"graphify-out/obsidian/n.md": 'source_file: "plugins/ouroboros-budget/scripts/ouroboros-budget.sh"\n'}, 0, [OK_REF], [BAD_REF]),
+    ("접두 mods/x/ → 통과", {"skills/s/SKILL.md": "see mods/x/rules/missing.md\n"}, 0, [OK_REF], [BAD_REF]),
+    ("접두 docs/ 의 docs/rules/missing.md → 건너뜀(통과)", {"skills/s/SKILL.md": "see docs/rules/missing.md\n"}, 0, [OK_REF], [BAD_REF]),
+    ("접두 없는 skills/s/missing.md → 차단", {"skills/s/SKILL.md": "see skills/s/missing.md\n"}, 1, [BAD_REF, ": skills/s/missing.md (index"], []),
+    ("접두 ~/.claude/ → REF 는 scripts/missing2.sh 로 차단", {"skills/s/SKILL.md": "see ~/.claude/scripts/missing2.sh\n"}, 1,
+     [BAD_REF, ": scripts/missing2.sh (index"], []),
+    ("접두 /home/x/.claude/ → 차단", {"skills/s/SKILL.md": "see /home/x/.claude/scripts/missing.sh\n"}, 1, [BAD_REF, ": scripts/missing.sh (index"], []),
+    ("접두 HOME/.claude/ → 차단", {"skills/s/SKILL.md": "see $HOME/.claude/scripts/missing.sh\n"}, 1, [BAD_REF, ": scripts/missing.sh (index"], []),
+    ("접두 ../ → 차단", {"skills/s/SKILL.md": "see ../skills/missing.md\n"}, 1, [BAD_REF, ": skills/missing.md (index"], []),
+    ("접두 ./ → 차단", {"skills/s/SKILL.md": "see ./skills/missing.md\n"}, 1, [BAD_REF, ": skills/missing.md (index"], []),
+    ("접두 ../../ → 차단", {"skills/s/SKILL.md": "see ../../skills/missing.md\n"}, 1, [BAD_REF, ": skills/missing.md (index"], []),
+    ("중첩 skills/s/scripts/missing.sh → REF 는 전체로 차단", {"skills/s/SKILL.md": "see skills/s/scripts/missing.sh\n"}, 1,
+     [BAD_REF, ": skills/s/scripts/missing.sh (index"], [": scripts/missing.sh"]),
+    ("같은 REF 를 접두 있게 · 없게 두 번 → 보고 한 건", {"skills/s/SKILL.md": "scripts/missing.sh 와 ~/.claude/scripts/missing.sh\n"}, 1,
+     [BAD_REF], []),
+]
+for name, files, want, musts, mustnots in PREFIX_CASES:
+    rc, out = run_case(files)
+    ok = rc == want and all(m in out for m in musts) and not any(m in out for m in mustnots)
+    if "한 건" in name:
+        ok = ok and out.count(BAD_REF) == 1
+    fail += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'} {name}: exit {rc} (기대 {want})" + ("" if ok else f"\n     {out[:400]}"))
+
 GONE = "agents/old-gone.md"
 NEVER = "agents/never-existed.md"
 REV_CASES = [
@@ -171,5 +201,5 @@ for name, files, base, kw, want_warns in INTENT_COUNT_CASES:
     fail += 0 if ok else 1
     print(f"{'OK ' if ok else 'FAIL'} {name}: exit {rc} · 경고 {out.count(WARN)}건 (기대 0 · {want_warns}건)" + ("" if ok else f"\n     {out[:400]}"))
 
-print(f"\n{'ALL PASS' if fail == 0 else f'FAIL {fail}'} ({len(CASES) + len(POINTER_CASES) + len(REV_CASES) + 1 + (len(EXE_CASES) if shutil.which('ruff') else 0) + len(INTENT_CASES) + len(INTENT_COUNT_CASES)} cases)")
+print(f"\n{'ALL PASS' if fail == 0 else f'FAIL {fail}'} ({len(CASES) + len(POINTER_CASES) + len(PREFIX_CASES) + len(REV_CASES) + 1 + (len(EXE_CASES) if shutil.which('ruff') else 0) + len(INTENT_CASES) + len(INTENT_COUNT_CASES)} cases)")
 sys.exit(1 if fail else 0)

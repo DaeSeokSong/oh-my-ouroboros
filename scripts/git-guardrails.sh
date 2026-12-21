@@ -14,7 +14,8 @@
 #     -c 키/값의 변수 확장($HOME 표기 포함) / git 이 든 세그먼트의 ANSI-C 인용. config 의 읽기·해제 형태(--get·--list·--unset 등)는 통과.
 #   확장 검사(scripts/git_guard_ext.py, 맨 끝에서 호출): -c 허용 목록 · 같은 효과의 환경 변수 · 이력 삭제 하위 명령 · 커밋 안 된 경로의 복구 ·
 #     셸 페이로드 재귀 · 데이터 손실 · ref 삭제 · 프로그램 실행 계열. 목록과 근거 표는 git_guard_ext.py docstring 규칙 11. 판정 불가 · 실행 실패는 차단.
-# 승인 마커: 첫 줄 "# APPROVED"(정확 매칭, 인용 실재 검사는 같은 체인에서 먼저 도는 bash-write-check.sh). 마커 줄을 떼고 모든 검사를 돌린다.
+# 승인 마커: 첫 줄 "# APPROVED"(정확 매칭) 또는 정확히 "# MOBILE-BANG"(2026-12-21, 모바일 «!» 글 승인). 마커 줄을 떼고 모든 검사를 돌린다.
+#   승인 출처 검사(APPROVED 의 인용 실재, MOBILE-BANG 의 조건 13개 · 1회용)는 이 훅이 아니라 같은 체인의 bash-write-check.sh 가 한다.
 #   deny 는 마커로 풀린다(하위 명령이 확정됐고 push · pull 이 아닌 차단, 확장 검사의 ok=True). deny_strict 는 안 풀린다(push · pull 과 그 계열,
 #   그것을 감출 수 있어 판정을 확정할 수 없는 꼴, 확장 검사의 기본).
 # 서브 에이전트: 훅 입력에 agent_id 가 있고 agent_type 이 gitops 가 아니면(비었거나 못 읽어도) commit·commit-tree·cherry-pick·revert·merge·rebase·am·
@@ -64,7 +65,7 @@ if [ -n "$SUBAGENT" ] && printf '%s' "$CMD" | tr -d '"\047\134\n' | grep -qE 'gi
 fi
 
 APPR=""
-if echo "$CMD" | head -1 | grep -qE '^# APPROVED([[:space:]]|$)'; then
+if echo "$CMD" | head -1 | grep -qE '^# APPROVED([[:space:]]|$)' || [ "$(printf '%s\n' "$CMD" | head -1)" = "# MOBILE-BANG" ]; then
     APPR=1
     CMD=$(printf '%s\n' "$CMD" | tail -n +2)
     INPUT=$(printf '%s' "$INPUT" | jq -c --arg c "$CMD" '.tool_input.command = $c')

@@ -24,11 +24,12 @@ U1 = "019f634c-4046-7851-90ed-52eb74521e9a"
 U2 = "01a1cfad-5c4e-7201-9c6a-0e89ea7a498d"
 FAKE_CODEX = """#!/bin/sh
 echo "$*" >> "$HOME/codex-calls.txt"
+echo "${CODEX_HOME:-unset}" >> "$HOME/codex-homes.txt"
 [ -n "$FAKE_CODEX_BYTES" ] && printf '\\377\\376 bad\\n' && printf '\\377\\n' >&2
 [ -n "$FAKE_CODEX_FAIL" ] && exit 1
 [ -n "$FAKE_CODEX_KEEP" ] && exit 0
 if [ "$1" = delete ] && [ "$2" = --force ]; then
-    find "$HOME/.codex" -name "rollout-*$3.jsonl" -delete
+    find "${CODEX_HOME:-$HOME/.codex}" -name "rollout-*$3.jsonl" -delete
 fi
 exit 0
 """
@@ -45,7 +46,7 @@ def home(tmp_path):
 
 
 def env_for(home, **extra):
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("EXT_SESSION", "EXCHANGE_PRUNE", "FAKE_CODEX"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("EXT_SESSION", "EXCHANGE_PRUNE", "FAKE_CODEX", "CODEX_HOME"))}
     env.update(HOME=str(home), PATH=f"{home}/bin:/usr/bin:/bin")
     env.update(extra)
     return env
@@ -81,8 +82,8 @@ def make_grok(home, name, days):
     return paths
 
 
-def make_codex(home, uuid, days, archived=False):
-    d = home / (".codex/archived_sessions" if archived else ".codex/sessions/2026/11/01")
+def make_codex(home, uuid, days, archived=False, root=".codex"):
+    d = home / root / ("archived_sessions" if archived else "sessions/2026/11/01")
     d.mkdir(parents=True, exist_ok=True)
     f = d / f"rollout-2026-11-01T00-00-00-{uuid}.jsonl"
     f.write_text("{}\n", encoding="utf-8")
@@ -265,6 +266,52 @@ def test_prune_codex_calls_delete_force(home):
     assert codex_calls(home) == [f"delete --force {U1}"]
     assert not f_old.exists() and f_new.exists()
     assert [x[1] for x in listed(home)] == [U2]
+
+
+ISO = "codex-exchange/.home"
+
+
+def codex_homes(home):
+    f = home / "codex-homes.txt"
+    return f.read_text(encoding="utf-8").splitlines() if f.exists() else []
+
+
+def test_iso_home_sessions_listed_and_matched(home):
+    make_codex(home, U1, 1, root=ISO)
+    make_codex(home, U2, 1, archived=True, root=ISO)
+    for sid in (U1, U2):
+        reg(home, "add", "--tool", "codex", "--id", sid, "--project", "P", "--topic", "학습 계획 검토")
+    out = reg(home, "match", "--tool", "codex", "--project", "P", "--topic", "학습 계획").stdout
+    assert sorted(ln.split("\t")[1] for ln in out.splitlines()) == sorted([U1, U2])
+
+
+def test_prune_iso_home_session_uses_its_codex_home(home):
+    f_iso = make_codex(home, U1, 10, root=ISO)
+    f_def = make_codex(home, U2, 10)
+    write_registry(home, codex=[old_row(U1), old_row(U2)])
+    assert reg(home, "prune").returncode == 0
+    assert codex_calls(home) == [f"delete --force {U1}", f"delete --force {U2}"]
+    assert codex_homes(home) == [str(home / ISO), "unset"]
+    assert not f_iso.exists() and not f_def.exists() and listed(home) == []
+
+
+def test_prune_iso_home_recent_session_kept(home):
+    f = make_codex(home, U1, 1, archived=True, root=ISO)
+    write_registry(home, codex=[old_row(U1)])
+    assert reg(home, "prune").returncode == 0
+    assert codex_calls(home) == [] and f.exists() and [x[1] for x in listed(home)] == [U1]
+
+
+def test_exchange_prune_keeps_iso_home(home):
+    f = make_codex(home, U1, 30, root=ISO)
+    age(home / ISO, 30)
+    age(home / "codex-exchange", 30)
+    old = home / "codex-exchange/old-bundle"
+    old.mkdir()
+    age(old, 30)
+    r = run_exchange_prune(home, EXCHANGE_PRUNE_ROOTS=str(home / "codex-exchange"))
+    assert r.returncode == 0, r.stderr
+    assert f.exists() and not old.exists()
 
 
 def test_prune_codex_failure_keeps_row(home):

@@ -5,14 +5,16 @@
   제목 · 한 줄 요약 · 한 줄 예시, 마지막 월간 검토 뒤의 횟수, 3의 배수 물음의 선점 · 답 · 반영 커밋을 둔다.
 설계 근거(통로 둘): 계획 확정 게이트(scripts/plan-confirm-gate.py)는 config/plan-confirm-gate.json 의 record_commands 에 든 이 파일을 확정 전에도
   통과시킨다(세션이 계열 묶기 · 첫 요약을 사용자 확정 없이 조용히 해야 해서다). 그래서 이 파일의 명령 분기(COMMANDS)에는
-  읽기 · notice · monthly · 계열 밖 후보 묶기(new · add) · 요약 쓰기 · 기각/보류 답만 둔다. 물음 맡기 · 채택 답 · 반영 커밋 잇기 · 후보 옮기기는
-  이 모듈의 함수(claim · record_adopt · link_commit · move_candidate)로만 있고 게이트에 막히는 scripts/feedback_review.py 의
-  family-claim · family-adopt · family-link · family-move 가 부른다(2026-12-08 1차 검수 차단 A · 2차 검수 차단 F: 기록용 통로만으로
+  읽기 · notice · monthly · 계열 밖 후보 묶기(new · add) · 요약 쓰기 · 기각/보류 답만 둔다. 물음 맡기 · 채택 답 · 반영 커밋 잇기 · 반영 커밋 옮기기 · 후보 옮기기는
+  이 모듈의 함수(claim · record_adopt · link_commit · relink_commit · move_candidate)로만 있고 게이트에 막히는 scripts/feedback_review.py 의
+  family-claim · family-adopt · family-link · family-relink · family-move 가 부른다(2026-12-08 1차 검수 차단 A · 2차 검수 차단 F: 기록용 통로만으로
   사용자 판정 없이 «처리됨» 을 꾸미거나 물음을 없앨 수 있었다). 어느 길이든 등록부 · 그 잠금 · 임시 파일과 _audit/feedback-log/families.jsonl
   덧붙이기 밖을 쓰지 않는다(같은 폴더의 monthly.jsonl 은 scripts/feedback_review.py done 이 이 모듈의 append_log 로 덧붙인다).
+  append_log 는 줄을 쓴 직후 scripts/audit-history-autocommit.sh 를 분리된 백그라운드로 한 번 불러 두 기록 파일의 덧붙은 줄이 저절로 커밋되게 한다(2026-12-17).
   인자로 경로를 받지 않고 쓰는 자리는 HOME 아래 고정 경로뿐이다. _evolve 가 링크이거나 등록부 · 잠금이 링크면 쓰지 않는다.
 결정 기록(2026-12-16 개정 5, 계획 docs/superpowers/plans/2026-12-16-feedback-log.md): answer(기각 · 보류) · record_adopt · link_commit(커밋이 새로
-  이어진 때만)이 등록부 저장에 성공하면 같은 잠금 안에서 ~/.claude/_audit/feedback-log/families.jsonl 에 한 줄을 덧붙인다(칸은 그 폴더의 README.md).
+  이어진 때만) · relink_commit(event relink, 커밋이 옮겨 간 답의 줄에 커밋을 뗀 답의 배수 from_mult 를 더함)이 등록부 저장에 성공하면
+  같은 잠금 안에서 ~/.claude/_audit/feedback-log/families.jsonl 에 한 줄을 덧붙인다(칸은 그 폴더의 README.md).
   최선 시도라 기록이 실패해도 결정 · 종료 코드는 그대로이고 stderr 에 «feedback_log: 기록 실패(<까닭>)» 한 줄만 낸다. _audit · feedback-log
   폴더나 기록 파일이 링크면 쓰지 않는다. monthly_targets() 는 등록부를 쓰지 않고 monthly 와 같은 묶기 · 분류를 메모리에서만 해
   processed · targets · manager · counts 와 targets 계열마다 후보 {id, status, note} 를 돌려준다(done 의 월간 기록).
@@ -59,9 +61,16 @@
                                   목록은 항목을 쉼표로 잇고 항목은 <앞 8자>:origin|none:yes|no 또는 <앞 8자>:handoff:yes|no:<원래 세션 앞 8자>(none 은 no 만,
                                   50개까지). 글자까지 같은 항목이 두 번 나오면 거부하고, 같은 앞 8자가 via · from 이 다른 항목으로 여러 번 나오는 것은 받는다.
                                   하나라도 틀리면 exit 1 이고 등록부는 그대로다
-게이트에 막히는 통로(scripts/feedback_review.py 가 부름): claim(세션) · record_adopt(계열, 배수, 선택 칸) · link_commit(계열, 해시) ·
-  move_candidate(후보, 계열: 월간 보고에서 사용자가 묶음을 고칠 때, 2026-12-08 2차 검수 차단 F 로 기록용 통로에서 옮김).
+게이트에 막히는 통로(scripts/feedback_review.py 가 부름): claim(세션) · record_adopt(계열, 배수, 선택 칸) · link_commit(계열, 해시, 배수|None) ·
+  relink_commit(계열, 해시, 배수) · move_candidate(후보, 계열: 월간 보고에서 사용자가 묶음을 고칠 때, 2026-12-08 2차 검수 차단 F 로 기록용 통로에서 옮김).
   link_commit 은 하네스 저장소에 있는 커밋이고 그 committer 시각이 채택 답 시각 - SKEW 이상일 때만 받으며, 이미 이어진 커밋은 덮어쓰지 않는다.
+  대상은 이번 주기 그 계열의 배수별 마지막 채택 답(같은 배수에 채택 답이 여럿이면 나중에 적힌 것)이다. 배수를 주면(--mult) 그 배수의 답,
+  주지 않으면 배수가 가장 큰 답이다. 배수를 주지 않았는데 커밋이 빈 배수별 마지막 채택 답이 둘 이상이거나 빈 답 하나가 가장 큰 배수가 아니면
+  거부하고 빈 답의 배수를 알린다(2026-12-21 의뢰서 개정 1).
+  relink_commit 은 수리 전용이다(2026-12-21 R5). 이번 주기에 해시가 이어진 채택 답이 정확히 하나이고, 그 배수의 마지막 채택 답이 다른 답이며 커밋이 비어 있고,
+  커밋 시각이 그 답 시각 - SKEW 이상일 때만 커밋을 그리로 옮기고 원래 답의 commit · subject 를 비운다. 어느 조건이든 어기면 아무것도 바꾸지 않는다.
+  해시는 등록부에 적힌 글자 그대로(예: 10자) 준다(접두가 달라도 같은 커밋으로 보지 않는다).
+  받아들이는 한계: 같은 배수의 앞선 채택 답은 link · relink 가 잇거나 옮겨 올 대상으로는 닿지 않는다(그 답에 이미 붙은 커밋을 relink 로 떼어 다른 빈 답에 옮기는 것은 된다). 그 답을 고치려면 사용자가 등록부를 직접 고친다.
 글: 탭은 빈칸으로 바꾸고 줄바꿈 · 그 밖의 제어 문자 · 방향 제어 문자(띠의 STRIP_RANGES 와 같은 BAD_RANGES) · 홀로 선 대리 문자가 있으면 거부한다.
   앞뒤 빈칸을 떼고 빈칸 여럿은 하나로 줄인다. 제목 40자 · 요약 200자 · 예시 200자 · 결정의 note 80자(커밋 제목 칸과 같다)까지(문자 단위). 빈 글은 거부한다.
 종료 코드: 0 성공 · 1 사용법 · 값 오류 · 2 등록부 없음 · 깨짐 · 3 거부(없는 계열 · 후보, 이미 씀 · 묶임, 물을 것 없음) · 4 잠금 실패 · 5 저장 실패
@@ -459,6 +468,7 @@ def append_log(name, rec):
     # NEVER: 이 기록이 실패해도 결정 · done 의 결과와 종료 코드를 바꾸지 않는다. 기록 때문에 결정이 막히는 쪽이 더 나쁘다(계획 2026-12-16-feedback-log.md 2-4).
     #   폴더는 dir_fd 로 이어 열고 모든 단계에 O_NOFOLLOW 를 걸어, 검사와 쓰기 사이에 링크로 바뀐 폴더 · 파일도 따라가지 않는다.
     fds = []
+    ok = False
     try:
         data = (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8")
         for part in (os.path.expanduser("~/.claude/_audit"), "feedback-log"):
@@ -481,11 +491,21 @@ def append_log(name, rec):
             os.fchmod(fds[2], 0o644)
         if os.write(fds[2], data) != len(data):
             raise OSError("한 줄을 한 번에 다 쓰지 못함")
+        ok = True
     except (OSError, ValueError) as e:
         print(f"feedback_log: 기록 실패({getattr(e, 'strerror', None) or e})", file=sys.stderr)
     finally:
         for fd in fds:
             os.close(fd)
+    if ok:
+        # WHY: families.jsonl · monthly.jsonl 은 2026-12-17 사용자 지시로 늘어난 줄이 저절로 커밋돼야 한다. 기록 직후 한 번 분리된 백그라운드로 부르고 기다리지 않는다(결정 팝업 «기록 직후 바로»).
+        # NEVER: 이 호출이 실패해도 결정 · done 의 결과 · 종료 코드 · stdout 을 바꾸지 않고 stderr 에 새 줄도 내지 않는다(위 기록 실패와 같은 최선 시도).
+        try:
+            script = os.path.expanduser("~/.claude/scripts/audit-history-autocommit.sh")
+            if os.path.isfile(script):
+                subprocess.Popen(["bash", script], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+        except Exception:  # noqa: BLE001, S110
+            pass
 
 
 def log_line(now, reg, event, fid, d):
@@ -656,7 +676,7 @@ def extra_arg(opts, ans):
     return out
 
 
-# NEVER: 아래 세 함수(claim · record_adopt · link_commit)를 COMMANDS 에 넣지 않는다. 게이트에 막히는 scripts/feedback_review.py 의 family-claim · family-adopt · family-link 만 부른다.
+# NEVER: 아래 네 함수(claim · record_adopt · link_commit · relink_commit)를 COMMANDS 에 넣지 않는다. 게이트에 막히는 scripts/feedback_review.py 의 family-claim · family-adopt · family-link · family-relink 만 부른다.
 
 def claim(sid):
     if not isinstance(sid, str) or not SID.fullmatch(sid):
@@ -700,9 +720,10 @@ def git_commit_info(h):
     return int(ct), subj
 
 
-def link_commit(fid, h):
-    if not fam_ok(fid) or not isinstance(h, str) or not HASH.fullmatch(h):
-        return bad("사용법 family-link <계열> <소문자 16진 해시 7~40자>")
+def link_commit(fid, h, mult=None):
+    m = None if mult is None else mult_arg(mult)
+    if not fam_ok(fid) or not isinstance(h, str) or not HASH.fullmatch(h) or (mult is not None and m is None):
+        return bad("사용법 family-link <계열> <소문자 16진 해시 7~40자> [--mult <3의 배수>]")
     info = git_commit_info(h)
     if info is None:
         return bad(f"하네스 저장소에 커밋 {h} 없음")
@@ -717,7 +738,21 @@ def link_commit(fid, h):
         adopts = [(d["mult"], i, d) for i, d in enumerate(f["decisions"]) if d["cycle"] == reg["cycle"] and d["answer"] == "adopt"]
         if not adopts:
             return refuse(f"{fid} 에 이번 주기의 채택 답이 없습니다")
-        d = max(adopts, key=lambda t: t[:2])[2]
+        if m is not None:
+            hit = [t for t in adopts if t[0] == m]
+            if not hit:
+                return refuse(f"{fid} 에 이번 주기의 {m}회 채택 답이 없습니다")
+            d = max(hit, key=lambda t: t[1])[2]
+        else:
+            d = max(adopts, key=lambda t: t[:2])[2]
+            # WHY: 같은 배수의 앞선 답까지 세면 «--mult 로 지정» 안내를 따라도 나중 답이 골라져 다시 거부된다(2026-12-21 reviewer 지적 1). --mult · relink 와 같게 배수별 마지막 답만 센다.
+            last = {t[0]: t[2] for t in adopts}
+            empty = [x for x in last.values() if x["commit"] is None]
+            # WHY: 2026-12-21 fam-2 에서 69회 커밋이 배수가 가장 큰 72회 답에 붙었다(intent/2026-12-21-family-link-target-adoption.md 개정 1).
+            #   빈 채택 답이 가장 큰 배수 하나뿐일 때만 배수 없이 잇고, 그 밖에 빈 답이 있으면 어느 답인지 모르므로 거부한다.
+            if empty and not (len(empty) == 1 and empty[0] is d):
+                return refuse(f"{fid} 는 어느 채택 답에 이을지 정할 수 없습니다. --mult <배수> 로 지정하십시오: 빈 채택 답 "
+                              + ", ".join(str(x) for x in sorted({e["mult"] for e in empty})))
         if d["commit"] == h:
             return 0, None, f"{fid} commit 이미 있음"
         if d["commit"] is not None:
@@ -726,6 +761,42 @@ def link_commit(fid, h):
             return refuse(f"커밋 {h} 은 채택 답보다 앞선 커밋이라 반영 커밋으로 잇지 않습니다")
         d["commit"], d["subject"] = h, subj
         return 0, reg, f"{fid} commit={h}", log_line(now, reg, "link", fid, d)
+    return locked(go)
+
+
+def relink_commit(fid, h, mult):
+    # WHY: 2026-12-21 사용자 R5 «고친다(도구에 한 번 쓰는 수리 길)». 이미 이어진 커밋을 다른 빈 채택 답으로 옮기는 것만 하고 덮어쓰기는 여전히 거부한다.
+    m = mult_arg(mult)
+    if not fam_ok(fid) or not isinstance(h, str) or not HASH.fullmatch(h) or m is None:
+        return bad("사용법 family-relink <계열> <소문자 16진 해시 7~40자> <3의 배수>")
+    info = git_commit_info(h)
+    if info is None:
+        return bad(f"하네스 저장소에 커밋 {h} 없음")
+    ct, subj = info
+
+    def go(reg, reason, rows, now):
+        if (rc := need(reg, reason)):
+            return rc, None, None
+        f = reg["families"].get(fid)
+        if f is None:
+            return refuse(f"없는 계열 {fid}")
+        adopts = [d for d in f["decisions"] if d["cycle"] == reg["cycle"] and d["answer"] == "adopt"]
+        src = [d for d in adopts if d["commit"] == h]
+        if len(src) != 1:
+            return refuse(f"{fid} 에서 커밋 {h} 이 이어진 이번 주기 채택 답이 {len(src)}개라 옮기지 않습니다(하나여야 함. 해시는 등록부에 적힌 글자 그대로, 예: 10자)")
+        hit = [d for d in adopts if d["mult"] == m]
+        if not hit:
+            return refuse(f"{fid} 에 이번 주기의 {m}회 채택 답이 없습니다")
+        x, y = src[0], hit[-1]
+        if y is x:
+            return refuse(f"커밋 {h} 은 이미 {m}회 채택 답에 이어져 있습니다(옮길 곳이 같음)")
+        if y["commit"] is not None:
+            return refuse(f"{fid} 의 {m}회 채택 답에 이미 다른 커밋 {y['commit']} 이 이어져 있습니다(덮어쓰지 않음)")
+        if ct < y["at"] - SKEW:
+            return refuse(f"커밋 {h} 은 {m}회 채택 답보다 앞선 커밋이라 옮기지 않습니다")
+        y["commit"], y["subject"] = h, subj
+        x["commit"], x["subject"] = None, None
+        return 0, reg, f"{fid} commit={h} {x['mult']}->{m}", {**log_line(now, reg, "relink", fid, y), "from_mult": x["mult"]}
     return locked(go)
 
 

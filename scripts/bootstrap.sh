@@ -439,14 +439,13 @@ fi
 log_step "5/6  플러그인 확인 및 ntfy 안내"
 
 if ! $SKIP_PLUGINS; then
-    log_info "settings.json에 등록된 플러그인 7개 (git 복원 후 Claude Code 첫 실행 시 자동 활성화):"
+    log_info "settings.json에 등록된 플러그인 6개 (git 복원 후 Claude Code 첫 실행 시 자동 활성화):"
     echo "  1. example-skills@anthropic-agent-skills"
     echo "  2. superpowers@superpowers-marketplace"
     echo "  3. ralph-loop@claude-plugins-official"
     echo "  4. code-simplifier@claude-plugins-official"
     echo "  5. claude-md-management@claude-plugins-official"
     echo "  6. claudenews@claudenews"
-    echo "  7. codex@openai-codex"
 fi
 
 # WHY: 2026-10-01 P6 검수: 알림 주제는 추적 파일(claude-notify.sh)이 아니라 gitignored env-config 의 USER_NTFY_TOPIC 에 둔다(주제 값은 출력하지 않는다).

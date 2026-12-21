@@ -35,9 +35,12 @@
   family-claim <세션>             피드백 계열의 3의 배수 물음 하나를 맡는다(상태 띠가 프로세스로 부른다). feedback_family.claim 의 JSON · 종료 코드 그대로
   family-adopt <계열> <배수> [선택 칸]  «확정:» 답 뒤 채택 답을 적는다(feedback_family.record_adopt). 선택 칸 --by · --note · --consulted 의
                                  꼴은 feedback_family.py 머리(매니저가 스스로 정한 채택은 --by manager, 2026-12-15 개정 3)
-  family-link <계열> <해시>        채택 답에 반영 커밋을 잇는다(feedback_family.link_commit, 채택 답보다 앞선 커밋 · 이미 이어진 커밋은 거부)
+  family-link <계열> <해시> [--mult <배수>]  채택 답에 반영 커밋을 잇는다(feedback_family.link_commit, 채택 답보다 앞선 커밋 · 이미 이어진 커밋은 거부).
+                                 커밋이 빈 배수별 마지막 채택 답이 둘 이상이거나 빈 답 하나가 가장 큰 배수가 아니면 --mult 로 답의 배수를 지정해야 한다
+  family-relink <계열> <해시> <배수>  수리 전용. 이미 이어진 커밋을 그 배수의 빈 채택 답으로 옮긴다(feedback_family.relink_commit, 2026-12-21 R5).
+                                 해시는 등록부에 적힌 글자 그대로(예: 10자) 준다
   family-move <후보> <계열>        월간 보고에서 사용자가 묶음을 고칠 때 후보를 다른 계열로 옮긴다(feedback_family.move_candidate, 2026-12-08 2차 검수 차단 F)
-                                 WHY: 이 넷은 계획 확정 게이트의 기록용 통로(feedback_family.py) 밖에 둔다. 기록용 통로만으로 사용자 판정 없이
+                                 WHY: 이 다섯은 계획 확정 게이트의 기록용 통로(feedback_family.py) 밖에 둔다. 기록용 통로만으로 사용자 판정 없이
                                  월간 보고의 «처리됨» 을 꾸밀 수 있었다(2026-12-08 1차 검수 차단 A). 이 파일은 확정 전에 막힌다.
   성공한 명령도 status 와 같은 JSON 한 줄을 낸다. 세션 id · 수량 · --alive 항목은 전체 일치로 검사한다(끝 줄바꿈 · 앞뒤 공백도 exit 1).
 종료 코드: 0 성공 · 1 사용법 · 값 오류 · 2 상태 없음 · 3 거부(시점 전 · 다른 세션이 맡음 · 맡은 세션 아님) · 4 잠금 실패 · 5 저장 실패
@@ -289,7 +292,7 @@ def only_owner(sid, change):
 
 def main(argv):
     usage = ("사용법: feedback_review.py status | init | defer <수량> <단위> [--sid 세션] | claim <세션> [--alive a,b] | "
-             "assign <세션> <세션> | start <세션> | beat <세션> | release <세션> | done | family-claim <세션> | family-adopt <계열> <배수> [--by user|manager] [--note <한 줄>] [--consulted <목록>] | family-link <계열> <해시> | family-move <후보> <계열>")
+             "assign <세션> <세션> | start <세션> | beat <세션> | release <세션> | done | family-claim <세션> | family-adopt <계열> <배수> [--by user|manager] [--note <한 줄>] [--consulted <목록>] | family-link <계열> <해시> [--mult <배수>] | family-relink <계열> <해시> <배수> | family-move <후보> <계열>")
     if not argv:
         print(usage, file=sys.stderr)
         return 1
@@ -298,8 +301,10 @@ def main(argv):
         return feedback_family.claim(args[0])
     if cmd == "family-adopt" and len(args) >= 2:
         return feedback_family.record_adopt(*args)
-    if cmd == "family-link" and len(args) == 2:
-        return feedback_family.link_commit(*args)
+    if cmd == "family-link" and (len(args) == 2 or (len(args) == 4 and args[2] == "--mult")):
+        return feedback_family.link_commit(args[0], args[1], *args[3:])
+    if cmd == "family-relink" and len(args) == 3:
+        return feedback_family.relink_commit(*args)
     if cmd == "family-move" and len(args) == 2:
         return feedback_family.move_candidate(*args)
     if cmd == "status" and not args:

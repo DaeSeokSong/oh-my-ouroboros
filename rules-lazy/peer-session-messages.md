@@ -60,7 +60,7 @@
 **보내는 쪽**(하네스 `~/.claude` 를 고친 세션. 보통 [Harness] Manager)
 - **언제**: 커밋은 보류되고, 하네스 매니저가 모든 작업과 커밋을 마쳐 진행 중인 일이 하나도 없을 때 `bash scripts/propagate-queue.sh release` 로 한 번 내보낸다. 커밋마다 알리지 않는다(2026-11-24 사용자 지시, 아래 원문).
   > 사용자 원문(2026-11-24): «아까도 얘기했지만, 하네스에서 진행하는 작업이 하나도 없을 때만, 다른 세션에 변경 사항 있다고 전파해. 커밋마다 전파하지 않아도 돼. 하네스 매니저가 모든 작업 완료 후 커밋까지 모두 완료하면 그 때 1회 전파하면 돼».
-- **동작 파일 커밋만 알린다 (2026-11-05 사용자 지시, `intent/2026-11-05-propagate-behavior-files-only.md`)**: 기록용 커밋(intent · knowledge · _audit · graphify-out 등 `[record]` 경로만 바뀐 커밋)은 알리지 않는다. 분류 정본은 `config/propagate-paths.txt` 이고, 새 동작 폴더를 만들거나 폴더를 없애면 하네스 매니저가 그 목록을 고친다(커밋 때 `propagate-queue.sh check-paths` 가 미분류·사라진 경로를 경고한다).
+- **동작 파일 커밋만 알린다 (2026-11-05 사용자 지시, `intent/2026-11-05-propagate-behavior-files-only.md`)**: 기록용 커밋(intent · knowledge · _audit · graphify-out 등 `[record]` 경로만 바뀐 커밋)은 알리지 않는다. 분류 정본은 `config/propagate-paths.txt` 이고, 새 동작 폴더를 만들거나 폴더를 없애면 하네스 매니저가 그 목록을 고친다(커밋 때 `propagate-queue.sh check-paths` 가 미분류·사라진 경로를 경고한다). 같은 목록의 `[exclude]` 절에 정확히 적힌 파일(첫 항목 `config/harness-sync-state.json`, 하네스 연동 기록)은 `[behavior]` 아래여도 전파 판정에서 빠진다(2026-12-20 결정 D1, 파일 단위 정확 일치만 · 디렉터리 · 글롭 불가, 경로 분류 출력은 `propagate-queue.sh classify`).
 - **누구에게**: `ListAgents` 로 이 서버에서 도는 다른 세션 전부(SendMessage 결과가 «on this machine» 인 세션). 다른 서버·클라우드·오프라인 세션은 대상이 아니다. subagent·teammate 는 main 이 알아서 전하므로 따로 보내지 않는다.
 - **무엇을**: 첫 줄에 «[하네스 변경 전파] 회신·사용자 보고 없이 반영만 하십시오». 이어서 커밋 해시, 바뀐 규칙·파일 경로, 한두 줄 요지, 받는 세션이 자기 작업에서 달라지는 점.
 - 전파는 자기 세션 사용자에게 보고할 내용이 아니다. 전파 내용은 발의 세션의 최종 보고에 «전파: N개 세션» 한 줄만 적는다(아래 다시 띄우기 명령 블록은 이 한 줄과 별개로 붙인다).

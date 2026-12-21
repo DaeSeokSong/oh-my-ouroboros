@@ -14,9 +14,10 @@
   · 마지막 사용 = 세션 파일 수정 시각 중 가장 늦은 것. 파일이 하나도 없으면 대장 칸 값.
     Grok: ~/grok-exchange/.sessions/<이름>.id · <이름>.run(안쪽까지) · ~/.grok/sessions/<.run 경로 인코딩>(안쪽까지).
       <이름>.lock 은 마지막 사용 계산에도 삭제에도 쓰지 않는다(잠금 확인에만 연다).
-    Codex: ~/.codex/sessions · ~/.codex/archived_sessions 아래 이름에 UUID 가 든 rollout-*.jsonl.
+    Codex: ~/.codex 와 격리 홈 ~/codex-exchange/.home(2026-12-20 결정 Z4) 각각의 sessions · archived_sessions 아래 이름에 UUID 가 든 rollout-*.jsonl.
   · prune 은 대장에 있는 세션만 본다. 기한(기본 7일, EXT_SESSION_DAYS 양의 정수)보다 오래되면 Grok 은 파일을 지우고
-    Codex 는 `codex delete --force <UUID>`(PATH 의 codex)를 부른다. 디스크에 이미 없으면 행만 지운다. 실패하면 행을 남긴다.
+    Codex 는 `codex delete --force <UUID>`(PATH 의 codex)를 부른다. 격리 홈의 세션은 CODEX_HOME=<격리 홈> 으로 부른다.
+    디스크에 이미 없으면 행만 지운다. 실패하면 행을 남긴다.
   · 삭제 기록: ~/.claude/_audit/ext-session-prune.log 에 `시각<TAB>도구<TAB>세션<TAB>마지막 사용<TAB>결과`.
   · 시험은 HOME 을 임시 폴더로, PATH 앞에 가짜 codex 를 둔다(시험 전용 환경변수는 두지 않는다).
 """
@@ -51,7 +52,9 @@ REGISTRY = HOME / ".claude/_usage/ext-sessions.md"
 LOG = HOME / ".claude/_audit/ext-session-prune.log"
 GROK_SESSIONS = HOME / "grok-exchange/.sessions"
 GROK_STORE = HOME / ".grok/sessions"
-CODEX_DIRS = (HOME / ".codex/sessions", HOME / ".codex/archived_sessions")
+ISO_CODEX_HOME = HOME / "codex-exchange/.home"
+CODEX_DIRS = (HOME / ".codex/sessions", HOME / ".codex/archived_sessions",
+              ISO_CODEX_HOME / "sessions", ISO_CODEX_HOME / "archived_sessions")
 
 
 def valid_id(tool, sid):
@@ -217,11 +220,16 @@ def delete_codex(uuid, remaining):
     codex = codex_bin()
     if not codex:
         return "failed"
-    try:
-        subprocess.run([codex, "delete", "--force", uuid], check=False, stdin=subprocess.DEVNULL,
-                       capture_output=True, text=True, errors="replace", timeout=max(1, min(CODEX_TIMEOUT_SEC, remaining)))
-    except subprocess.TimeoutExpired:
-        pass
+    end = time.monotonic() + remaining
+    # WHY: 격리 홈의 세션은 그 홈의 CODEX_HOME 으로 지워야 한다. 기본 홈으로 부르면 codex 가 세션을 못 찾는다(2026-12-20 계획 12절 B5).
+    for iso in sorted({ISO_CODEX_HOME in p.parents for p in codex_targets(uuid)}):
+        env = dict(os.environ, CODEX_HOME=str(ISO_CODEX_HOME)) if iso else None
+        try:
+            subprocess.run([codex, "delete", "--force", uuid], check=False, stdin=subprocess.DEVNULL, env=env,
+                           capture_output=True, text=True, errors="replace",
+                           timeout=max(1, min(CODEX_TIMEOUT_SEC, end - time.monotonic())))
+        except subprocess.TimeoutExpired:
+            pass
     # WHY: 부모 세션 삭제가 딸린 세션을 먼저 지우면 codex 가 «failed to delete session» 으로 끝난다
     #   (2026-11-26 일괄 삭제 67건, .scratch/<세션 id 앞 8자>/ext-cleanup/purge-1126-095235.log). 파일이 사라졌으면 성공이다.
     #   종료 코드가 0 이어도 파일이 남았으면 실패로 보고 행을 남긴다(2026-11-26 reviewer 지적).

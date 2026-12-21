@@ -1031,3 +1031,243 @@ def test_rev5_monthly_targets_matches_monthly_and_never_writes(home, monkeypatch
     assert cands[fam["c"]] == [{"id": "T41-c", "status": "rejected", "note": "hold: 지어낸 사유"}]
     assert cands[fam["d"]] == [{"id": "T41-d", "status": "pending", "note": ""}]
     assert [{"id": "T41-z", "status": "pending", "note": ""}] in cands.values()
+
+
+# REF: 2026-12-17 사용자 지시 «families.jsonl 은 변경사항 생기면 자동으로 커밋» — append_log 가 줄을 쓴 직후 audit-history-autocommit.sh 를 백그라운드로 한 번 부른다.
+def fake_autocommit(home, body="exit 0"):
+    d = home / ".claude" / "scripts"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "audit-history-autocommit.sh").write_text(f'#!/usr/bin/env bash\necho x >> "{home}/autocommit.marks"\n{body}\n', encoding="utf-8")
+    return home / "autocommit.marks"
+
+
+def wait_marks(marks, n=1):
+    end = time.monotonic() + 5
+    while time.monotonic() < end:
+        if marks.exists() and len(marks.read_text().split()) >= n:
+            break
+        time.sleep(0.05)
+    time.sleep(0.3)
+    return len(marks.read_text().split()) if marks.exists() else 0
+
+
+def test_autocommit_without_script_is_a_silent_noop(home):
+    fid = asked_family(home)
+    rc, out, err = run(home, "answer", fid, "3", "reject")
+    assert rc == 0 and out.strip() == f"{fid} 3 reject" and err == "" and len(log_lines(home)) == 1
+    assert not (home / ".claude" / "scripts").exists() and not (home / "autocommit.marks").exists()
+
+
+@pytest.mark.parametrize("body", ["exit 0", "exit 1"])
+def test_autocommit_script_runs_once_after_the_log_line_and_changes_nothing(home, body):
+    fid = asked_family(home)
+    assert run(home, "answer", fid, "3", "hold")[:2] == (0, f"{fid} 3 hold\n")
+    marks = fake_autocommit(home, body)
+    rc, out, err = run(home, "answer", fid, "3", "reject")
+    assert (rc, out.strip(), err) == (0, f"{fid} 3 reject", "")
+    assert wait_marks(marks) == 1
+    assert [x["answer"] for x in log_lines(home)] == ["hold", "reject"]
+
+
+def test_autocommit_not_called_when_no_line_was_written(home):
+    fid = asked_family(home)
+    marks = fake_autocommit(home)
+    assert run(home, "answer", fid, "6", "reject")[0] == 3
+    assert run(home, "answer", fid, "3", "adopt")[0] == 1
+    assert wait_marks(marks, 1) == 0
+    audit = home / ".claude" / "_audit"
+    audit.mkdir()
+    (home / "outside").mkdir()
+    (audit / "feedback-log").symlink_to(home / "outside")
+    rc, _out, err = run(home, "answer", fid, "3", "reject")
+    assert rc == 0 and err.count("feedback_log: 기록 실패(") == 1
+    assert wait_marks(marks, 1) == 0
+
+
+# REF: 2026-12-21 의뢰서 intent/2026-12-21-family-link-target-adoption.md R4 · R5 · 개정 1(link 의 --mult, 수리 길 relink). 명세 .scratch/<session>/spec-family-link.md.
+C0 = "c0ffee0"
+EXTRA = {"by": "manager", "note": "지어낸 조치", "consulted": [{"sid8": "95fa5281", "via": "origin", "replied": True}]}
+
+
+def shaped(home, rows, msg="feat: 지어낸 반영", when=None):
+    fid = asked_family(home, 72)
+    h = git_commit(home, msg, when=when)
+    r = reg(home)
+    c, at = r["cycle"], int(time.time()) - 5
+    r["families"][fid]["decisions"] = [{"cycle": c if cyc is None else c + cyc, "mult": m, "answer": a, "at": at, "commit": h if x == "H" else x,
+                                        "subject": None if x is None else "지어낸 제목", **EXTRA} for m, a, x, *rest in rows for cyc in (rest[0] if rest else None,)]
+    reg_path(home).write_text(json.dumps(r), encoding="utf-8")
+    return fid, h
+
+
+def commits(home, fid):
+    return [(d["mult"], d["answer"], d["commit"]) for d in reg(home)["families"][fid]["decisions"]]
+
+
+def link_m(home, fid, h, m):
+    return run(home, "family-link", fid, h, "--mult", str(m), script=REVIEW)
+
+
+def relink(home, fid, h, m):
+    return run(home, "family-relink", fid, h, str(m), script=REVIEW)
+
+
+def test_rev6_criterion1_two_empty_adopts_need_mult_and_the_named_one_gets_the_commit(home):
+    fid = asked_family(home, 72)
+    assert adopt(home, fid, 69) == 0 and adopt(home, fid, 72) == 0
+    h = git_commit(home, "docs: 지어낸 69회 반영")
+    before = reg_path(home).read_bytes()
+    rc, _, err = link(home, fid, h)
+    assert rc == 3 and "--mult <배수> 로 지정하십시오: 빈 채택 답 69, 72" in err and reg_path(home).read_bytes() == before
+    assert link_m(home, fid, h, 69)[0] == 0
+    assert [(m, x) for m, _, x in commits(home, fid)] == [(69, h), (72, None)]
+    h2 = git_commit(home, "docs: 지어낸 72회 반영")
+    assert link(home, fid, h2)[0] == 0
+    assert [(m, x) for m, _, x in commits(home, fid)] == [(69, h), (72, h2)]
+    assert [(x["event"], x["mult"], x["commit"]) for x in log_lines(home)] == [("adopt", 69, None), ("adopt", 72, None), ("link", 69, h), ("link", 72, h2)]
+
+
+def test_rev6_real_1221_shape_relink_then_link_with_mult_restores_both(home):
+    rows = [(3 * k, "adopt", f"{k:07x}") for k in range(1, 17)] + [(51, "reject", None), (54, "hold", None), (69, "adopt", None), (72, "adopt", "H")]
+    fid, h69 = shaped(home, rows, msg="docs: 지어낸 69회 반영")
+    old = reg(home)["families"][fid]["decisions"]
+    rc, out, err = relink(home, fid, h69, 69)
+    assert rc == 0 and out.strip() == f"{fid} commit={h69} 72->69", err
+    new = reg(home)["families"][fid]["decisions"]
+    assert new[:18] == old[:18]
+    assert (new[18]["commit"], new[18]["subject"], new[19]["commit"], new[19]["subject"]) == (h69, "docs: 지어낸 69회 반영", None, None)
+    assert {k: v for k, v in new[18].items() if k not in ("commit", "subject")} == {k: v for k, v in old[18].items() if k not in ("commit", "subject")}
+    before = reg_path(home).read_bytes()
+    assert relink(home, fid, h69, 69)[0] == 3 and reg_path(home).read_bytes() == before
+    assert relink(home, fid, h69, 72)[0] == 0 and relink(home, fid, h69, 69)[0] == 0
+    assert reg_path(home).read_bytes() == before
+    h72 = git_commit(home, "docs: 지어낸 72회 반영")
+    assert link_m(home, fid, h72, 72)[0] == 0
+    assert [(m, x) for m, _, x in commits(home, fid)[18:]] == [(69, h69), (72, h72)]
+    lines = log_lines(home)
+    assert [(x["event"], x["mult"], x["commit"], x.get("from_mult")) for x in lines] == [
+        ("relink", 69, h69, 72), ("relink", 72, h69, 69), ("relink", 69, h69, 72), ("link", 72, h72, None)]
+    assert list(lines[0]) == [*LOG_KEYS, "from_mult"] and list(lines[-1]) == LOG_KEYS
+    assert (lines[0]["by"], lines[0]["note"], lines[0]["subject"]) == ("manager", "지어낸 조치", "docs: 지어낸 69회 반영")
+
+
+# REF: 명세 spec_check 2) 상태 × 사건 표. 칸마다 (결정 줄, 사건, 배수, 기대 rc, 기대 커밋 줄 | None = 그대로, 기록 줄 수, stderr 조각).
+TABLE = [
+    ("empty-one-top", [(3, "adopt", C0), (6, "adopt", None)], "link", None, 0, [C0, "H"], 1, ""),
+    ("empty-one-top", [(3, "adopt", C0), (6, "adopt", None)], "mult", 6, 0, [C0, "H"], 1, ""),
+    ("empty-one-top", [(3, "adopt", "H"), (6, "adopt", None)], "relink", 6, 0, [None, "H"], 1, ""),
+    ("empty-one-not-top", [(3, "adopt", None), (6, "adopt", C0)], "link", None, 3, None, 0, "빈 채택 답 3"),
+    ("empty-one-not-top", [(3, "adopt", None), (6, "adopt", C0)], "mult", 3, 0, ["H", C0], 1, ""),
+    ("empty-one-not-top", [(3, "adopt", None), (6, "adopt", "H")], "relink", 3, 0, ["H", None], 1, ""),
+    ("empty-two", [(3, "adopt", None), (6, "adopt", None)], "link", None, 3, None, 0, "빈 채택 답 3, 6"),
+    ("empty-two", [(3, "adopt", None), (6, "adopt", None)], "mult", 3, 0, ["H", None], 1, ""),
+    ("empty-two", [(3, "adopt", None), (6, "adopt", None), (9, "adopt", "H")], "relink", 3, 0, ["H", None, None], 1, ""),
+    ("same-hash", [(3, "adopt", C0), (6, "adopt", "H")], "link", None, 0, None, 0, ""),
+    ("same-hash", [(3, "adopt", "H"), (6, "adopt", C0)], "mult", 3, 0, None, 0, ""),
+    ("same-hash", [(3, "adopt", "H"), (6, "adopt", C0)], "relink", 3, 3, None, 0, "옮길 곳이 같음"),
+    ("other-hash", [(3, "adopt", C0)], "link", None, 3, None, 0, "덮어쓰지"),
+    ("other-hash", [(3, "adopt", C0)], "mult", 3, 3, None, 0, "덮어쓰지"),
+    ("other-hash", [(3, "adopt", C0), (6, "adopt", "H")], "relink", 3, 3, None, 0, "덮어쓰지"),
+]
+
+
+@pytest.mark.parametrize("state, rows, event, m, want_rc, want, n_log, msg", TABLE, ids=[f"{t[0]}-{t[2]}" for t in TABLE])
+def test_rev6_state_by_event_table(home, state, rows, event, m, want_rc, want, n_log, msg):
+    fid, h = shaped(home, rows)
+    before = reg_path(home).read_bytes()
+    rc, out, err = link(home, fid, h) if event == "link" else link_m(home, fid, h, m) if event == "mult" else relink(home, fid, h, m)
+    assert rc == want_rc, err
+    assert msg in err
+    if want is None:
+        assert reg_path(home).read_bytes() == before
+    else:
+        assert [x for _, _, x in commits(home, fid)] == [h if w == "H" else w for w in want]
+    assert len(log_lines(home)) == n_log
+    if want_rc == 0 and want is None:
+        assert "이미 있음" in out
+
+
+# REF: 명세 spec_check 4) 반례 — 각 시험은 조건 하나만 어긴다. 기대는 모두 거부 · 등록부 그대로 · 기록 줄 없음.
+COUNTER = [
+    ("link-mult-no-answer", [(3, "adopt", None), (6, "adopt", None)], "mult", 9, 3, "9회 채택 답이 없습니다", None),
+    ("link-mult-reject", [(3, "adopt", None), (6, "reject", None)], "mult", 6, 3, "6회 채택 답이 없습니다", None),
+    ("link-mult-other-cycle", [(3, "adopt", None), (6, "adopt", None, -100)], "mult", 6, 3, "6회 채택 답이 없습니다", None),
+    ("link-mult-older-commit", [(3, "adopt", None)], "mult", 3, 3, "앞선", "2001-01-01T00:00:00Z"),
+    ("link-two-empty-no-mult", [(3, "adopt", None), (6, "adopt", None), (9, "adopt", C0)], "link", None, 3, "빈 채택 답 3, 6", None),
+    ("link-one-empty-not-top", [(3, "adopt", C0), (6, "adopt", None), (9, "adopt", C0)], "link", None, 3, "빈 채택 답 6", None),
+    ("relink-h-nowhere", [(3, "adopt", C0), (6, "adopt", None)], "relink", 6, 3, "0개", None),
+    ("relink-h-twice", [(3, "adopt", "H"), (6, "adopt", "H"), (9, "adopt", None)], "relink", 9, 3, "2개", None),
+    ("relink-h-other-cycle", [(3, "adopt", "H", -100), (6, "adopt", None)], "relink", 6, 3, "0개", None),
+    ("relink-y-missing", [(3, "adopt", "H"), (6, "adopt", None)], "relink", 9, 3, "9회 채택 답이 없습니다", None),
+    ("relink-y-reject", [(3, "adopt", "H"), (6, "reject", None)], "relink", 6, 3, "6회 채택 답이 없습니다", None),
+    ("relink-y-other-cycle", [(3, "adopt", "H"), (6, "adopt", None, -100)], "relink", 6, 3, "6회 채택 답이 없습니다", None),
+    ("relink-y-filled", [(3, "adopt", "H"), (6, "adopt", C0)], "relink", 6, 3, "덮어쓰지", None),
+    ("relink-x-is-y", [(3, "adopt", "H")], "relink", 3, 3, "옮길 곳이 같음", None),
+    ("relink-h-before-y", [(3, "adopt", "H"), (6, "adopt", None)], "relink", 6, 3, "앞선", "2001-01-01T00:00:00Z"),
+]
+
+
+@pytest.mark.parametrize("name, rows, event, m, want_rc, msg, when", COUNTER, ids=[t[0] for t in COUNTER])
+def test_rev6_counterexamples_refuse_and_change_nothing(home, name, rows, event, m, want_rc, msg, when):
+    fid, h = shaped(home, rows, when=when)
+    before = reg_path(home).read_bytes()
+    rc, _, err = link(home, fid, h) if event == "link" else link_m(home, fid, h, m) if event == "mult" else relink(home, fid, h, m)
+    assert (rc, msg in err) == (want_rc, True), err
+    assert reg_path(home).read_bytes() == before and log_lines(home) == []
+
+
+@pytest.mark.parametrize("entry", ["link", "mult", "relink"])
+def test_rev6_hash_not_in_the_repository_is_a_value_error(home, entry):
+    fid, _ = shaped(home, [(3, "adopt", "abcdef0"), (6, "adopt", None)])
+    before = reg_path(home).read_bytes()
+    rc, _, err = link(home, fid, "abcdef0") if entry == "link" else link_m(home, fid, "abcdef0", 6) if entry == "mult" else relink(home, fid, "abcdef0", 6)
+    assert rc == 1 and "커밋 abcdef0 없음" in err
+    assert reg_path(home).read_bytes() == before and log_lines(home) == []
+
+
+# WHY: F · H 는 실제 계열 id · 실제 커밋으로 바꾼다. 3회 · 6회 채택 답이 비어 있어 꼴 검사가 느슨해지면 잇기가 성공해 시험이 실패한다.
+BAD_SHAPES = [("family-link", "F", "H", "--mult", "4"), ("family-link", "F", "H", "--mult", "-3"), ("family-link", "F", "H", "--mult", "abc"),
+              ("family-link", "F", "H", "--mult", "03"), ("family-link", "F", "H", "--mult", "0"), ("family-link", "F", "H", "--mult", ""),
+              ("family-link", "F", "H", "--mult", "3", "--mult", "3"), ("family-link", "--mult", "3", "F", "H"), ("family-link", "F", "--mult", "3", "H"),
+              ("family-link", "F", "H", "--mul", "3"), ("family-link", "F", "H", "--other", "3"), ("family-link", "F", "H", "--mult"),
+              ("family-link", "F", "H", "3"), ("family-link", "F"), ("family-link", "F", "XYZ1234", "--mult", "3"),
+              ("family-relink", "F", "H"), ("family-relink", "F", "H", "3", "6"), ("family-relink", "F", "H", "4"), ("family-relink", "F", "H", "-3"),
+              ("family-relink", "F", "H", "abc"), ("family-relink", "F", "H", "--mult"), ("family-relink", "F", "H", "--mult", "3"),
+              ("family-relink", "fam-1x", "H", "3"), ("family-relink", "F", "XYZ1234", "3"), ("family-relink",)]
+
+
+@pytest.mark.parametrize("args", BAD_SHAPES)
+def test_rev6_bad_argument_shapes_are_usage_errors(home, args):
+    fid, h = shaped(home, [(3, "adopt", None), (6, "adopt", None), (9, "adopt", "H")])
+    before = reg_path(home).read_bytes()
+    assert run(home, *[fid if a == "F" else h if a == "H" else a for a in args], script=REVIEW)[0] == 1
+    assert reg_path(home).read_bytes() == before and log_lines(home) == []
+
+
+def test_rev6_record_channel_has_no_relink(home):
+    fid, h = shaped(home, [(3, "adopt", "H"), (6, "adopt", None)])
+    before = reg_path(home).read_bytes()
+    assert "relink" not in ff.COMMANDS and run(home, "relink", fid, h, "6")[0] == 1 and run(home, "family-relink", fid, h, "6")[0] == 1
+    assert reg_path(home).read_bytes() == before
+
+
+# REF: 2026-12-21 반송 1(reviewer 지적 1 · qa 생존 변이 L10 · R12): 같은 배수에 채택 답이 여럿이면 link · relink 모두 나중에 적힌 답이 대상이고, 앞선 답은 빈 답 셈에서 빠진다.
+H1 = "b1b1b1b"
+DUP = [
+    ("mult-picks-later", [(72, "adopt", None), (72, "adopt", None)], "mult", 72, 0, [None, "H"], ""),
+    ("relink-picks-later", [(72, "adopt", None), (72, "adopt", None), (3, "adopt", "H")], "relink", 72, 0, [None, "H", None], ""),
+    ("no-mult-earlier-dup-ignored-later-filled", [(72, "adopt", None), (72, "adopt", H1)], "link", None, 3, None, "덮어쓰지"),
+    ("no-mult-earlier-dup-ignored-links-75", [(72, "adopt", None), (72, "adopt", H1), (75, "adopt", None)], "link", None, 0, [None, H1, "H"], ""),
+]
+
+
+@pytest.mark.parametrize("name, rows, event, m, want_rc, want, msg", DUP, ids=[t[0] for t in DUP])
+def test_rev6_same_multiple_duplicates_target_the_later_answer(home, name, rows, event, m, want_rc, want, msg):
+    fid, h = shaped(home, rows)
+    before = reg_path(home).read_bytes()
+    rc, _, err = link(home, fid, h) if event == "link" else link_m(home, fid, h, m) if event == "mult" else relink(home, fid, h, m)
+    assert (rc, msg in err) == (want_rc, True), err
+    if want is None:
+        assert reg_path(home).read_bytes() == before and log_lines(home) == []
+    else:
+        assert [x for _, _, x in commits(home, fid)] == [h if w == "H" else w for w in want] and len(log_lines(home)) == 1

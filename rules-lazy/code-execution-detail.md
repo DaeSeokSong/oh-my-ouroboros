@@ -75,6 +75,70 @@
 - **«직접 준 URL» 의 판정**: main 의 판단이 아니라 `scripts/paper_fetch.py` 가 프롬프트 로그와 대조해 정한다(최근 24시간 안의 사용자 프롬프트에 그 주소가 글자 그대로 있거나 arXiv 의 같은 논문 번호일 때). 스크립트가 종료 코드 5 로 «직접 준 URL 아님» 을 돌려주면 5번 절차로 간다.
 - **한계**: «문제 없음» 은 참고 판정이고 안전을 보장하지 않는다. 평판 조회 서비스는 쓰지 않는다. 최종 판단은 링크를 직접 본 사용자가 한다. `scripts/paper_fetch.py` 는 main 만 부른다(서브에이전트가 부르는 것을 막는 기계 장치는 없다).
 
+## § 모바일 모드 ! 명령 승인 (2026-12-21 사용자 지시)
+
+> **로드 시점**: 모바일 모드 세션에서 훅이 막은 명령을 풀어야 하거나 `# MOBILE-BANG` 표지 · 거부 문구를 손볼 때
+> **성격**: 이 장치의 정본. 모델이 따를 절차는 `skills/mobile-bang/SKILL.md` 에 있다. 근거는 `intent/2026-12-21-mobile-bang-approval.md` 이고 명세는 `.scratch/<session>/spec-mobile-bang.md` 다. 구현이 명세와 다른 곳은 구현이 맞다(1회용 키는 본문 sha256 · 세션 앞 8자 · 턴 시작 uuid 이고 로그 ts 는 기록만 한다).
+
+- **사용자 지시**: 2026-12-17 «모바일 모드일 때, 프롬프트 맨 앞에 ! 가 있는 실행 명령은 텍스트로 들어오더라도 승인하고 실행하는 하네스 변경안», 2026-12-21 결정 «차라리 관련 스킬을 만들고 훅으로 제한도 걸자» · «글과 정확히 같으면 인터프리터까지 푼다» · «세션 파일을 읽어 켜짐일 때만».
+- **왜 필요한가**: 모바일 모드에서는 `! 명령` 이 로컬 셸이 아니라 프롬프트 글로 들어와 «사용자가 `!` 로 직접 실행하라» 는 안내를 따를 수 없다. 이 장치는 사용자가 친 `! <한 줄>` 과 글자 그대로 같은 명령만 풀어 준다.
+- **표지**: Bash 명령 첫 줄이 정확히 `# MOBILE-BANG`, 둘째 줄이 글에서 맨 앞 `!` 한 개와 앞뒤 스페이스를 뗀 것. 표지와 비슷한 첫 줄(`# MOBILE-BANG x` · 앞 공백 · `#MOBILE-BANG` 등)은 거부한다. 조건 하나라도 어기면 거부하고 일반 흐름으로 떨어뜨리지 않는다.
+
+### 통과 조건 13개 (`scripts/bash-write-check.sh` 머리 주석의 열거와 같은 번호)
+
+1. 서브에이전트가 아니다(`agent_id` 가 비어 있지 않으면 서브에이전트).
+2. 세션 id 가 영문 · 숫자 · `_` · `-` 로 된 1~64자다.
+3. 세션 모바일 파일(`_usage/decision-popup/mobile/<세션 id>`)의 첫 줄이 `on` 이다. 링크를 거치지 않고 푼 경로가 정해진 자리일 때만 읽는다.
+4. 프롬프트 로그(`_evolve/prompts.jsonl`) 마지막 400줄 중 이 세션 id 인 가장 최근 줄을 쓴다. 로그 경로도 링크를 거치지 않아야 한다.
+5. 그 줄의 `lossy` 가 정확히 `false` 이고 글에 제어 문자가 없다.
+6. 글의 맨 앞 글자가 `!` 이다.
+7. `!` 뒤(앞뒤 스페이스를 뗀 것)가 비어 있지 않다.
+8. 표지 다음 줄이 글(`!` 를 뗀 것)과 바이트 단위로 같은 한 줄이다(본문의 앞뒤 스페이스와 끝 개행만 뗀다).
+9. 감사 원장 경로(`_audit/` · `approved-commands.log` · `mobile-bang.log` · `.lock` · `history.md` · `_evolve` 원장 4종)를 언급하지 않는다.
+10. 1회용이다. `_audit/mobile-bang.log` 에 같은 키(본문 sha256 · 세션 앞 8자 · 턴 시작 uuid)가 없고, 확인과 추가를 flock 한 임계 구역에서 한다. flock 없음 · 잠금 실패 · 기록 읽기 · 쓰기 실패 · 링크 · 하드링크 · 프롬프트 ts 를 못 읽음은 거부다.
+11. 대화 기록(transcript)에서 현재 턴을 시작한 글이 사람이 직접 친 글(`turnOrigin` 이 없거나 `human`)이고 그 줄의 글과 같다. 판정은 `scripts/mobile_bang_origin.py` 가 하고 끝에서 거꾸로 최대 128MB 를 읽으며 10초 제한이 있다. 통과하면 그 턴의 uuid 가 1회용 키가 된다.
+12. 명령 원문에 NUL 이 없다.
+13. 글에 보이지 않거나 다르게 보이는 서식 문자(대표 범위 U+200B~200F · U+2028~202E · U+2060~2064 · U+2066~206F · U+FE00~FE0F · U+FEFF 등, 전체 목록의 정본은 `scripts/bash-write-check.sh` 의 조건 13 주석과 코드)가 없다.
+
+### 흐름
+
+```
+사용자: "! <명령>" (모바일)   훅이 막은 명령 = 그 글의 명령
+        │                                  │
+        ▼                                  ▼
+ prompt-log.sh 가 로그에 한 줄          main 이 Bash 두 줄로 재시도
+ (ts · cwd · session_id · lossy · prompt)   1줄 # MOBILE-BANG / 2줄 글 그대로
+        │                                  │
+        └──────────────┬───────────────────┘
+                       ▼
+        bash-write-check.sh  # MOBILE-BANG 갈래 (조건 1~13)
+          ├ 어기면 ─▶ 거부 문구(일반 흐름으로 안 떨어짐)
+          └ 모두 만족 ─▶ 규칙 0.4 포함 이후 검사 건너뜀 + 사용 기록 한 줄 ─▶ 통과
+                       ▼
+        git-guardrails.sh: 같은 표지면 deny 갈래만 풀림
+          (deny_strict · 서브에이전트 commit 거부는 그대로)
+```
+
+### 바뀐 파일과 역할
+
+| 파일 | 역할 |
+|---|---|
+| `scripts/bash-write-check.sh` | `# MOBILE-BANG` 갈래(규칙 0.4 앞)와 거부 문구 18개, 원장 경로 정규식 공용, `mobile-bang.log` · `.lock` 쓰기 차단 |
+| `scripts/mobile_bang_origin.py` | 조건 11: transcript 에서 현재 턴 시작 글을 찾아 로그의 글과 대조하고 턴 uuid 를 낸다(읽기 전용, 판정 불가는 종료 1) |
+| `scripts/git-guardrails.sh` | 표지를 `# APPROVED` 와 같이 `deny()` 갈래에서만 인정한다(출처 검사는 bash-write-check.sh 가 한다) |
+| `scripts/prompt-log.sh` | 로그 줄을 `ts · cwd · session_id · lossy · prompt` 5키로 쓴다 |
+| `scripts/spawn-tree.sh` | `mobile-bang.log` 와 새 prompts 줄 형식을 append-only 허용 형식으로 인정한다 |
+| `scripts/hook-deny-wrap.sh` | `# MOBILE-BANG` 로 시작하는 거부 문구의 사유 범주를 `approved` 로 둔다 |
+| `scripts/tests/test_mobile_bang.py` · `test_hook_deny_reason.py` · `test_spawn_tree.py` | 조건마다 시험, 거부 문구 55개 표, 사용 기록 형식 시험 |
+| `skills/mobile-bang/SKILL.md` | 모델이 따를 절차와 거부 문구별 사용자 안내 |
+
+### 승인으로도 안 풀리는 것과의 관계
+
+- 규칙 0.4(파이프 · 인터프리터 · 디코더 차단)는 **이 갈래에서만** 건너뛴다. 실행되는 것이 사용자가 친 글과 바이트 단위로 같은 한 줄뿐이라 셸이 해석하는 것이 사용자 글 그대로이기 때문이다(결정 B2).
+- `git-guardrails.sh` 의 `deny_strict`(push · pull · lfs · 별칭 · `include.path` · `GIT_DIR` 등)와 서브에이전트 commit 거부는 표지가 있어도 그대로 막는다. 배포도 확인이 있어도 AI 가 실행하지 않는다(CLAUDE.md 사다리 3단).
+- 다른 Bash 훅(`external-model-gate` · `plan-confirm-gate` · `train-launch-warn`)은 독립이다. 한 훅이 사용 기록을 남긴 뒤 다른 훅이 거부해도 글은 소비되므로 사용자가 글을 다시 보낸다.
+- 모바일 클라이언트의 `!` 글이 실제로 이 모양으로 기록되는지는 사용자 실측 전까지 미확인이다. 다르게 남으면 갈래가 열리지 않고 거부로 끝난다.
+
 ## § 실행 예외 목록의 이력
 
 - **2026-09-02**: «절대 실행 안 함»과 예외 세 가지가 한 파일에 같이 있어 서로 모순되던 문장을 «예외는 닫힌 목록»으로 교정했다(`rules/code-execution.md` 코드 실행 규칙 2).

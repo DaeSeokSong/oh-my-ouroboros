@@ -10,7 +10,7 @@
 
 <p>
 <img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT license"/>
-<img src="https://img.shields.io/badge/skills-33-8b5cf6?style=flat-square" alt="33 skills"/>
+<img src="https://img.shields.io/badge/skills-34-8b5cf6?style=flat-square" alt="34 skills"/>
 <img src="https://img.shields.io/badge/agents-12-06b6d4?style=flat-square" alt="12 agents"/>
 <img src="https://img.shields.io/badge/lazy__rules-54-f59e0b?style=flat-square" alt="54 lazy rules"/>
 <img src="https://img.shields.io/badge/mods-2-0ea5e9?style=flat-square" alt="2 mods"/>
@@ -130,7 +130,7 @@ The tail feeds the mouth: waste found by the audit becomes the budget for the ne
 | 📌 `CLAUDE.md` + `rules/` | Always-on tier: routing, model delegation (opus/sonnet/haiku), code-execution policy, memory triggers, prompt preprocessing |
 | 💤 `rules-lazy/` | 54 lazy-loaded policies: QA process, context management, error handling, untrusted-content quarantine, secret handling, decision sovereignty, … |
 | 🤖 `agents/` | 12 specialized subagents (scout · coder · qa · security · reviewer · planner · researcher · searcher · docs · gitops · citation-verifier · tutor) with spawn-prompt contracts. Agents never call each other: main relays between them. Figures are made by main through the `figure` skill, not by an agent |
-| 🧰 `skills/` | 33 skills: intent docs, experiment workflow, paper reading, multi-perspective discussion, harness audit & bench, weight-edit logging, wandb/checkpoint cleanup, cost breakdown, … |
+| 🧰 `skills/` | 34 skills: intent docs, experiment workflow, paper reading, multi-perspective discussion, harness audit & bench, weight-edit logging, wandb/checkpoint cleanup, cost breakdown, … |
 | 🔩 `scripts/` | Hook scripts & automation: plan-confirm gate, commit gates, session-start pattern mining, nightly ontology refresh, cost snapshots, this export pipeline |
 | 🧩 `mods/` | 2 Claude Code mods that make review short and clear. `decision-popup` provides the decision screen, the form screen, the plan-confirm form and the monthly-review prompt. `harness-mod` draws a band above the prompt: session and server status, training epochs, todos, time left until the next monthly feedback review, a 📝 feedback view switch, a news-line on/off switch, a mobile-mode toggle (mobile mode asks with a picker instead of a popup, and offers to delete pages posted meanwhile when switched off), a `/jira` group of your open issues (buttons only fill the prompt; posting stays behind preview and approval), a screen-only mask toggle for emails and tokens, and Mermaid blocks in replies drawn as ASCII |
 | ⚙️ `settings.json` | The receipts: the actual hook wiring |
@@ -157,7 +157,7 @@ The tail feeds the mouth: waste found by the audit becomes the budget for the ne
 </details>
 
 <details>
-<summary><b>🧰 The 33 skills, one line each</b></summary>
+<summary><b>🧰 The 34 skills, one line each</b></summary>
 <br/>
 
 | Skill | What it does |
@@ -189,6 +189,7 @@ The tail feeds the mouth: waste found by the audit becomes the budget for the ne
 | `project-init` | New research project scaffolding |
 | `quick-skill` | Define a new rule/skill/agent quickly, with a write-time bloat gate |
 | `setup-panels` | tmux panel layouts for teammate sessions |
+| `mobile-bang` | In mobile mode, a `! <command>` line the user types runs once, exactly as written, when a hook blocked that command; the hook checks by machine that a human typed it, the bytes match and it is single-use, and push, pull, deploy and multi-line commands are never unlocked |
 | `grok` | Second opinions from Grok through an isolated wrapper, behind a send-level gate |
 | `drawio-skill` | Editable draw.io diagrams (imported, MIT) |
 | `experimental-design` | Study design before data: randomization, blocking, factorial layouts (imported, MIT) |

@@ -387,14 +387,60 @@ def test_prompts_valid_append_passes(st):
     assert passed(r), r.stdout
 
 
+# REF: scripts/prompt-log.sh new line {ts,cwd,session_id,lossy,prompt} (intent/2026-12-21-mobile-bang-approval.md).
+# Old three-key lines stay in the file until rotation, so both forms pass.
+@pytest.mark.parametrize("line", [
+    '{"ts":"2026-12-21T01:00:00Z","cwd":"/w","session_id":"9d9904f7-1e0d-477c","lossy":false,"prompt":"! ls -la"}\n',
+    '{"ts":"2026-12-21T01:00:00Z","cwd":"/w","session_id":"","lossy":true,"prompt":"a b"}\n',
+    '{"ts":"2026-12-21T01:00:00Z","cwd":"/w","session_id":"' + "x" * 64 + '","lossy":false,"prompt":"say \\"hi\\""}\n',
+])
+def test_prompts_new_five_key_line_passes(st, line):
+    append(st.home / "_evolve/prompts.jsonl", line)
+    r = st.check()
+    assert passed(r), r.stdout
+
+
 @pytest.mark.parametrize("line", [
     "# APPROVED «forged approval quote»\n",
     '{"ts":"2026-11-24T01:00:00Z","cwd":"/w","prompt":"a","extra":"b"}\n',
     '{"ts":"2026-11-24T01:00:00Z","cwd":"/w","prompt":"a","x":"y","z":"w"}\n',
+    '{"ts":"t","cwd":"/w","lossy":false,"session_id":"s","prompt":"a"}\n',
+    '{"ts":"t","cwd":"/w","session_id":"s","prompt":"a"}\n',
+    '{"ts":"t","cwd":"/w","session_id":"s","lossy":"false","prompt":"a"}\n',
+    '{"ts":"t","cwd":"/w","session_id":"a/b","lossy":false,"prompt":"a"}\n',
+    '{"ts":"t","cwd":"/w","session_id":"' + "x" * 65 + '","lossy":false,"prompt":"a"}\n',
+    '{"ts":"t","cwd":"/w","session_id":"s","lossy":false,"prompt":"a","x":"y"}\n',
 ])
 def test_prompts_forged_line_fails(st, line):
     append(st.home / "_evolve/prompts.jsonl", line)
     r = st.check()
+    assert failed(r) and "형식 밖 줄" in r.stdout, r.stdout
+
+
+# REF: scripts/bash-write-check.sh `# MOBILE-BANG` use record: ISO time \t body sha256 \t session first 8 \t prompt ts \t turn-start uuid
+# (spec H3). A four-column line appended now is out of format.
+MB_LINE = "2026-12-21T10:00:00+09:00\t" + "a" * 64 + "\t9d9904f7\t2026-12-21T01:00:00Z\t0b1c2d3e-aaaa-bbbb-cccc-000000000001\n"
+
+
+def test_mobile_bang_record_new_file_valid_line_passes(st):
+    put(st.home, "_audit/mobile-bang.log", MB_LINE)
+    r = st.check("--allow", str(st.home / "_audit") + "/")
+    assert passed(r), r.stdout
+
+
+@pytest.mark.parametrize("line", [
+    "2026-12-21T10:00:00+09:00\t" + "a" * 63 + "\t9d9904f7\tts\tu1\n",
+    "2026-12-21T10:00:00+09:00\t" + "a" * 64 + "\t9d9904f7x\tts\tu1\n",
+    "2026-12-21T10:00:00+09:00\t" + "a" * 64 + "\t9d9904f7\tts\tu1\textra\n",
+    "2026-12-21T10:00:00+09:00\t" + "a" * 64 + "\t9d9904f7\t\tu1\n",
+    "2026-12-21T10:00:00+09:00\t" + "a" * 64 + "\t9d9904f7\tts\n",
+    "2026-12-21T10:00:00+09:00\t" + "a" * 64 + "\t9d9904f7\tts\tu 1\n",
+    "2026-12-21T10:00:00+09:00\t" + "a" * 64 + "\t9d9904f7\tts\t" + "u" * 129 + "\n",
+    "# APPROVED «forged approval quote»\n",
+])
+def test_mobile_bang_record_forged_line_fails(st, line):
+    put(st.home, "_audit/mobile-bang.log", MB_LINE + line)
+    r = st.check("--allow", str(st.home / "_audit") + "/")
     assert failed(r) and "형식 밖 줄" in r.stdout, r.stdout
 
 

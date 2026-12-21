@@ -1,7 +1,7 @@
 """Tests for the reason column of hook-deny.tsv (docs/superpowers/plans/2026-12-14-bash-deny-reason-column.md).
 
 Covers: every deny message of bash-write-check.sh maps to the intent table (intent/2026-12-13-bash-deny-reason-column.md
-revision 1, plus the 2026-12-15 subagent-marker message), other hooks get «-», unreadable reasons get «other», hostile reason text never reaches the record, passes add no
+revision 1, plus the 2026-12-15 subagent-marker message and the 2026-12-21 `# MOBILE-BANG` messages), other hooks get «-», unreadable reasons get «other», hostile reason text never reaches the record, passes add no
 row, the wrapper's output and record (first six columns) match the start-commit wrapper byte for byte, old-header files and
 rotation, and the read-only table script hook_deny_reason_table.py.
 Isolation: every run uses a temp HOME; the real ~/.claude/_audit · _usage · _cache are never read or written. No test-only
@@ -36,13 +36,15 @@ HEADER7 = HEADER6 + "\treason"
 MAX = 2097152
 MARK = "[반복 차단]"
 # REF: intent/2026-12-13-bash-deny-reason-column.md revision 1 table, counted per category over the 36 deny messages,
-# plus the subagent-marker message (approved, docs/superpowers/plans/2026-12-15-subagent-approved-marker.md) = 37.
+# plus the subagent-marker message (approved, docs/superpowers/plans/2026-12-15-subagent-approved-marker.md) = 37,
+# plus the 18 `# MOBILE-BANG` messages (approved, intent/2026-12-21-mobile-bang-approval.md, spec G1-G5 revision) = 55.
 INTENT_COUNTS = {"redirect": 3, "file-op": 6, "in-place": 2, "interp-inline": 2, "pipe-shell": 1, "indirect": 5,
-                 "download": 4, "env-change": 6, "approved": 5, "audit-ledger": 2, "other": 1}
+                 "download": 4, "env-change": 6, "approved": 23, "audit-ledger": 2, "other": 1}
 # WHY: second reference independent of the wrapper's pair table (2026-12-14 review: count-only checks missed a tee ↔ tar
 # swap). Keys are the head of each bash-write-check.sh message after «[쓰기 차단] »; each must match exactly one message.
 # REF: intent/2026-12-13-bash-deny-reason-column.md revision 1 table, plus «서브에이전트의 승인 표시» from
-# docs/superpowers/plans/2026-12-15-subagent-approved-marker.md constraint 3.
+# docs/superpowers/plans/2026-12-15-subagent-approved-marker.md constraint 3, plus the `# MOBILE-BANG` messages
+# (intent/2026-12-21-mobile-bang-approval.md, category approved).
 EXPECTED = {
     "파일 쓰기 리다이렉션": "redirect",
     "파일 쓰기 (tee)": "redirect",
@@ -78,6 +80,24 @@ EXPECTED = {
     "APPROVED 인용이 승인 발화가 아님": "approved",
     "APPROVED 인용이 사용자 프롬프트 로그에 없음": "approved",
     "서브에이전트의 승인 표시": "approved",
+    "# MOBILE-BANG 표지 꼴이 틀림": "approved",
+    "# MOBILE-BANG 서브에이전트의 표지": "approved",
+    "# MOBILE-BANG 세션 id 를 읽지 못함": "approved",
+    "# MOBILE-BANG 모바일 파일의 경로": "approved",
+    "# MOBILE-BANG 모바일 모드가 켜져 있지 않음": "approved",
+    "# MOBILE-BANG 프롬프트 로그의 경로": "approved",
+    "# MOBILE-BANG 프롬프트 로그에 이 세션의 글이 없음": "approved",
+    "# MOBILE-BANG 글이 로그에 원문 그대로 남지 않음": "approved",
+    "# MOBILE-BANG 로그의 글에 제어 문자": "approved",
+    "# MOBILE-BANG 글에 보이지 않는 서식 문자": "approved",
+    "# MOBILE-BANG 명령에 NUL": "approved",
+    "# MOBILE-BANG 현재 턴을 시작한": "approved",
+    "# MOBILE-BANG 이 세션의 가장 최근 글": "approved",
+    "# MOBILE-BANG «!» 뒤가 비어 있음": "approved",
+    "# MOBILE-BANG 명령이 글과 다름": "approved",
+    "# MOBILE-BANG 감사 원장 경로": "approved",
+    "# MOBILE-BANG 이미 쓴 글": "approved",
+    "# MOBILE-BANG 사용 기록을 남기지 못함": "approved",
     "감사 원장": "audit-ledger",
     "감사 로그 기록기 직접 호출": "audit-ledger",
     "jq 부재": "other",
@@ -193,9 +213,9 @@ def base_wrap(tmp_path_factory):
     return p
 
 
-def test_extracts_all_37_messages():
+def test_extracts_all_55_messages():
     msgs = hook_messages()
-    assert len(msgs) == 37, msgs
+    assert len(msgs) == 55, msgs
     assert all(m.startswith("[쓰기 차단] ") for m in msgs)
     assert sum("jq 부재" in m for m in msgs) == 1
 

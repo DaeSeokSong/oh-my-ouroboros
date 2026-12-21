@@ -10,7 +10,7 @@ Bash 명령이 hook(bash-write-check.sh 등)에 차단되면 **"터미널에서 
 실행할까요?
 ```
 
-- 승인 시: 첫 줄에 `# APPROVED «발화 8자+»` 를 붙여 재실행(인용이 프롬프트 로그에 있어야 통과. main 만 붙인다. 서브에이전트가 붙이면 거부된다). 실행 시 바뀌는 인터프리터 코드(규칙 0.4, `scripts/bash-write-check.sh` 헤더)와 push · pull(사용자 직접, `scripts/git-guardrails.sh`)은 승인으로도 막힌다. 이때는 다시 승인을 묻지 않고 사용자가 실행할 명령만 제시한다
+- 승인 시: 첫 줄에 `# APPROVED «발화 8자+»` 를 붙여 재실행(인용이 프롬프트 로그에 있어야 통과. main 만 붙인다. 서브에이전트가 붙이면 거부된다). 실행 시 바뀌는 인터프리터 코드(규칙 0.4, `scripts/bash-write-check.sh` 헤더)와 push · pull(사용자 직접, `scripts/git-guardrails.sh`)은 승인으로도 막힌다. 이때는 다시 승인을 묻지 않고 사용자가 실행할 명령만 제시한다(모바일 모드면 push · pull 외 명령은 사용자의 `! 명령` 글로 푼다: `skills/mobile-bang/SKILL.md`)
 - 사용자가 거부하면: 대안 방법 모색
 - 내려받기: 무엇이든 받기 전에 security 에이전트의 링크 점검을 거치고, 승인을 물을 때는 링크 원문 · 점검 결과 · 저장 위치를 함께 싣는다(`rules-lazy/code-execution-detail.md` § 내려받기 전 링크 점검)
 

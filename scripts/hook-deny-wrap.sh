@@ -156,7 +156,7 @@ reason_cat() {
         "명령 위치 변수"*|"명령 위치 토큰에 셸 전개 문자"*|"실행 컨텍스트 내부 명령 위치 토큰에 셸 전개 문자"*|"eval 간접 실행"*) CAT=indirect ;;
         "파일 다운로드"*) CAT=download ;;
         "권한/소유권 변경"*|"패키지 설치"*|"패키지·환경 변경"*|"환경 상태 변경"*) CAT=env-change ;;
-        "# APPROVED 는 리터럴 경로의 단순 셸 명령에만 허용"*|"APPROVED 인용이 "*|"서브에이전트의 승인 표시"*) CAT=approved ;;
+        "# APPROVED 는 리터럴 경로의 단순 셸 명령에만 허용"*|"APPROVED 인용이 "*|"서브에이전트의 승인 표시"*|"# MOBILE-BANG "*) CAT=approved ;;
         "감사 원장"*|"감사 로그 기록기 직접 호출"*) CAT='audit-ledger' ;;
     esac
 }

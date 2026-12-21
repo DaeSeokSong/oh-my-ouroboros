@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -59,6 +60,13 @@ class Runner:
         self.clean.mkdir(exist_ok=True)
         (self.home / ".claude/scripts/external_send_preflight.py").symlink_to(
             Path.home() / ".claude/scripts/external_send_preflight.py")
+        # WHY: 격리 CODEX_HOME 규칙(Z4 · D8)은 가짜 HOME 안의 원본 auth.json 과 그것을 가리키는 링크를 둔 격리 홈으로 시험한다.
+        (self.home / ".codex").mkdir()
+        (self.home / ".codex/auth.json").write_text("{}\n", encoding="utf-8")
+        self.iso = self.home / "codex-exchange/.home"
+        self.iso.mkdir(parents=True)
+        self.iso.chmod(0o700)
+        (self.iso / "auth.json").symlink_to(self.home / ".codex/auth.json")
         self.env = dict(os.environ, HOME=str(self.home))
         self.fail = 0
         self.n = 0
@@ -85,13 +93,14 @@ class Runner:
 
 def main():
     t = Runner()
+    P = f"CODEX_HOME={t.iso} "
     typed = [user("grok-4.6 xhigh 로 그대로 보내")]
     t.run("타이핑 명시 → 통과", typed, expect="SILENT")
     t.run("effort 단어 경계(high vs xhigh) → 차단", typed, cmd=CMD_GROK.replace("--effort xhigh", "--effort high"))
     t.run("모델·effort 없음 → 차단", [user("그록으로 봐줘")])
     t.run("sidechain 경로에서 main transcript 탐색 → 통과", typed, expect="SILENT", sidechain=True)
     t.run("codex exec 명시 → 통과", [user("코덱스 gpt-5.6-sol xhigh 로 검토시켜")],
-          cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "검토"', expect="SILENT")
+          cmd=f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "검토"', expect="SILENT")
     t.run("비대상 명령 → 무출력", [user("아무거나")], cmd="ls -la", expect="SILENT")
     t.run("인자 경로에만 grok-ask.sh(git add) → 무출력", [user("커밋해")], cmd="cd ~/.claude && git add tools/grok-exchange/grok-ask.sh && git commit -q -F /x.txt", expect="SILENT")
     t.run("접두(env·nohup) 실제 호출 → 차단", [user("검토")], cmd="cd /tmp && X=1 nohup bash ~/.claude/tools/grok-exchange/grok-ask.sh --effort low '질문'")
@@ -207,8 +216,8 @@ def main():
     t.run("--model 생략 + 사용자 글자에 grok-4.6 xhigh 만 → 차단(기본값이 4.7)", typed, cmd=no_model)
 
     t.run("같은 옵션 중복(--effort 2회) → 차단", typed, cmd=CMD_GROK + " --effort high")
-    t.run("codex -m 중복 → 차단", [user("코덱스 gpt-5.6-sol xhigh 로 검토시켜")],
-          cmd=f'codex exec -m gpt-5.6-sol -m gpt-5.6-luna -c model_reasoning_effort="xhigh" -C {t.clean} "검토"')
+    t.run("codex -m 중복 → 차단", [user("코덱스 gpt-5.6-sol xhigh 로 검토시켜")], why="같은 옵션이 두 번",
+          cmd=f'{P}codex exec -m gpt-5.6-sol -m gpt-5.6-luna -c model_reasoning_effort="xhigh" -C {t.clean} "검토"')
 
     real_gptimg = HOOK.resolve().parent / "gen_gptimg.sh"
     GI = f"bash {real_gptimg} --model gpt-5.6-luna --effort high '그림 설명' /tmp/out.png"
@@ -225,7 +234,7 @@ def main():
           extra={"agent_id": "agent-abc123", "agent_type": "coder"})
     t.run("gen_gptimg.sh agent_id 가 빈 문자열이면 main 으로 보고 → 통과", gi_user, cmd=GI, expect="SILENT", extra={"agent_id": ""})
     t.run("서브에이전트의 codex exec 는 이 규칙 대상 아님(기존 게이트만) → 통과", [user("코덱스 gpt-5.6-sol xhigh 로 검토시켜")], expect="SILENT",
-          cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "검토"', extra={"agent_id": "agent-abc123"})
+          cmd=f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "검토"', extra={"agent_id": "agent-abc123"})
     t.run("gen_gptimg.sh --model= · --effort= 꼴 → 통과", gi_user, expect="SILENT",
           cmd=f"bash {real_gptimg} --model=gpt-5.6-luna --effort=high '그림 설명' /tmp/out.png")
     t.run("gen_gptimg.sh effort 불일치(사용자는 medium) → 차단", [user("그림은 gpt-5.6-luna medium 으로")], cmd=GI, why="이번 사용자 메시지에도")
@@ -292,39 +301,39 @@ def main():
     human = {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": "grok-4.6 xhigh 로 보내"}}
     t.run("origin kind=human 사용자 글자 → 통과", [human], expect="SILENT")
 
-    cx = f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "검토"'
+    cx = f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "검토"'
     cx_user = [user("코덱스 gpt-5.6-sol xhigh 로 검토시켜")]
     prompt_only = f'codex exec -m gpt-5.6-sol -C {t.clean} -s read-only "model_reasoning_effort=xhigh"'
     t.run("프롬프트 속 model_reasoning_effort=xhigh 는 effort 가 아님 → 차단", cx_user, cmd=prompt_only)
     hit10 = gate.classify(prompt_only)
     t.check("프롬프트 토큰으로 effort 를 읽지 않음(None)", hit10 is not None and hit10[2] is None, f"got {hit10}")
-    cfg_eq = f'codex exec -m gpt-5.6-sol --config=model_reasoning_effort=xhigh -C {t.clean} -s read-only "검토"'
+    cfg_eq = f'{P}codex exec -m gpt-5.6-sol --config=model_reasoning_effort=xhigh -C {t.clean} -s read-only "검토"'
     t.run("--config=model_reasoning_effort=xhigh 옵션형 → 통과", cx_user, cmd=cfg_eq, expect="SILENT")
     for sub in ("review", "adversarial-review", "transfer"):
         h = gate.classify(f'node "/x/codex-companion.mjs" {sub} --model gpt-5.6-sol --effort xhigh')
         t.check(f"플러그인 {sub} → 외부 전송으로 분류", h is not None and h[0] == "codex-plugin", f"got {h}")
     t.run("플러그인 review, 사용자 글자 없음 → 차단", [user("아무 말")],
           cmd='node "/x/codex-companion.mjs" review --model gpt-5.6-sol --effort xhigh')
-    t.run("cd X && codex exec (-C 없음) → 차단", cx_user,
-          cmd=f'cd {t.clean} && codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -s read-only "검토"')
+    t.run("cd X && codex exec (-C 없음) → 차단", cx_user, why="-C(--cd) 가 없다",
+          cmd=f'cd {t.clean} && {P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -s read-only "검토"')
     t.run("-C 있는 codex exec → 여전히 통과", cx_user, cmd=cx, expect="SILENT")
     FAKE_KEY = "sk-" + "A1b2C3d4E5" * 2   # NEVER: 비밀값 꼴을 소스에 리터럴로 두지 않는다. 실행 시 조립(커밋 훅 gitleaks 오탐 방지)
-    cx_rel = 'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {c} -s read-only "검토"'
+    cx_rel = P + 'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {c} -s read-only "검토"'
     t.run("상대 경로 -C → 차단", cx_user, cmd=cx_rel.format(c="clean"), why="절대 경로만")
     t.run("~/x -C → 차단", cx_user, cmd=cx_rel.format(c="~/x"), why="절대 경로만")
     t.run("$HOME/x -C → 차단", cx_user, cmd=cx_rel.format(c="'$HOME/x'"), why="절대 경로만")
     t.run("프롬프트 본문 비밀값(sk-…) → 차단", cx_user, why="비밀값 꼴",
-          cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "키는 {FAKE_KEY} 이다"')
+          cmd=f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "키는 {FAKE_KEY} 이다"')
     # NEVER: 비밀값 꼴·설명문 시험 문자열을 소스 리터럴로 두지 않는다. 전부 실행 시 조립한다(소스 리터럴이면 커밋 훅 gitleaks 가 잡는다)
     prose = "tok" + "en: validation" + "_logic"
     t.run("프롬프트 설명문(token: 대입 꼴) → 통과(오탐 없음)", cx_user, expect="SILENT",
-          cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "{prose} 을 검토해"')
+          cmd=f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "{prose} 을 검토해"')
     for nm, secret in (("Anthropic 키", "sk-" + "ant-" + "Ab1_" * 6), ("OpenAI 프로젝트 키", "sk-" + "proj-" + "Ab1-" * 6),
                        ("GitHub ghp 토큰", "gh" + "p_" + "Ab1" * 12), ("GitHub 세분화 토큰", "github" + "_pat_" + "Ab1_" * 8),
                        ("AWS 키", "AK" + "IA" + "A" * 16), ("Slack 토큰", "xo" + "xb-" + "1234567890"),
                        ("개인키 머리", "-----BEGIN " + "RSA PRIVATE KEY-----"), ("ntfy 주제", "ntfy" + ".sh/" + "abcdefgh12")):
         t.run(f"프롬프트 본문 {nm} → 차단", cx_user, why="비밀값 꼴",
-              cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "값 {secret} 끝"')
+              cmd=f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "값 {secret} 끝"')
     t.run("-C 값에 세미콜론(따옴표) → 차단", cx_user, why="구분자·전개 문자",
           cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C "{t.clean};private" -s read-only "검토"')
     t.run("-C 값에 세미콜론(따옴표 없음) → 차단", cx_user, why="구분자·전개 문자",
@@ -332,8 +341,8 @@ def main():
     t.run("따옴표 친 옵션 이름 \"-C\" + 세미콜론 값 → 차단", cx_user, why="구분자·전개 문자",
           cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" "-C" "{t.clean};private" -s read-only 검토')
     t.run("따옴표 친 옵션 이름 \"-C\" + 정상 절대 경로 → 통과", cx_user, expect="SILENT",
-          cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" "-C" {t.clean} -s read-only "검토"')
-    sb = f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only'
+          cmd=f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" "-C" {t.clean} -s read-only "검토"')
+    sb = f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only'
     for nm, extra in (("--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-approvals-and-sandbox"),
                       ("--yolo", "--yolo"), ("--full-auto", "--full-auto"), ("-a never", "-a never"),
                       ("--ask-for-approval=never", "--ask-for-approval=never"),
@@ -354,29 +363,29 @@ def main():
     t.run("MCP 끄기 세 개 + model_reasoning_effort + read-only → 통과", cx_user, expect="SILENT", cmd=f'{sb} {mcp_off} "검토"')
     t.run("sandbox_mode=read-only 설정은 해제가 아님 → 통과", cx_user, expect="SILENT", cmd=f'{sb} -c sandbox_mode=read-only "검토"')
     t.run("-a on-request 는 never 가 아님 → 통과", cx_user, expect="SILENT", cmd=f'{sb} -a on-request "검토"')
-    base = f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only'
+    base = f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only'
     t.run("프롬프트 세미콜론 뒤 비밀값 → 차단", cx_user, why="비밀값 꼴", cmd=f'{base} "review; {FAKE_KEY}"')
     t.run("-- 뒤 개인키 머리 프롬프트 → 차단", cx_user, why="비밀값 꼴",
           cmd=f'{base} -- "{"-----BEGIN " + "OPENSSH PRIVATE KEY-----"}"')
     t.run("프롬프트 본문 정상 + 절대 -C → 통과", cx_user, cmd=cx_rel.format(c=t.clean), expect="SILENT")
-    glob1 = f'codex -C {t.clean} exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -s read-only "검토"'
-    glob2 = f'codex --cd {t.clean} -m gpt-5.6-sol exec -c model_reasoning_effort="xhigh" -s read-only 검토'
-    alias = f'codex -m gpt-5.6-sol e -C {t.clean} -c model_reasoning_effort="xhigh" -s read-only 검토'
+    glob1 = f'{P}codex -C {t.clean} exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -s read-only "검토"'
+    glob2 = f'{P}codex --cd {t.clean} -m gpt-5.6-sol exec -c model_reasoning_effort="xhigh" -s read-only 검토'
+    alias = f'{P}codex -m gpt-5.6-sol e -C {t.clean} -c model_reasoning_effort="xhigh" -s read-only 검토'
     for nm, c in (("-C 전역 옵션이 앞선 exec", glob1), ("--cd -m 전역 옵션이 앞선 exec", glob2), ("별칭 e", alias)):
         h = gate.classify(c)
         t.check(f"{nm} → codex-exec 로 분류", h is not None and h[0] == "codex-exec" and h[1] == "gpt-5.6-sol" and h[2] == "xhigh", f"got {h}")
         t.run(f"{nm}, 사용자 글자 일치 → 통과", cx_user, cmd=c, expect="SILENT")
         t.run(f"{nm}, 사용자 글자 없음 → 차단", [user("그냥 검토해")], cmd=c)
     body = f'exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "검토"'
-    for nm, c in (("/usr/bin/env codex exec", f"/usr/bin/env codex {body}"),
-                  ("env -u X codex exec", f"env -u X codex {body}"),
-                  ("(codex exec …)", f"(codex {body})"),
-                  ("{ codex exec …; }", f"{{ codex {body}; }}"),
-                  ("sudo codex exec", f"sudo codex {body}"),
-                  ("/usr/bin/sudo -n codex exec", f"/usr/bin/sudo -n codex {body}"),
-                  ("codex --foo bar exec", f"codex --foo bar {body}"),
-                  ("/opt/bin/codex exec", f"/opt/bin/codex {body}"),
-                  ("env A=1 nice -n 5 codex exec", f"env A=1 nice -n 5 codex {body}")):
+    for nm, c in (("/usr/bin/env codex exec", f"/usr/bin/env {P}codex {body}"),
+                  ("env -u X codex exec", f"env -u X {P}codex {body}"),
+                  ("(codex exec …)", f"({P}codex {body})"),
+                  ("{ codex exec …; }", f"{{ {P}codex {body}; }}"),
+                  ("sudo codex exec", f"sudo {P}codex {body}"),
+                  ("/usr/bin/sudo -n codex exec", f"/usr/bin/sudo -n {P}codex {body}"),
+                  ("codex --foo bar exec", f"{P}codex --foo bar {body}"),
+                  ("/opt/bin/codex exec", f"{P}/opt/bin/codex {body}"),
+                  ("env A=1 nice -n 5 codex exec", f"env A=1 nice -n 5 {P}codex {body}")):
         h = gate.classify(c)
         t.check(f"P2-4 {nm} → codex-exec 로 분류", h is not None and h[0] == "codex-exec" and h[1] == "gpt-5.6-sol" and h[2] == "xhigh", f"got {h}")
         t.run(f"P2-4 {nm}, 사용자 글자 없음 → 차단", [user("그냥 검토해")], cmd=c)
@@ -385,12 +394,12 @@ def main():
                   ("괄호 읽기 명령", "(cd scripts && ls)"), ("codex 이름 인자 grep", "grep -rn codex scripts/ | head"),
                   ("codex --help", "codex --help"), ("codex login status", "codex login status")):
         t.check(f"P2-4 비호출 {nm} → 분류 없음", gate.classify(c) is None, f"got {gate.classify(c)}")
-    t.run("-s read-only 없는 codex exec → 차단", cx_user,
-          cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} "검토"')
+    t.run("-s read-only 없는 codex exec → 차단", cx_user, why="`-s read-only`(--sandbox read-only)가 없다",
+          cmd=f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} "검토"')
     t.run("--sandbox=read-only 형 → 통과", cx_user,
-          cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} --sandbox=read-only "검토"', expect="SILENT")
-    t.run("-s workspace-write → 차단", cx_user,
-          cmd=f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s workspace-write "검토"')
+          cmd=f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} --sandbox=read-only "검토"', expect="SILENT")
+    t.run("-s workspace-write → 차단", cx_user, why="`-s read-only`(--sandbox read-only)가 없다",
+          cmd=f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s workspace-write "검토"')
     slash = {"type": "user", "message": {"role": "user", "content":
              "<command-name>/grok</command-name>\n            <command-message>grok</command-message>\n"
              "            <command-args>grok-4.6 xhigh 로 보내</command-args>"}}
@@ -402,6 +411,164 @@ def main():
           [user("grok-4.6 xhigh 로 보내"), user("[Request interrupted by user]")], expect="SILENT")
     t.run("인터럽트(tool use) 안내문도 마찬가지 → 통과",
           [user("grok-4.6 xhigh 로 보내"), user("[Request interrupted by user for tool use]")], expect="SILENT")
+
+    # REF: 격리 CODEX_HOME 시험 Z0~Z9 — docs/superpowers/plans/2026-12-20-harness-sync.md 7절 · 13절(결정 Z4 · D8 · D2)
+    t.check("Z0 REQUIRE_ISOLATED_CODEX_HOME 은 참", gate.REQUIRE_ISOLATED_CODEX_HOME is True)
+    tail = f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "검토"'
+    prep = "codex-iso-home.sh prepare"
+    t.run("Z1 CODEX_HOME 없음 → 차단", cx_user, cmd=tail, why=prep)
+    t.run("Z2 CODEX_HOME=~/.codex(절대) → 차단", cx_user, cmd=f"CODEX_HOME={t.home}/.codex {tail}", why="하네스 규칙이 실리는")
+    repo_sub = t.home / "workspace/.codex/sub"
+    repo_sub.mkdir(parents=True)
+    t.run("Z3 ~/workspace/.codex 아래 → 차단", cx_user, cmd=f"CODEX_HOME={repo_sub} {tail}", why="하네스 규칙이 실리는")
+    t.run("Z3 ~/workspace/.codex 자체 → 차단", cx_user, cmd=f"CODEX_HOME={repo_sub.parent} {tail}", why="하네스 규칙이 실리는")
+    link_home = t.tmp / "link-to-codex"
+    link_home.symlink_to(t.home / ".codex")
+    t.run("Z2 ~/.codex 를 가리키는 링크 경로 → 차단(realpath)", cx_user, cmd=f"CODEX_HOME={link_home} {tail}", why="하네스 규칙이 실리는")
+    t.run("Z4 상대 경로 → 차단", cx_user, cmd=f"CODEX_HOME=codex-exchange/.home {tail}", why="절대 경로가 아니다")
+    t.run("Z4 $HOME 전개 → 차단", cx_user, cmd=f"CODEX_HOME='$HOME/codex-exchange/.home' {tail}", why="전개 · 구분 문자")
+    t.run("Z4 ~ 전개 → 차단", cx_user, cmd=f"CODEX_HOME=~/codex-exchange/.home {tail}", why="전개 · 구분 문자")
+    t.run("Z4 빈 값 → 차단", cx_user, cmd=f"CODEX_HOME= {tail}", why="전개 · 구분 문자")
+
+    def iso_run(nm, *, name="", kind="file", auth="link", mode=None, expect="DENY", why=None):
+        # WHY: 게이트가 고정 격리 홈 하나만 인정하므로(U2 검수 S1) 상태를 그 폴더에 잠시 만들고 시험 뒤 되돌린다.
+        a = t.iso / "auth.json"
+        a.unlink()
+        if auth == "link":
+            a.symlink_to(t.home / ".codex/auth.json")
+        elif auth == "file":
+            a.write_text("{}\n", encoding="utf-8")
+        elif auth == "other":
+            (t.tmp / "other-auth.json").write_text("{}\n", encoding="utf-8")
+            a.symlink_to(t.tmp / "other-auth.json")
+        top = t.iso / name.split("/")[0] if name else None
+        if name:
+            p = t.iso / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if kind == "dir":
+                p.mkdir()
+            elif kind == "link":
+                p.symlink_to(t.clean, target_is_directory=True)
+            else:
+                p.write_text("x\n", encoding="utf-8")
+        if mode is not None:
+            t.iso.chmod(mode)
+        try:
+            t.run(nm, cx_user, cmd=f"{P}{tail}", expect=expect, why=why)
+        finally:
+            t.iso.chmod(0o700)
+            if top is not None:
+                if top.is_dir() and not top.is_symlink():
+                    shutil.rmtree(top)
+                else:
+                    top.unlink()
+            if os.path.lexists(a):
+                a.unlink()
+            a.symlink_to(t.home / ".codex/auth.json")
+    for name, kind in (("AGENTS.md", "file"), ("AGENTS.override.md", "file"), ("config.toml", "file"), ("hooks.json", "file"),
+                       ("hooks", "dir"), ("skills/my-skill", "dir"), ("skills/.system", "link"), ("skills/note.md", "file")):
+        iso_run(f"Z5 격리 홈에 {name}({kind}) → 차단", name=name, kind=kind, why="규칙 · 설정 파일")
+    iso_run("Z5 skills/.system(Codex 내장 스킬 폴더)만 → 통과", name="skills/.system", kind="dir", expect="SILENT")
+    other_home = t.tmp / "other-iso"
+    other_home.mkdir(mode=0o700)
+    (other_home / "auth.json").symlink_to(t.home / ".codex/auth.json")
+    t.run("S1 깨끗하지만 고정 자리가 아닌 폴더 → 차단", cx_user, cmd=f"CODEX_HOME={other_home} {tail}", why="고정 격리 홈")
+    iso_link = t.tmp / "iso-link"
+    iso_link.symlink_to(t.iso, target_is_directory=True)
+    t.run("S1 고정 격리 홈을 가리키는 링크 경로 → 통과(realpath 같음)", cx_user, expect="SILENT", cmd=f"CODEX_HOME={iso_link} {tail}")
+    iso_run("S2 그룹 쓰기 권한(0775) → 차단", mode=0o775, why="그룹 · 기타 쓰기")
+    iso_run("S2 기타 쓰기 권한(0757) → 차단", mode=0o757, why="그룹 · 기타 쓰기")
+    iso_run("S2 0755(쓰기 권한 없음) → 통과", mode=0o755, expect="SILENT")
+    saved_uid, saved_home = os.getuid, gate.HOME
+    gate.HOME, os.getuid = t.home, (lambda: saved_uid() + 1)
+    try:
+        owner_msg = gate.codex_home_problem(str(t.iso))
+    finally:
+        gate.HOME, os.getuid = saved_home, saved_uid
+    t.check("S2 소유자 uid 다름 → 거부 사유", bool(owner_msg) and "소유자" in owner_msg, f"got {owner_msg}")
+    t.run("Z6 env CODEX_HOME=<격리 홈> codex exec → 통과", cx_user, expect="SILENT", cmd=f"env CODEX_HOME={t.iso} {tail}")
+    t.run("Z6 CODEX_HOME=<격리 홈> codex exec → 통과", cx_user, expect="SILENT", cmd=f"CODEX_HOME={t.iso} {tail}")
+    uid = "019f634c-4046-7851-90ed-52eb74521e9a"
+    resume = f'codex exec resume {uid} -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {t.clean} -s read-only "이어서"'
+    t.check("Z7 codex exec resume → codex-exec 분류(격리 값 포함)",
+            (gate.classify(f"{P}{resume}") or ())[:1] == ("codex-exec",) and gate.classify(f"{P}{resume}")[5] == str(t.iso),
+            f"got {gate.classify(f'{P}{resume}')}")
+    t.run("Z7 resume 격리 접두 있음 → 통과", cx_user, expect="SILENT", cmd=f"{P}{resume}")
+    t.run("Z7 resume 접두 없음 → 차단", cx_user, cmd=resume, why=prep)
+    t.run("Z7 resume ~/.codex → 차단", cx_user, cmd=f"CODEX_HOME={t.home}/.codex {resume}", why="하네스 규칙이 실리는")
+    iso_run("Z9 auth.json 이 일반 파일 → 차단", auth="file", why="링크가 아니다")
+    iso_run("Z9 auth.json 없음 → 차단", auth="none", why="링크가 아니다")
+    iso_run("Z9 auth.json 이 다른 파일을 가리키는 링크 → 차단", auth="other", why="링크가 아니다")
+    orig_auth = t.home / ".codex/auth.json"
+    orig_auth.rename(t.tmp / "auth-moved.json")
+    try:
+        t.run("Z9 auth 링크 깨짐(원본 없음) → 차단", cx_user, cmd=f"{P}{tail}", why="링크가 아니다")
+    finally:
+        (t.tmp / "auth-moved.json").rename(orig_auth)
+    t.run("Z9 고정 자리 밖 없는 폴더 → 차단", cx_user, cmd=f"CODEX_HOME={t.tmp}/no-such-home {tail}", why="고정 격리 홈")
+    t.iso.rename(t.tmp / "iso-moved")
+    try:
+        t.run("Z9 고정 자리지만 폴더 없음 → 차단", cx_user, cmd=f"{P}{tail}", why="이 없다")
+    finally:
+        (t.tmp / "iso-moved").rename(t.iso)
+    for nm, c in (("할당 두 번", f"CODEX_HOME={t.iso} CODEX_HOME={t.iso} {tail}"),
+                  ("env -u CODEX_HOME", f"env -u CODEX_HOME CODEX_HOME={t.iso} {tail}"),
+                  ("할당 뒤 env -i", f"CODEX_HOME={t.iso} env -i {tail}"),
+                  ("할당 뒤 env -iu X", f"CODEX_HOME={t.iso} env -iu X {tail}"),
+                  ("할당 뒤 env -vi", f"CODEX_HOME={t.iso} env -vi {tail}"),
+                  ("할당 뒤 env --ignore-env", f"CODEX_HOME={t.iso} env --ignore-env {tail}"),
+                  ("할당 뒤 env --ignore-e", f"CODEX_HOME={t.iso} env --ignore-e {tail}"),
+                  ("할당 뒤 env --ignore-environment", f"CODEX_HOME={t.iso} env --ignore-environment {tail}"),
+                  ("할당 뒤 env -", f"CODEX_HOME={t.iso} env - {tail}"),
+                  ("할당 뒤 exec -c", f"CODEX_HOME={t.iso} exec -c {tail}"),
+                  ("할당 뒤 setpriv --reset-env", f"CODEX_HOME={t.iso} setpriv --reset-env {tail}"),
+                  ("할당 뒤 su", f"CODEX_HOME={t.iso} su user -c {tail}"),
+                  ("할당 뒤 runuser", f"CODEX_HOME={t.iso} runuser -u user -- {tail}"),
+                  ("할당 뒤 sudo", f"CODEX_HOME={t.iso} sudo {tail}"),
+                  ("할당 뒤 doas", f"CODEX_HOME={t.iso} doas {tail}"),
+                  ("할당 뒤 timeout 옵션(-k)", f"CODEX_HOME={t.iso} timeout -k 5 10 {tail}"),
+                  ("할당 뒤 setsid 옵션(-f)", f"CODEX_HOME={t.iso} setsid -f {tail}"),
+                  ("그 밖(허용 목록 밖): stdbuf", f"CODEX_HOME={t.iso} stdbuf -o0 {tail}")):
+        t.run(f"판정 불능 {nm} → 차단", cx_user, cmd=c, why="판정할 수 없다")
+    for nm, c in (("setsid nohup", f"CODEX_HOME={t.iso} setsid nohup {tail}"),
+                  ("timeout <기간>", f"CODEX_HOME={t.iso} timeout 900 {tail}"),
+                  ("옵션 없는 env + VAR=값", f"CODEX_HOME={t.iso} env FOO=1 BAR=2 {tail}"),
+                  ("nohup setsid timeout 5m env A=1", f"CODEX_HOME={t.iso} nohup setsid timeout 5m env A=1 {tail}")):
+        t.run(f"허용 접두 {nm} → 통과", cx_user, cmd=c, expect="SILENT")
+    t.run("다른 세그먼트의 export → 차단", cx_user, cmd=f"export CODEX_HOME={t.iso}; {tail}", why="가 없다")
+    t.run("한 명령의 둘째 codex exec 만 접두 없음 → 차단", cx_user, cmd=f"{P}{tail} && {tail}", why="가 없다")
+    t.run("한 명령의 두 codex exec 모두 접두 → 통과", cx_user, expect="SILENT", cmd=f"{P}{tail} && {P}{tail}")
+
+    def wrap_run(nm, body, expect, why=None):
+        w = make_wrapper(t.tmp, "#!/usr/bin/env bash\n" + body)
+        t.run(nm, cx_user, cmd=f"setsid bash {w} &", expect=expect, why=why)
+    wrap_run("Z8 래퍼 논리행 안 CODEX_HOME= 접두 → 통과", f"{P}{tail}\n", "SILENT")
+    wrap_run("Z8 래퍼 연속행 접두 → 통과", f"CODEX_HOME={t.iso} \\\n  {tail}\n", "SILENT")
+    wrap_run("Z8 래퍼 앞쪽 export 줄 → 통과", f"export CODEX_HOME={t.iso}\n{tail}\n", "SILENT")
+    wrap_run("Z8 래퍼 따옴표 친 export 줄 → 통과", f'export CODEX_HOME="{t.iso}"\n{tail}\n', "SILENT")
+    wrap_run("Z8 래퍼에 CODEX_HOME 없음 → 차단", f"{tail}\n", "DENY", why=prep)
+    wrap_run("Z8 래퍼 export 가 codex 줄 뒤 → 차단", f"{tail}\nexport CODEX_HOME={t.iso}\n", "DENY", why="가 없다")
+    wrap_run("Z8 래퍼 export 와 codex 가 한 줄(다른 세그먼트) → 차단", f"export CODEX_HOME={t.iso} && {tail}\n", "DENY", why="판정할 수 없다")
+    wrap_run("Z8 래퍼 export 뒤 unset → 차단", f"export CODEX_HOME={t.iso}\nunset CODEX_HOME\n{tail}\n", "DENY", why="판정할 수 없다")
+    wrap_run("Z8 래퍼 export 뒤 다른 export(~/.codex) → 차단(뒤 값)",
+             f"export CODEX_HOME={t.iso}\nexport CODEX_HOME={t.home}/.codex\n{tail}\n", "DENY", why="하네스 규칙이 실리는")
+    wrap_run("Z8 래퍼 export ~/.codex 를 줄 접두가 덮음 → 통과", f"export CODEX_HOME={t.home}/.codex\n{P}{tail}\n", "SILENT")
+    wrap_run("Z8 래퍼 export $HOME 꼴 → 차단", "export CODEX_HOME=$HOME/codex-exchange/.home\n" + tail + "\n", "DENY", why="전개 · 구분 문자")
+    ex = f"export CODEX_HOME={t.iso}\n"
+    wrap_run("B2 같은 줄 unset 뒤 codex → 차단", f"{ex}unset CODEX_HOME; {tail}\n", "DENY", why="판정할 수 없다")
+    wrap_run("B2 같은 줄 export ~/.codex 뒤 codex → 차단", f"{ex}export CODEX_HOME={t.home}/.codex; {tail}\n", "DENY", why="판정할 수 없다")
+    wrap_run("B2 같은 줄 할당 && codex → 차단", f"{ex}CODEX_HOME={t.home}/.codex && {tail}\n", "DENY", why="판정할 수 없다")
+    wrap_run("B2 export 값을 받는 줄에 env -i → 차단", f"{ex}env -i {tail}\n", "DENY", why="판정할 수 없다")
+    wrap_run("B2 export 값을 받는 줄에 sudo → 차단", f"{ex}sudo {tail}\n", "DENY", why="판정할 수 없다")
+    wrap_run("B2 export 값을 받는 줄에 setsid nohup → 통과", f"{ex}setsid nohup {tail}\n", "SILENT")
+    wrap_run("B2 export 다음 여러 codex 줄 → 통과", f"{ex}{tail}\n{tail}\n", "SILENT")
+    gi_hits = gate._classify_wrapper_file(str(real_gptimg))
+    t.check("D2 하네스 gen_gptimg.sh 안 codex exec 에 CODEX_HOME 접두(격리 홈 변수)",
+            [h[0] for h in gi_hits] == ["codex-exec"] and gi_hits[0][5] == "$ISO", f"got {gi_hits}")
+    plug = gate.classify('node "/x/codex-companion.mjs" task --model gpt-5.6-sol --effort xhigh "x"')
+    t.check("codex 플러그인 분류는 종전 그대로(CODEX_HOME 규칙 없음)", plug == ("codex-plugin", "gpt-5.6-sol", "xhigh", None, True, None), f"got {plug}")
+    for nm, c in (("codex login status", f"{P}codex login status"), ("codex mcp list", "codex mcp list"), ("대화형 codex", "codex")):
+        t.check(f"비대상 {nm} → 분류 없음(종전)", gate.classify(c) is None, f"got {gate.classify(c)}")
 
     t2 = Runner()
     (t2.home / "grok-exchange" / "leak.txt").write_text("tok" + 'en="' + "Sk9w" + "Q2vL" + 'p7zzz"\n', encoding="utf-8")
@@ -426,8 +593,8 @@ def main():
     def inproc(cmd, preflight, deadline):
         payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}, "transcript_path": str(tr),
                               "session_id": "sid-dl", "cwd": str(t.tmp)})
-        saved = (gate.PREFLIGHT, gate.DEADLINE_S, sys.stdin)
-        gate.PREFLIGHT, gate.DEADLINE_S, sys.stdin = preflight, deadline, io.StringIO(payload)
+        saved = (gate.PREFLIGHT, gate.DEADLINE_S, sys.stdin, gate.HOME)
+        gate.PREFLIGHT, gate.DEADLINE_S, sys.stdin, gate.HOME = preflight, deadline, io.StringIO(payload), t.home
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out):
@@ -436,11 +603,11 @@ def main():
                 except SystemExit:
                     pass
         finally:
-            gate.PREFLIGHT, gate.DEADLINE_S, sys.stdin = saved
+            gate.PREFLIGHT, gate.DEADLINE_S, sys.stdin, gate.HOME = saved
         return out.getvalue()
 
     def cx_at(d):
-        return f'codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {d} -s read-only "x"'
+        return f'{P}codex exec -m gpt-5.6-sol -c model_reasoning_effort="xhigh" -C {d} -s read-only "x"'
     three = " && ".join(cx_at(t.tmp / n) for n in ("r1", "r2", "r3"))
     o1 = inproc(three, slow, 2.2)
     t.check("루트 3개가 전체 마감을 넘기면 → 스스로 deny", '"deny"' in o1 and "마감" in o1, f"out={o1[:200]}")
