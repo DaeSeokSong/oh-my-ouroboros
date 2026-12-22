@@ -10,7 +10,7 @@ model: sonnet
 > **모든 에이전트**: subagent 방식(에이전트끼리 직접 통신 없음). 단, main은 같은 subagent를 SendMessage로 이어 불러 라운드를 계속할 수 있다(Step 7 tutor가 이 방식 — `rules-lazy/agent-routing-mcp.md` § SendMessage)
 > **SKILL_DEPTH (MANDATORY)**: 이 스킬이 spawn 하는 모든 에이전트의 prompt 서두에 `[SKILL_DEPTH: 1]` 을 넣는다(`rules/agent-routing.md` § SKILL_DEPTH 전달, discuss 와 같은 표기). spawn 된 에이전트는 다른 스킬(특히 researcher 화이트리스트의 `/paper-read`)을 호출하지 않는다
 > **필수 3인 (MANDATORY — 모든 입력 경로, 2026-08-25 사용자 지시)**: **searcher·citation-verifier·researcher**는 로컬 PDF 입력·arXiv ID 직접 입력이어도 생략 금지. searcher=온라인 레코드(ID·DOI·발행처) 확인, citation-verifier=철회 게이트+stance, researcher=정독. 예외 세 가지뿐: 1) Step 2.7 선별에서 사용자가 "종료"를 고른 경우(정독 자체가 없으므로 researcher만 미소집) 2) 리뷰·notes가 이미 있는 논문의 Step 7 단독 재진입(재료가 이미 검증돼 있어 3인 재소집 불필요) 3) 로컬 PDF에 공개 식별자가 없어 사용자가 외부 조회를 거부한 경우(searcher·citation-verifier 미소집, "검증 불가(사용자 결정)" 표기 — Step 1-L 0)).
-> **searcher 모델 예외 (2026-11-12 사용자 지정)**: 이 스킬의 searcher 는 학술 문헌 탐색이므로 `model: opus` · `effort: high` 로 소집한다(작업명 접두사 `opus:`, `name` 인자는 붙이지 않는다). 정본: `rules/model-assignment.md` § 예외 표
+> **searcher 모델 예외 (2026-11-12 사용자 지정)**: 이 스킬의 searcher 는 학술 문헌 탐색이므로 `model: opus` · `effort: high` 로 소집한다(작업명 접두사 `opus{버전}(high):`, `name` 인자는 붙이지 않는다). 정본: `rules/model-assignment.md` § 예외 표
 > **방법 출처 (2026-08-25 편입)**: Keshav, "How to Read a Paper"(SIGCOMM CCR 2007)의 3-Pass 중 하네스에 없던 조각(Pass1 선별·Pass3 숨은 가정 비판)과 Pandey(TDS, 2025-12-06)의 문제-아이디어-증거 분해를 에이전트 파이프라인에 맞게 이식. 성능 주장 인용 없음, 외부 도구 연동 없음(사용자 결정).
 
 ---

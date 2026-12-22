@@ -19,7 +19,7 @@ PW = "pass" + "word"
 
 
 def run_case(files: dict[str, str], base: dict[str, str] | None = None, delete: tuple[str, ...] = (), old_gone: tuple[str, ...] = (),
-             exec_files: tuple[str, ...] = (), sub: str = "", via_commit: bool = False):
+             exec_files: tuple[str, ...] = (), sub: str = "", via_commit: bool = False, commit_paths: tuple[str, ...] = ()):
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
                    GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
@@ -51,7 +51,7 @@ def run_case(files: dict[str, str], base: dict[str, str] | None = None, delete: 
             hook.parent.mkdir(parents=True, exist_ok=True)
             hook.write_text(f'#!/bin/sh\nexec bash "{HOOK.resolve()}"\n', encoding="utf-8")
             hook.chmod(0o755)
-            r = subprocess.run(["git", "commit", "-q", "-m", "t"], check=False, cwd=cwd, capture_output=True, text=True, env=env)
+            r = subprocess.run(["git", "commit", "-q", "-m", "t", *(["--", *commit_paths] if commit_paths else [])], check=False, cwd=cwd, capture_output=True, text=True, env=env)
         else:
             r = subprocess.run(["bash", str(HOOK.resolve())], check=False, cwd=cwd, capture_output=True, text=True, env=env)
         return r.returncode, (r.stdout + r.stderr)
@@ -201,5 +201,49 @@ for name, files, base, kw, want_warns in INTENT_COUNT_CASES:
     fail += 0 if ok else 1
     print(f"{'OK ' if ok else 'FAIL'} {name}: exit {rc} · 경고 {out.count(WARN)}건 (기대 0 · {want_warns}건)" + ("" if ok else f"\n     {out[:400]}"))
 
-print(f"\n{'ALL PASS' if fail == 0 else f'FAIL {fail}'} ({len(CASES) + len(POINTER_CASES) + len(PREFIX_CASES) + len(REV_CASES) + 1 + (len(EXE_CASES) if shutil.which('ruff') else 0) + len(INTENT_CASES) + len(INTENT_COUNT_CASES)} cases)")
+# WHY: 2026-12-22 정본(agents/*.md · rules/agent-routing.md)을 바꾼 커밋에 AGENTS.md 가 없으면 경고만 한다(종료 코드 불변)
+SYNC = "AGENTS.MD SYNC"
+AG, RT = "agents/coder.md", "rules/agent-routing.md"
+FIVE = {f"agents/a{i}.md": "x\n" for i in range(1, 6)}
+SYNC_CASES = [
+    ("에이전트만 고침 → 경고", {AG: "b\n"}, {AG: "a\n"}, (), 0, 1, [AG, "PASSED"], []),
+    ("라우팅 표만 고침 → 경고", {RT: "b\n"}, {RT: "a\n"}, (), 0, 1, [RT, "PASSED"], []),
+    ("정본과 AGENTS.md 함께 → 경고 없음", {AG: "b\n", "AGENTS.md": "n\n"}, {AG: "a\n", "AGENTS.md": "o\n"}, (), 0, 0, ["PASSED"], []),
+    ("AGENTS.md 새로 추가와 함께 → 경고 없음", {AG: "a\n", "AGENTS.md": "n\n"}, {"note0.md": "x\n"}, (), 0, 0, ["PASSED"], []),
+    ("무관한 파일만 → 경고 없음", {"note.md": "b\n"}, {"note.md": "a\n"}, (), 0, 0, ["PASSED"], []),
+    ("에이전트 삭제만 → 경고, 종료 0", {}, {AG: "a\n"}, (AG,), 0, 1, [AG], []),
+    ("에이전트 수정 + AGENTS.md 삭제 → 경고", {AG: "b\n"}, {AG: "a\n", "AGENTS.md": "o\n"}, ("AGENTS.md",), 0, 1, [AG], []),
+    ("AGENTS.md 삭제만 + 에이전트 삭제 → 경고", {}, {AG: "a\n", "AGENTS.md": "o\n"}, (AG, "AGENTS.md"), 0, 1, [AG], []),
+    ("하위 폴더 docs/AGENTS.md 는 대신 못 함 → 경고", {AG: "b\n", "docs/AGENTS.md": "n\n"}, {AG: "a\n"}, (), 0, 1, [AG], []),
+    ("이름 변경 밖→agents/ → 경고(새 경로)", {"agents/x.md": "same\n"}, {"other/x.md": "same\n"}, ("other/x.md",), 0, 1, ["agents/x.md"], []),
+    ("이름 변경 agents/→밖 → 경고(옛 경로)", {"other/x.md": "same\n"}, {"agents/x.md": "same\n"}, ("agents/x.md",), 0, 1, ["agents/x.md"], []),
+    ("공백 · 한글 이름 → 경고", {"agents/새 에이전트.md": "b\n"}, {"agents/새 에이전트.md": "a\n"}, (), 0, 1, ["agents/새 에이전트.md"], []),
+    ("비슷한 경로 · 하위 폴더 · 다른 확장자 · 다른 rules → 경고 없음",
+     {"x/agents/a.md": "b\n", RT + ".bak": "b\n", "agents/sub/a.md": "b\n", "agents/a.txt": "b\n", "rules/other.md": "b\n", "AGENTS.md.bak": "b\n"},
+     {"note0.md": "x\n"}, (), 0, 0, ["PASSED"], []),
+    ("다섯 개 → 앞 3개 + 외 2개", FIVE, {"note0.md": "x\n"}, (), 0, 1,
+     ["agents/a1.md, agents/a2.md, agents/a3.md 외 2개"], ["agents/a4.md", "agents/a5.md"]),
+    ("정확히 네 개 → 앞 3개 + 외 1개", {k: v for k, v in list(FIVE.items())[:4]}, {"note0.md": "x\n"}, (), 0, 1,
+     ["agents/a1.md, agents/a2.md, agents/a3.md 외 1개"], ["agents/a4.md"]),
+    ("정확히 세 개 → 외 없음", {k: v for k, v in list(FIVE.items())[:3]}, {"note0.md": "x\n"}, (), 0, 1, ["agents/a3.md 를 바꿨는데"], ["외 "]),
+    ("시크릿 차단 커밋에도 경고 · 종료 1 유지", {AG: f'{KEY}="{REAL}"\n'}, {AG: "a\n"}, (), 1, 1, ["SECRET DETECTED"], []),
+]
+for name, files, base, delete, want, want_warns, musts, mustnots in SYNC_CASES:
+    rc, out = run_case(files, base=base, delete=delete)
+    ok = rc == want and out.count(SYNC) == want_warns and all(m in out for m in musts) and not any(m in out for m in mustnots)
+    fail += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'} {name}: exit {rc} · 경고 {out.count(SYNC)}건 (기대 {want} · {want_warns}건)" + ("" if ok else f"\n     {out[:400]}"))
+
+# WHY: 이 저장소의 기본 커밋 방식은 `git commit -- 경로` 라 훅이 임시 index 를 본다(2026-12-22 검수 지적)
+SYNC_PATH_CASES = [
+    ("경로 지정 커밋: 에이전트만 → 경고 1건", (AG,), 1),
+    ("경로 지정 커밋: 에이전트 + AGENTS.md → 경고 0건", (AG, "AGENTS.md"), 0),
+]
+for name, paths, want_warns in SYNC_PATH_CASES:
+    rc, out = run_case({AG: "b\n", "AGENTS.md": "n\n"}, base={AG: "a\n", "AGENTS.md": "o\n"}, via_commit=True, commit_paths=paths)
+    ok = rc == 0 and out.count(SYNC) == want_warns
+    fail += 0 if ok else 1
+    print(f"{'OK ' if ok else 'FAIL'} {name}: exit {rc} · 경고 {out.count(SYNC)}건 (기대 0 · {want_warns}건)" + ("" if ok else f"\n     {out[:400]}"))
+
+print(f"\n{'ALL PASS' if fail == 0 else f'FAIL {fail}'} ({len(CASES) + len(POINTER_CASES) + len(PREFIX_CASES) + len(REV_CASES) + 1 + (len(EXE_CASES) if shutil.which('ruff') else 0) + len(INTENT_CASES) + len(INTENT_COUNT_CASES) + len(SYNC_CASES) + len(SYNC_PATH_CASES)} cases)")
 sys.exit(1 if fail else 0)

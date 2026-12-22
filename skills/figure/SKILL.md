@@ -57,7 +57,7 @@ main 은 모든 그림 요청에서(수치 그래프 · 표는 아래 예외) �
 | 개념 그림의 노트(무엇을 보여 주는 그림인지 · 생성 문구 · 쓰인 곳) | `~/.claude/knowledge/concepts/<slug>.md` |
 | 블록 예시 그림(그 프로젝트의 구조를 그린 것)과 그 노트 | `~/.claude/knowledge/<프로젝트>/figures/<slug>.<확장자>` · `<slug>.md` |
 
-1. **찾기**: 그림을 만들기 전에 위 두 자리의 노트를 주제 낱말과 `tags` 로 Grep 한다(`graphify query` 도 된다). 후보가 있으면 그림을 Read 로 열어 보고, 지금 설명에 그대로 쓸 수 있으면 다시 만들지 않고 쓴다. 쓸지 말지는 세션이 판단하고 사용자에게 따로 묻지 않는다(2026-11-21 답 «세션이 판단해 바로 사용»). 계획서에는 그 파일을 복사해 함께 올린다(보관본은 옮기지 않는다).
+1. **찾기**: 그림을 만들기 전에 위 두 자리의 노트를 주제 낱말과 `tags` 로 Grep 한다(`graphify query` 도 된다). 후보가 있으면 그림을 Read 로 열어 보고, 지금 설명에 그대로 쓸 수 있으면 다시 만들지 않고 쓴다. 그림이 승패 · 대소 · 순위를 말하면(막대 높이 · 트로피 · 화살표 · 강조색) 쓰기 전에 그 관계를 지금 결과의 원문 수치와 대조하고, 어긋나면 쓰지 않고 그 그림 노트에 «다시 쓰지 말 것» 을 적는다(2026-12-22 fam-3 24회: 생성 문구가 어느 막대가 높은지 정하지 않아 진 쪽에 트로피가 그려진 그림이 다섯 판에 걸쳐 다시 쓰였고, 독립 사실 대조는 글과 새 그림만 보아 잡지 못했다). 쓸지 말지는 세션이 판단하고 사용자에게 따로 묻지 않는다(2026-11-21 답 «세션이 판단해 바로 사용»). 계획서에는 그 파일을 복사해 함께 올린다(보관본은 옮기지 않는다).
 2. **만들기**: 맞는 그림이 없을 때만 생성한다(누구에게 맡길지는 § 그릴 주체 선택의 학습 계획서 예외, 모델 · effort 질문 포함).
 3. **보관**: 생성한 그림이 § UX/UI 검수를 통과하면 위 자리에 그림 파일과 노트를 쓴다. 같은 개념의 그림 노트가 이미 있으면 새 노트를 만들지 않고 그 노트에 그림 한 줄을 더한다. 폴더의 `INDEX.md` 에 노트 한 줄을 더한다.
 4. **보고**: 계획서 보고에 «재사용 N장 · 새로 만든 M장» 과 파일 목록을 싣는다. 새로 보관한 파일의 경로도 적는다.
@@ -102,7 +102,7 @@ $ARGUMENTS 를 파싱하여 아래 순서로 실행:
 6. 계획: main 이 구성 요소·배치 설계
 7. 스타일: main 이 품질 기준 적용
 8. 그리기: 템플릿 수준의 짧은 스크립트는 main 이 생성하고, 새 로직 구현(신규 수식 · 복잡한 데이터 가공이 든 `gen_*.py`)은 main 이 명세(입력 · 출력 경로 · 스타일 기준)를 써서 coder 에 위임한다 (Write 도구로 파일 저장, 응답에 코드 블록 금지)
-9. **AI 직접 실행** (`uv run python docs/paper/figures/scripts/gen_*.py`, 근거 `rules/code-execution.md` § 예외: Figure 스크립트). `gen_gptimg.sh` 는 이 자동 실행 예외가 아니다(위 비용 게이트)
+9. **AI 직접 실행** (`uv run python docs/paper/figures/scripts/gen_*.py`, 근거 `rules/code-execution.md` § 예외: Figure 스크립트). `gen_gptimg.sh` 는 이 자동 실행 예외가 아니다(위 비용 게이트). 대상은 논문·Confluence 삽입 이미지를 만드는 `gen_*.py` 뿐이고 학습·데이터처리·일반분석 코드에는 적용하지 않는다.
 10. **UX/UI 검수**: 생성된 PNG 를 Read 로 직접 열어 시각 검수
 11. 이슈 발견 시 스크립트 수정 → 재실행 → 재검수 (CLEAN까지 반복)
 12. PDF + PNG 동시 저장 확인 후 완료 보고
@@ -201,7 +201,7 @@ Figure 생성 완료 시 파일명·유형·스크립트 경로·용도를 저�
 
 1. `article` 클래스와 `amsmath`·`amssymb`·`physics`·`geometry`(a4paper, margin=2.5cm) 패키지로 LaTeX 문서를 쓴다.
 2. 저장: `docs/analysis/{주제}_{YYYYMMDD}.tex`(프로젝트 경로 미지정 시 먼저 묻는다).
-3. 컴파일: `latexmk -norc -pdf -interaction=nonstopmode {파일}.tex`(`-norc` 는 `.latexmkrc` 실행 차단, shell-escape 금지). latexmk 가 없으면 `pdflatex` 를 2회 돌린다. 근거는 `rules/code-execution.md` § 예외: Figure 스크립트의 TeX 줄이다.
+3. 컴파일: `latexmk -norc -pdf -interaction=nonstopmode {파일}.tex`(`-norc` 는 `.latexmkrc` 실행 차단, shell-escape 금지). latexmk 가 없으면 `pdflatex` 를 2회 돌린다. 컴파일이 허용된 곳은 `docs/paper/figures/` 와 `docs/analysis/*.tex` 이고 근거는 `rules/code-execution.md` § 예외: Figure 스크립트다.
 4. 생성된 PDF 경로를 보고한다.
 
 ---

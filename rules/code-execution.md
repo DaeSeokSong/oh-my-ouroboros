@@ -70,8 +70,7 @@ Bash 명령이 hook(bash-write-check.sh 등)에 차단되면 **"터미널에서 
 - **tmux 세션·창 종료(kill·`exit`·`C-d`)는 대상마다 매번 사용자 재확인**(창이 닫히면 학습이 죽는다). 예외: 발사 확인 때 그 창과 «끝나면 닫음»을 밝혀 허가받은 학습 창은 판 종료와 `pgrep -s <pane_pid>` 가 pane_pid 하나뿐임을 확인한 뒤 그 답을 인용해 닫고 최종 보고에 적는다(2026-12-10 사용자 결정, 상세: `rules-lazy/background-task.md`)
 
 ## 예외: Figure 스크립트 AI 직접 실행 허용
-- **대상·조건**: `docs/paper/figures/scripts/` 하위 `gen_*.py`(논문·Confluence 삽입 이미지 생성용, 학습·데이터처리·일반분석 코드는 이 예외 적용 불가)를 `uv run python` 으로 실행
-- **TeX**: `latexmk -norc -pdf`·pdflatex 로 `docs/paper/figures/`·`docs/analysis/*.tex` 컴파일(shell-escape 금지)
+- `docs/paper/figures/scripts/gen_*.py`(논문·Confluence 그림만)와 TeX 컴파일(shell-escape 금지)은 AI 가 실행한다. 명령·폴더: `skills/figure/SKILL.md`
 - **Codex 이미지 생성 (MANDATORY)**: 그릴 주체 결정 팝업에서 사용자가 Codex 이미지 생성을 고른 그림만 main 이 `scripts/gen_gptimg.sh --model --effort` 로 실행한다(모델 · effort 는 사이클당 1회 결정 팝업이고 고르는 것이 비용 승인이다. 서브에이전트 실행 금지. 근거: `skills/figure/SKILL.md`)
 
 ## Teammate 적용

@@ -70,7 +70,10 @@ HEAD_LINES = 500
 POPUP, ASK = "mcp__decision-popup__ask", "AskUserQuestion"
 FORM = "mcp__decision-popup__form"   # WHY: 양식 화면 도구(2026-12-08, intent/2026-12-08-decision-popup-tabs-form-screen.md)도 사용자에게 고르게 하는 도구라 M2 에 센다
 RECOMMEND_RX = re.compile(r"추천|권장|recommended", re.IGNORECASE)
-MODEL_PREFIX_RX = re.compile(r"^\s*(opus|sonnet|haiku|fable)\s*:", re.IGNORECASE)
+# WHY: 2026-12-22 사용자 지시로 작업명이 «opus5.6(high): 작업» 꼴이 됐다. 버전 · effort 는 없어도 받아 옛 «opus: 작업» 기록과 이어 센다
+# NEVER: \s* 를 선택 그룹 밖에 나란히 두지 않는다. 콜론 없는 긴 공백에서 되추적이 길이의 세제곱이 된다
+MODEL_PREFIX_RX = re.compile(r"^\s*(opus|sonnet|haiku|fable)(?:\s*([0-9]+(?:\.[0-9]+)?))?(?:\s*\(\s*(low|medium|high|xhigh|max)\s*\))?\s*:",
+                             re.IGNORECASE)
 # NEVER: scripts/external-model-gate.py 의 NON_USER_PREFIXES 와 따로 바꾸지 않는다(그 파일은 훅이라 불러오지 않고 옮겨 적는다)
 NON_USER_PREFIXES = ("Base directory for this skill:", "[SYSTEM NOTIFICATION", "[Subagent hand-back]",
                      "This session is being continued from a previous conversation",
@@ -446,6 +449,7 @@ class Session:
             else:
                 st["m7_prefix_ok"] += 1
                 st["m7_prefix_ok_no_model"] += not has_model
+            st["m7_new_form"] += bool(m and m.group(2) and m.group(3))
             st["m7_depth"] += "[SKILL_DEPTH" in as_str(inp.get("prompt"))
 
 
@@ -618,7 +622,8 @@ def render(label: str, since: datetime, until: datetime, rules_since: datetime |
     row("M5 T12 후보 (프롬프트 100개당)", hc["t12"], hc["prompts"], 100, f"candidates.tsv 생성일 날짜 단위 · {nb}")
     row("M6 T41 기록 (spawn 100개당)", hc["t41"], hc["spawn_post"], 100, f"history.md 날짜 단위 · agent-spawn.log post 줄 · {nb}")
     row("M7 description 모델 접두 일치", tot["m7_prefix_ok"], tot["m7_calls"],
-        note=f"접두 없음 {tot['m7_no_prefix']} · 불일치 {tot['m7_mismatch']} · 일치 중 model 인자 없음 {tot['m7_prefix_ok_no_model']}")
+        note=f"접두 없음 {tot['m7_no_prefix']} · 불일치 {tot['m7_mismatch']} · 일치 중 model 인자 없음 {tot['m7_prefix_ok_no_model']}"
+             f" · 새 꼴(버전 · effort) {tot['m7_new_form']}")
     row("M7 [SKILL_DEPTH 포함", tot["m7_depth"], tot["m7_calls"])
     for slot, where in (("start", "세션 시작"), ("compact", "compact 직후")):
         for key, name in (("input_tokens", "입력 토큰"), ("cache_creation_input_tokens", "cache 생성 토큰"), (None, "합계(입력 + cache 생성 + 읽기)")):

@@ -1,8 +1,6 @@
 # 모델 배정 통합 규칙
 
-> **전제**: 메인 세션 = 최상위 가용 모델 (머신별 pin은 README.md). subagent 모델은 별칭(opus/sonnet/haiku)으로 최신 자동 추적 — 특정 버전 하드코딩 금지. 메인 핀은 opus 별칭 이상이어야 §1 성립(상세: model-assignment-rules.md 머리).
 > **핵심 원칙**: 메인 직접 처리 조건에 해당하지 않는 모든 작업은 반드시 적합 모델의 subagent에 위임한다. **회색 지대(§1~§3 어디에도 안 걸리는 불확실한 작업)는 opus subagent 로 위임**한다(사용자 결정, 실측 근거: `rules-lazy/model-assignment-rules.md` §4).
-> **second-opinion (opt-in)**: §1 고위험 결정(아키텍처·수식)은 사용자 명시 요청 시 Sonnet 독립 검토 1회 교차검증 — 상세: `rules-lazy/model-assignment-rules.md` §6
 
 ## 1. 메인 세션 직접 처리 조건
 
@@ -32,7 +30,7 @@
 | 구현의 종류 | 손 |
 |---|---|
 | 자기완결(함수 · 파일 하나, 다른 파일의 호출부가 바뀌지 않음) | main 명세 → coder(sonnet) |
-| 결합도 높음(시그니처나 공개 동작이 바뀌어 정의 파일 밖의 호출부 · 시험을 함께 고쳐야 함) | 파일별 수정 명세를 따로 써서 넘기지 않는다. **opus 구현 subagent 1개**(`coder` 타입에 `model: opus`, 작업명 접두사 `opus:`)에 통째로 맡긴다. main 맥락이 이미 큰 경우도 같다 |
+| 결합도 높음(시그니처나 공개 동작이 바뀌어 정의 파일 밖의 호출부 · 시험을 함께 고쳐야 함) | 파일별 수정 명세를 따로 써서 넘기지 않는다. **opus 구현 subagent 1개**(`coder` 타입에 `model: opus`, 작업명 접두사 `opus{버전}(high):`)에 통째로 맡긴다. main 맥락이 이미 큰 경우도 같다 |
 | 외부 검토 답 원문을 읽은 main 의 수정 | coder(읽기와 실행의 분리 그대로) |
 
 - **판별**: 착수 전에 바꿀 함수 · 클래스의 호출부를 검색해(scout 또는 grep) 정의 파일 밖에서 함께 고쳐야 하는 파일이 하나라도 있으면 결합도 높음이다(이름은 그대로이고 인자 · 반환 · 동작만 바뀌는 경우도 같다). 없으면 자기완결이다.
@@ -107,4 +105,4 @@
 
 ## §4~5 위임 규칙 + 실행 분리 원칙 (lazy)
 
-> **상세**: `~/.claude/rules-lazy/model-assignment-rules.md` (위임 판단 후 상세 룰 lookup 시)
+> **상세**: `~/.claude/rules-lazy/model-assignment-rules.md` (위임 판단 후 상세 룰 lookup 시. 모델 표기·메인 핀은 머리, second-opinion 요청은 §6)

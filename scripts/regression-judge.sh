@@ -17,7 +17,7 @@ set -uo pipefail
 
 RUBRIC_FILE="${1:-}"
 RULESET_DIR="${2:-}"
-# NEVER: 특정 버전을 하드코딩하지 않고 별칭을 쓴다 (rules/model-assignment.md 전제)
+# NEVER: 특정 버전을 하드코딩하지 않고 별칭을 쓴다 (rules-lazy/model-assignment-rules.md 머리)
 MODEL="haiku"
 
 shift 2 2>/dev/null || true

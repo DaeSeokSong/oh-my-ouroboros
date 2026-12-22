@@ -163,16 +163,18 @@ Q4. 작업이 단일인가 복수인가?
 # 예시: coder 2개 동시 dispatch
 Agent(
   subagent_type="coder",   # 에이전트명 — 모델은 별도 model 파라미터 (예: model="sonnet")
-  description="sonnet: Modify foo.py independently",
+  description="sonnet{버전}(high): Modify foo.py independently",
   prompt="[SKILL_DEPTH: 0]\n\nfoo.py의 {함수명}에서 {수정 내용}을 적용하라. ...(self-contained 지시)"
 )
 
 Agent(
   subagent_type="coder",   # 에이전트명 — 모델은 별도 model 파라미터 (예: model="sonnet")
-  description="sonnet: Modify bar.py independently",
+  description="sonnet{버전}(high): Modify bar.py independently",
   prompt="[SKILL_DEPTH: 0]\n\nbar.py의 {함수명}에서 {수정 내용}을 적용하라. ...(self-contained 지시)"
 )
 ```
+
+작업명의 `{버전}` 자리에는 `rules/prompt-routing.md` § subagent 작업명 모델 접두사의 «버전 정본» 값을 적는다.
 
 > ⚠️ 각 prompt는 이전 Agent 결과를 참조하지 않는다. 공유 state 없음.
 

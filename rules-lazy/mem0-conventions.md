@@ -4,6 +4,17 @@
 > **모(母) 파일**: `~/.claude/rules/mem0-auto.md` (always-on — 트리거·카테고리·limit 가드)
 > 이 파일은 "어떻게 저장/검색하는지"의 상세만 담는다. "언제 하는지"(트리거)는 mem0-auto.md에 있다.
 
+**저장 시 칸별 규칙 (MANDATORY)** (2026-12-22 `rules/mem0-auto.md` §1.1 표에서 이관):
+
+| 위치 | 항목 | 규칙 |
+|------|------|------|
+| `text` 서두 | 날짜 | `YYYY-MM-DD` 형식 — 누락 금지 |
+| `text` 서두 | 프로젝트명 | cwd 기반 프로젝트명 — 누락 금지 (크로스 오염 방지 핵심) |
+| `text` 본문 | 맥락·서술 | 수치/config 포함 시 정확값 원문 명시 (infer=True 손실 방지) |
+| `text` 본문 | 쓰기 provenance | 사용자 속성·선호·피드백 저장 시 근거 원문 인용 동봉, 추론분은 `(추정)` 태그, 근거 없으면 미기록 — 상세: §C-2 |
+| `metadata` | `category` | 필수 — `rules/mem0-auto.md` §1.2 표준값 7종 중 선택 |
+| `metadata` | `source` | 필수 — 호출 주체 (memory-write, qa-process 등) |
+
 **category 별 기본 저장 주체(`source`)** (2026-11-10 `rules/mem0-auto.md` §1.2 표에서 이관): `decision`=memory-write·discuss / `experiment`=experiment 스킬 / `code_pattern`=qa·coder / `paper`=paper-read 스킬 / `feedback`=learner·prompt-routing / `discuss`=discuss 스킬 / `context`=compact·docs·gitops.
 
 **Smart Retrieval 3축 정의** (같은 날 §1.4 에서 이관): History=과거 이력·결정·실패/성공 패턴 / Current=현재 작업 직결 맥락·활성 결정 / Future=다음 단계·미완 TODO. 실행 패턴은 §D.
@@ -47,6 +58,8 @@ search_memories(
 # ❌ 금지 패턴 — 프로젝트명 누락 시 타 프로젝트 결과 혼입
 search_memories(query="{검색 키워드}", filters={...})
 ```
+
+- 한 호출에 여러 category 를 지정할 수 없다. category 마다 한 번씩 차례로 부른다(2026-12-22 `rules/mem0-auto.md` §1.3 에서 이관).
 
 크로스 프로젝트 검색이 의도된 경우(전역 feedback 검색 등)에만 프로젝트명을 생략한다. 이 경우에도 `source="learner"` 등 다른 필터로 범위를 좁힌다.
 

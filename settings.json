@@ -512,7 +512,9 @@
   },
   "skipDangerousModePermissionPrompt": true,
   "claudeMdExcludes": [
-    "~/workspace/.claude/CLAUDE.md"
+    "~/workspace/.claude/CLAUDE.md",
+    "~/.claude/AGENTS.md",
+    "~/workspace/.claude/AGENTS.md"
   ],
   "switchModelsOnFlag": false,
   "teammateMode": "auto",

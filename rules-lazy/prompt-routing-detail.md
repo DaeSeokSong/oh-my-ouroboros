@@ -74,19 +74,24 @@ B) [해석 2] → 예상 결과: ... (해석 수만큼)
 
 ## Step 1.5 상세 — subagent 작업명 모델 접두사 (MANDATORY)
 
-Agent 도구 호출 시 `description` 필드에 **모델명 소문자 접두사**를 반드시 포함한다.
-하단 상태줄에서 어떤 모델이 작업 중인지 즉시 식별 가능하게 한다.
+Agent 도구 호출 시 `description` 필드에 **모델 별칭 · 버전 · effort 접두사**를 반드시 포함한다.
+하단 상태줄에서 어떤 모델이 어떤 effort 로 작업 중인지 즉시 식별 가능하게 한다.
 
 ```
-description: "sonnet: Modify 4 files"      ← Sonnet subagent
-description: "haiku: Find related files"    ← Haiku subagent
-description: "opus: Design architecture"    ← Opus subagent (researcher 등)
+description: "sonnet{버전}(high): Modify 4 files"          ← coder · qa · security (정의 effort high)
+description: "sonnet{버전}(medium): Draft release notes"   ← docs · gitops · searcher (정의 effort medium)
+description: "haiku{버전}(high): Find related files"       ← scout
+description: "opus{버전}(high): Design architecture"       ← planner · reviewer · researcher 와 model: opus 로 넘긴 coder
 ```
 
-- 형식: `"{모델}: {작업 설명 3-5단어}"`
-- **접두사는 실제 `model` 파라미터 값과 반드시 일치** — 불일치 시 거짓 표시 (예: description `haiku:` + model `sonnet` 금지)
-- Opus subagent도 포함 (researcher 등 opus로 spawn하는 경우)
+- 형식: `"{별칭}{버전}({effort}): {작업 설명 3-5단어}"`. 별칭은 소문자(opus · sonnet · haiku · fable)로 쓰고 별칭 · 버전 · 괄호 사이에 공백을 두지 않는다.
+- **별칭은 실제 `model` 값과 반드시 일치**한다. 실제 값은 넘긴 `model` 인자이고 넘기지 않았으면 에이전트 정의의 값이다. 불일치는 거짓 표시다(예: description `haiku{버전}(high):` + model `sonnet` 금지).
+- **버전**은 `rules/prompt-routing.md` § subagent 작업명 모델 접두사의 «버전 정본» 줄에 적힌 값을 쓴다. 이 문서의 예시는 숫자 대신 `{버전}` 자리표시로 적는다(숫자는 정본 한 줄에만 둔다).
+- **effort**는 넘긴 `effort` 인자를 적고 넘기지 않았으면 그 에이전트 정의(`agents/*.md` 머리)의 값을 적는다. `model` 만 바꿔 넘겨도 effort 는 정의의 값 그대로다(예: `model: opus` 로 넘긴 docs 는 `opus{버전}(medium):`).
+- SendMessage 로 이어 돌리는 에이전트는 처음 붙인 작업명을 그대로 쓴다(2026-12-22 MLOps 세션 관찰).
 - 사용자 보고에는 모델 · 에이전트 배정을 싣지 않는다(2026-11-30 사용자 지시, `rules/prompt-routing.md` § 위임 판단 보고). 작업명 접두사는 그대로 붙인다.
+- **왜 버전과 effort 까지 적나 (2026-12-22 사용자 지시)**: 사용자 원문 «앞으로는 해당 모델의 버전 및 effort 까지 표기하여 "opus5.6(high): S3-2 r8 fixes" 이런 식으로 이름 할당하도록 해». 종전 형식은 `"{모델}: {작업 설명 3-5단어}"` 였다.
+- **실제 값 확인 방법 (2026-12-22 점검)**: 소집한 쪽의 완료 알림에는 모델 · effort 가 오지 않는다. 서브에이전트 기록(`<세션 기록 폴더>/subagents/agent-*.jsonl`)의 assistant 줄에 있는 `message.model` · `effort` · `version` 칸으로 확인한다. 2026-12-08 이후 다섯 세션의 소집 946건을 대조했을 때 맡긴 모델 · effort 와 실제 값이 다른 것은 0건이었다. effort 인자를 넘긴 8건은 넘긴 값으로 돌았고 나머지 938건은 정의의 값으로 돌았다. 별칭이 가리키는 모델은 Claude Code 판에 따라 바뀐다. 2.1.323 에서는 opus 286건 · sonnet 591건이 5.5 로 돌았고(opus 1건만 5.6) 2.1.354 에서는 확인된 opus · sonnet 소집이 모두 5.6 으로 돌았다(haiku 는 두 판 모두 5.5). 판을 올리면 같은 칸으로 다시 확인하고 정본 줄을 고친다.
 
 ---
 

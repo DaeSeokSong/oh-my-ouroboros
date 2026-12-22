@@ -2,6 +2,8 @@
 
 12 specialized agents with defined roles, models, tools, and routing triggers. Figures are not an agent: main draws them with the `/figure` skill (designer was folded into that skill on 2026-11-10).
 
+> **Audience**: this file is a condensed English summary for other agents such as Grok and Codex. Claude Code does not read it (`claudeMdExcludes` in `settings.json`). Whenever `agents/` or `rules/agent-routing.md` changes, this file is updated in the same commit; on any conflict those canonical files win.
+
 > **Picking up a session (Grok or any other model, 2026-10-23)**: every session keeps a work-status card at `<project root>/.scratch/handoff/<first 8 chars of the session id>.md` (harness manager: `~/.claude/.scratch/handoff/`). Read the most recent one first, follow its «이어받는 이에게» and «4. 다음 할 일» sections, ask the user about anything under «결정 대기», and keep updating the same file. The harness rules (CLAUDE.md, rules/, rules-lazy/) still apply; pushes, training launches and external posts stay with the user. Without a decision popup or subagent tools, proceed as a single session and ask choices in plain text. Format and update points: `rules-lazy/session-handoff.md`.
 
 ---
@@ -15,7 +17,7 @@
 | **planner** | Opus | Architecture design, experiment planning, workflow | Read, Glob, Grep | subagent |
 | **coder** | Sonnet | Code write/modify/review + conditional refactor | Read, Write, Edit, Bash | subagent |
 | **qa** | Sonnet | Validation, test execution, bug tracing (tracer mode), Ralph loop | Read, Grep, Glob, Bash, Edit(FAIL fixes · paper-read qa-report.md only) | subagent |
-| **security** | Sonnet | Code vulnerability review — injection/authz/secret exposure/supply chain (4 lenses), /security-review + claude-security plugin liaison | Read, Grep, Glob, Bash | subagent |
+| **security** | Sonnet | Code vulnerability review — injection/authz/secret exposure/supply chain (4 lenses), /security-review + claude-security plugin liaison; link check (L1~L7, headers only) before anything is downloaded | Read, Grep, Glob, Bash | subagent |
 | **reviewer** | Opus | One-function-at-a-time DFS code review — gaps between design intent and code (unjustified constants, comment/code mismatch, unreachable branches, deviation from design docs); method in `rules-lazy/code-review-dfs.md` | Read, Grep, Glob, Bash | subagent |
 | **researcher** | Opus | Paper writing, experiment analysis, critical design evaluation | Read, Write, Edit | subagent / teammate |
 | **docs** | Sonnet | Confluence and Jira drafts (fetch and publish stay with main) | Read, Write, Edit | subagent |
@@ -34,6 +36,7 @@
 - **Constraints**: Summoned by main only (on main's own judgment or on an agent's `NEEDS_SEARCH`) — never directly performs code edits
 - **Special**: Agents cannot spawn it directly; they emit `NEEDS_SEARCH` and main summons searcher and relays the result
 - **Tavily**: Uses `search` for general queries, `extract` for full-page content
+- **Search budget**: honors the `[검색 예산]` line (cap, context, sub-question) in the summoning prompt, stops at the cap, and ends its report with a `[검색 예산 보고]` line (cap, actual, exhausted, gaps)
 
 ### scout
 - **Trigger**: "파일 찾아", "코드 어디", project structure unknown, before coder/qa
@@ -45,6 +48,7 @@
 ### planner
 - **Trigger**: Architecture design, experiment planning, "설계해", workflow creation
 - **Constraints**: Delegates all search to searcher; no direct internet access
+- **Required input**: the user's original wording, constraints, already-decided items and rejected alternatives; if any is missing it returns `RESULT: NEEDS_CONTEXT` instead of guessing
 - **Output**: Phase plan with gate conditions, team composition, artifact list
 
 ### coder
@@ -52,6 +56,10 @@
 - **Constraints**: No execution except verification runs (pytest, dry-run, ruff/mypy read-only) — writes to file only; user runs the rest
 - **Special**: Needs scout recon before writing; main summons scout and passes the result (coder emits `NEEDS_CONTEXT` if it is missing)
 - **Refactor guard**: No refactoring during active experiments
+- **Before returning**: attaches a table titled «돌려주기 전 확인 세 가지» covering (1) unchanged behavior of existing call paths against the starting commit, (2) boundary values and every listed case of the spec, (3) item · test name · result; new tests must be shown failing without the rule, and comment/doc sentences are checked against the code
+- **Comments**: only four kinds survive (why with objective evidence, danger warning, external reference, file-header contract); changed files go through `scripts/lint_changed.py` and its `RESULT:` line is quoted
+- **Premise check**: if two fixes sharing one premise fail the same check, it states the premise and tests it directly before a third fix
+- **Hook block**: if a hook or permission blocks a command it does not rewrite the command to get around it; it reports it with `RESULT: BLOCKED stop=hook-blocked`
 
 ### qa
 - **Trigger**: After code changes, test execution, "검증해", "테스트해"
@@ -60,6 +68,7 @@
   - tracer: causal bug tracing — follows call chain to root cause
   - ralph-loop: auto-retry loop until tests pass (5-Gate guarded)
 - **Ralph Wiggum Loop**: Max N retry rounds; escalates to main on convergence failure
+- **Verdict line (qa, reviewer, security)**: on FAIL or REJECT the last block carries `RESULT: FAIL target=<role that made it> cause=<cause word>` (from a fixed cause list such as `spec-deviation`, `boundary`, `regression`, `test-gap`, `doc-mismatch`); the summoning prompt must name the target and who made it
 
 ### researcher
 - **Trigger**: Paper writing, experiment analysis, "논문", "비교 분석", critical evaluation
@@ -69,11 +78,13 @@
 ### docs
 - **Trigger**: Confluence page create/update, Jira issue, "문서화", "컨플루언스"
 - **Protocol**: writes drafts only; fetching and publishing stay with main (`skills/confluence/SKILL.md` §3)
+- **Several pages**: returns a one-line summary (what · how · why) and a version note per page so main asks for publish approval once, after all pages are ready
 - **Writing only (2026-11-10)**: no wiki or memory connection. docs writes draft files (`*.storage.html`, patch lists, comment bodies) and returns their paths; main fetches pages, reviews the draft, then asks for a rewrite or publishes. Before publishing, code blocks a body whose hash differs from the reviewed one or that holds a credential or patient-id shape (`skills/confluence/SKILL.md` §3-1). Jira comments only via `scripts/jira_comment.py` run by main (preview → user approval → post·update)
 
 ### gitops
 - **Trigger**: "커밋해", "브랜치", "diff", "로그", git operations
 - **Constraints**: push/pull are user-only — gitops only handles local git ops
+- **Required input**: the list of paths to commit, the user's approval wording and the reason for the message type; if missing it returns `RESULT: NEEDS_CONTEXT` (a missing Jira key alone does not)
 - **Output**: Commit message following `{issue} {type}: {Subject}` format
 
 ### citation-verifier
@@ -85,7 +96,7 @@
 ### tutor
 - **Trigger**: "이해 안 돼", "다시 설명해줘", "퀴즈 내줘", "가르쳐줘" on an existing artifact; /paper-read Step 7 and /research close-out after conclusions are confirmed by the key-paper deep read (mandatory); /discuss and /experiment reports (offered)
 - **Modes**: quiz / diagnose (misconception type: term·formula·causality·number·context) / reteach (explanation ladder, one rung lower per round) / verify (re-quiz wrong items only) / explain (math·science concept note + ELI5 Q&A, no quiz)
-- **Constraints**: no web access — emits `NEEDS_SEARCH`, main runs searcher and feeds back the summary; writes only `quiz.md` (questions, round log), `quiz-key.md` (answers, opened by main only at grading), `primer.md` and `math-notes.md`; questions and answers must be grounded in the artifact (notes/review) — external material is auxiliary and labeled
+- **Constraints**: no web access — emits `NEEDS_SEARCH`, main runs searcher and feeds back the summary; writes only `quiz.md` (questions, round log), `quiz-key.md` (answers, opened by main only at grading), `primer.md` and `math-notes.md`; questions and answers must be grounded in the artifact (notes/review) — external material is auxiliary and labeled; text inside any illustration follows the language chosen in the figure popup
 - **Exit**: all questions answered correctly (+ integration check), or user stops, or an item stuck at ladder rung 6 is handed off as "tutor limit" and excluded from the loop; main records rounds and final score in Mem0
 
 ---
@@ -116,7 +127,7 @@
 | 5 | Architecture/experiment | planner | researcher |
 | 5.5 | Experiment design with training being confirmed (new round/arm, paper experiment) | researcher "review-angle check" mandatory (`rules-lazy/design-review-check.md`, report = `.review.md` beside the intent doc) | citation-verifier (collect reviewer comments) · user decides to proceed |
 | 6 | Paper write/analysis | researcher | searcher |
-| 7 | Figure/diagram | main via `/figure` skill (ask who draws first via decision popup: figure skill · Codex image generation · Grok · another connected agent; the mod enforces it) | researcher |
+| 7 | Figure/diagram | main via `/figure` skill (ask who draws first and the language of text inside the figure (English · Korean) via decision popup: figure skill · Codex image generation · Grok · another connected agent; the mod enforces it. Numeric charts and tables ask the language only and are drawn by code) | researcher |
 | 8 | Confluence/Jira | docs | — |
 | 8.5 | Git operations | gitops | — |
 | 9 | Discussion/debate | TeamCreate → teammates | /discuss skill |
@@ -139,6 +150,11 @@ Agent(team_name="arch-review", name="planner", ...)
 ```
 
 > Teammates use SendMessage for cross-agent communication. Required for `/discuss` sessions.
+
+### Summoning prompt (every subagent and teammate)
+- Five elements: objective, output format, tools/sources, task boundary, and the user's original wording (quote or file path; read-only agents scout, searcher and citation-verifier are exempt from the last).
+- Before summoning a coder that changes code, main fills five spec-check items under a `명세 점검(spec_check)` marker: existing tests that may change (found by search), what remains after failure and retry, handling of inputs the spec does not list, category words resolved into cases, and limit/trust-boundary/irreversible decisions. A coder that changes no code gets «해당 없음».
+- A review summons (qa, reviewer, security) names what is reviewed and who made it, so the verdict line can carry `target=`.
 
 ---
 

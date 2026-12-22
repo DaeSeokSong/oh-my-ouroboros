@@ -251,7 +251,7 @@ Round 도중 compaction 발생 시 → discuss-state.md에 저장된 마지막 R
 - 세션 재개 시 마지막 append 지점부터 이어서 진행
 
 **Subagent 모드**: Agent 도구 + subagent_type. 이전 라운드 기록 전체를 prompt에 주입. 반환 후 즉시 종료.
-**Teammate 모드**: TeamCreate → Agent(team_name, name). 각 Round 완료 시 discuss-state.md 저장. agent-routing.md § Teammate 중복 생성 방지 준수.
+**Teammate 모드**: TeamCreate → Agent(team_name, name). 각 Round 완료 시 discuss-state.md 저장. `rules-lazy/agent-routing-mcp.md` § Teammate 중복 생성 방지 준수.
 
 ---
 
@@ -628,7 +628,7 @@ Round N:
   4. 합의 체크. 컨텍스트 70%+ → § 런타임 자동 전환 실행
 ```
 
-**teammate 중복 생성 방지**: agent-routing.md § Teammate 중복 생성 방지 준수.
+**teammate 중복 생성 방지**: `rules-lazy/agent-routing-mcp.md` § Teammate 중복 생성 방지 준수.
 
 ### 합의 체크 흐름 (방식 무관 공통)
 

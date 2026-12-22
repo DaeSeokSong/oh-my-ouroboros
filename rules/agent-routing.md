@@ -36,7 +36,7 @@ sub-agent spawn 전 R(심문)·L(검증) 2-렌즈 통과 후 분해·라우팅 �
 | 조건 | 사용 도구 |
 |------|-----------|
 | 단독 작업, 결과만 반환(단방향) | `Agent(subagent_type=...)` |
-| 팀원 간 SendMessage 교환·토론·Cross-Watch | `TeamCreate` → `Agent(team_name=..., name=...)` (/discuss 프로토콜 준수) |
+| 팀원 간 SendMessage 교환·토론·Cross-Watch | `TeamCreate` → `Agent(team_name=..., name=...)` (먼저 기존 팀 확인, /discuss 프로토콜 준수) |
 
 > ⚠️ **금지**: TeamCreate로 팀 생성 후 `Agent(subagent_type=..., team_name 없이)` 호출
 > → teammate가 아닌 독립 subagent 생성 → SendMessage 불가 → 교류 단절
@@ -52,10 +52,6 @@ sub-agent spawn 전 R(심문)·L(검증) 2-렌즈 통과 후 분해·라우팅 �
 ## Spawn prompt 5요소 강제 (MANDATORY)
 
 모든 subagent/teammate spawn prompt에 objective·output_format·tools/sources·task_boundary·사용자 지시 원문(인용·경로, 조회 전용 면제) 5요소를 명시한다. 상세: `rules-lazy/agent-routing-mcp.md` § Spawn prompt 5요소 강제. **소집 전 게이트 점검(MANDATORY)**: 걸릴 훅 게이트를 먼저 푼다. **명세 점검(MANDATORY)**: 코드를 고치는 coder 소집은 다섯 항목을 채운다. **검수 소집(MANDATORY)**: qa · reviewer · security 지시문에 대상과 만든 쪽을 적는다.
-
-## Teammate 중복 생성 방지
-
-TeamCreate 호출 전 기존 활성 팀·동일 목적 여부 확인 필수 — 체크리스트: `rules-lazy/agent-routing-mcp.md` § Teammate 중복 생성 방지
 
 ## 라우팅 테이블 (MANDATORY)
 

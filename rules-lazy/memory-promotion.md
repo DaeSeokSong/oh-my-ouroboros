@@ -44,7 +44,7 @@
 ### § Mem0 승격 안전망
 
 - 승격 대상 항목은 이미 Mem0 `decision` 채널에 저장되어 있음 (memory-write.md § Mem0 병렬 저장)
-- 승격 누락 시에도 `search_memories(query="[프로젝트] 결정", filters={"metadata": {"category": "decision"}})`로 복구 가능 (`category=`는 유효 인자 아님 — `filters.metadata.category` 사용, `mem0-auto.md` §1.3) → 전용 템플릿 없음(T05 는 QA 이슈 검색용), `search_memories` 직접 호출
+- 승격 누락 시에도 `search_memories(query="[프로젝트] 결정", filters={"metadata": {"category": "decision"}})`로 복구 가능 (`category=`는 유효 인자 아님 — `filters.metadata.category` 사용, `mem0-conventions.md` §B) → 전용 템플릿 없음(T05 는 QA 이슈 검색용), `search_memories` 직접 호출
 - compact 전 일괄 승격 시: Mem0에서 미승격 항목 검색 → 누락 방지
 
 승격 실패 복구 흐름:

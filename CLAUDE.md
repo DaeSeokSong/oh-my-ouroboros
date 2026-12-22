@@ -47,9 +47,8 @@
 14. **MCP 연결 점검**: OAuth MCP 호출 직전 ToolSearch 가용성 확인 → 미연결 시 경고+조치 3택 — `rules-lazy/mcp-health-check.md` / 신규 연동은 CLI 우선 — `rules-lazy/tool-access-policy.md`
 
 ## 워크플로우 사전 정립
-- 복잡한 작업(teammate 협업·3+ 단계·조건부 분기·논문/실험/리팩토링) 자동 트리거 → Phase 설계 보고·승인(모드 A). 단일 단순 작업은 생략
+- 복잡한 작업(teammate 협업·3+ 단계·조건부 분기·논문/실험/리팩토링) 자동 트리거 → Phase 설계 보고·승인(모드 A, `skills/workflow/SKILL.md`). 단일 단순 작업은 생략
 - **★intent 산출물 (MANDATORY)**: 비자명 작업(실험·기능·하네스 `feat:`)은 착수 전 `intent/YYYY-MM-DD-<slug>.md`(문제·제안 결과·영향·제약·열린 질문·**전제** 6절)를 사용자 교정 후 커밋. 승인된 intent 가 plan.md 를 발화하고 발사·PR·검수가 이를 대조(발사 플래그·`feat:` 커밋의 `Intent:` 줄: `skills/intent/SKILL.md`)
-- **Phase Gate Rubric**: Phase 진입 시 rubric 3-5항목 생성→사용자 검토→종료 시 채점 — `skills/workflow/SKILL.md`
 - **Dynamic Workflow (모드 B)**: `Workflow` 도구 fan-out은 `ultracode` 등 **사용자 opt-in 필수** — `rules-lazy/dynamic-workflow.md`
 
 ## QA 검증

@@ -3,7 +3,8 @@
 > **로드 시점**: 위임 판단 후 상세 룰 참조 시 (Step 1.5 모델 결정 후)
 > **상위 파일**: `~/.claude/rules/model-assignment.md`
 > **머신별 모델 핀**: README.md 에 둔다(2026-07-15 결정, 2026-11-10 상시 머리에서 날짜 이관).
-> **능력 불변식**: 메인 세션은 subagent 별칭 opus 이상이어야 §1 표가 성립한다. 그보다 낮은 핀이면 §1 은 opus subagent 위임으로 읽는다.
+> **모델 표기 = 별칭만 적는다**: 메인 세션은 최상위 가용 모델이다. subagent 모델은 별칭(opus/sonnet/haiku)으로 적어 최신을 자동 추적하고 특정 버전 이름을 하드코딩하지 않는다(2026-12-22 상시 규칙 머리에서 이관). 예외는 서브에이전트 작업명 접두사의 버전 숫자 하나다(표시용, 2026-12-22 사용자 지시). 그 숫자의 정본은 `rules/prompt-routing.md` § subagent 작업명 모델 접두사의 한 줄이고 배정(`model` 인자 · 정의 파일)은 계속 별칭만 쓴다.
+> **메인 핀 = 능력 불변식**: 메인 핀(메인 세션의 모델)은 subagent 별칭 opus 이상이어야 §1 표가 성립한다. 메인 핀이 그보다 낮으면 §1 은 opus subagent 위임으로 읽는다.
 
 ## 손과 결정의 분리 — 상세 (2026-09-02 Grok 검수 A8, model-assignment.md 이관)
 
@@ -97,7 +98,7 @@ Haiku 역할: 파일 탐색 → 단순 수정 → 로그 분석
 
 - **트리거**: 사용자가 "second-opinion"/"교차검증"/"정밀 검토" 명시 요청 시에만 (기본 off — 토큰 절약)
 - **대상**: §1 결정 중 아키텍처 변경·수식 구현·크로스 모듈 영향 (되돌리기 비싼 결정)
-- **방법**: main이 결정 초안+근거를 정리 → Sonnet subagent(planner 또는 researcher 페르소나)에 **세션 히스토리 없이 결정문만** 전달 → 독립 검토(결함·대안·리스크) 1회 → main이 차이점 비교 후 사용자 보고
+- **방법**: main이 결정 초안+근거를 정리 → **Sonnet 모델로 소집한** subagent(에이전트 타입은 planner 또는 researcher. 두 타입의 기본 모델은 opus 이므로 Agent 호출에 `model: sonnet` 을 넘긴다)에 **세션 히스토리 없이 결정문만** 전달 → 독립 검토(결함·대안·리스크) 1회 → main이 차이점 비교 후 사용자 보고
 - **제한**: 1결정 1회, 추가 라운드 금지 (라운드 필요 시 /discuss로 승격)
 
 ## §7 Whole-Job 예외 상세 (2026-07-21 harness-engineering 이식 — 2026-07-23 토큰 점검으로 always-on에서 이관)
@@ -141,7 +142,7 @@ Haiku 역할: 파일 탐색 → 단순 수정 → 로그 분석
 | 학술 문헌 탐색 → searcher opus · high | 사용자 지정(2026-11-12, 측정값 아님) | 모델 · effort 사전 평가(`intent/2026-11-11-model-effort-evaluation.md` 개정 3)에서 인터넷 탐색 과제는 두 번의 난이도 점검 모두 가장 싼 조합(haiku · medium)도 10문항을 다 맞혀 변별이 없었다. 사용자가 그 과제를 측정에서 빼고 searcher 의 값을 직접 정했다. 기본은 sonnet · medium 이고 학술 문헌(논문 · 이론 · 수학/과학 레퍼런스)을 찾을 때는 opus · high 다 |
 
 - 적용 대상은 문헌을 찾는 searcher 다. 인용을 검증하는 citation-verifier 는 포함하지 않는다.
-- 넘기는 방법: Agent 호출의 `model: "opus"` · `effort: "high"` 인자를 쓰고 작업명 접두사는 `opus:` 로 한다. 호출 인자는 정의 파일의 `effort` 보다 우선한다(Claude Code 공식 문서 sub-agents 의 «Choose an effort level», 호출 인자는 2.1.292 이상). 호출 인자의 effort 가 실제로 적용되는 것은 2026-11-11 측정 전 시험(`fold-bench/effort-eval` 의 trial haiku-effort)에서 확인했다.
+- 넘기는 방법: Agent 호출의 `model: "opus"` · `effort: "high"` 인자를 쓰고 작업명 접두사는 `opus{버전}(high):` 로 한다. 호출 인자는 정의 파일의 `effort` 보다 우선한다(Claude Code 공식 문서 sub-agents 의 «Choose an effort level», 호출 인자는 2.1.292 이상). 호출 인자의 effort 가 실제로 적용되는 것은 2026-11-11 측정 전 시험(`fold-bench/effort-eval` 의 trial haiku-effort)에서 확인했다.
 - `name` 인자를 붙여 소집하면 in-process teammate 로 떠서 호출 인자의 effort 가 적용되지 않는다. 2026-11-12 실측: `name` 을 붙인 opus · high 소집은 API effort 가 medium 이었고, `name` 없이 같은 인자로 소집하자 high 였다. 그래서 예외 행으로 소집할 때는 `name` 을 붙이지 않는다. 같은 날 정의 파일의 `effort: medium` 으로 기본 소집이 sonnet · medium 으로 도는 것도 확인했다. `name` 이 떨어뜨리는 것은 호출 인자의 effort 뿐이다. 같은 날 `name` 을 붙이고 호출 인자 없이 소집한 scout 는 정의 파일의 값대로 haiku · high 로 돌았다(서브에이전트 기록의 적용 effort 값). 그래서 /discuss 의 teammate 도 정의 파일의 effort 를 받는다.
 - 정의 파일 머리의 `effort` 키: 값은 low · medium · high · xhigh · max 다. 생략하면 메인과 다른 모델의 서브에이전트는 그 모델의 저장된 값이나 기본값으로 돈다(같은 문서, 2.1.317 변경).
 

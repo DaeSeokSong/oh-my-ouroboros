@@ -100,7 +100,7 @@ cache 감지 시 응답 첫 줄에 1줄 보고:
 
 ### subagent 작업명 모델 접두사
 
-Agent 호출 시 `description`에 모델명 소문자 접두사 필수 — 형식 `"{모델}: {작업 3-5단어}"`, 실제 `model` 값과 **반드시 일치**. 예시·세부 → `rules-lazy/prompt-routing-detail.md` § Step 1.5.
+Agent 호출 시 `description` 에 접두사가 필수다. 형식은 `"{별칭}{버전}({effort}): {작업 3-5단어}"` 이다(예: `opus5.6(high): S3-2 r8 fixes`). 별칭은 실제 `model` 값(넘긴 인자 · 없으면 에이전트 정의)과 **반드시 일치**한다. effort 는 넘긴 `effort` 인자를 적고 없으면 그 에이전트 정의(`agents/*.md` 머리)의 값을 적는다. **버전 정본(값이 바뀌면 이 줄만 고친다)**: opus 5.6 · sonnet 5.6 · haiku 5.5 · fable 5.2. 예시·세부 → `rules-lazy/prompt-routing-detail.md` § Step 1.5.
 
 ### § Mem0 구체화 패턴 학습
 

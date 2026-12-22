@@ -23,16 +23,9 @@
 
 #### 필수 규칙 (MANDATORY)
 
-| 위치 | 항목 | 규칙 |
-|------|------|------|
-| `text` 서두 | 날짜 | `YYYY-MM-DD` 형식 — 누락 금지 |
-| `text` 서두 | 프로젝트명 | cwd 기반 프로젝트명 — 누락 금지 (크로스 오염 방지 핵심) |
-| `text` 본문 | 맥락·서술 | 수치/config 포함 시 정확값 원문 명시 (infer=True 손실 방지) |
-| `text` 본문 | 쓰기 provenance | 사용자 속성·선호·피드백 저장 시 근거 원문 인용 동봉, 추론분은 `(추정)` 태그, 근거 없으면 미기록 — 상세: `mem0-conventions.md` §C-2 |
-| `metadata` | `category` | 필수 — §1.2 표준값 7종 중 선택 |
-| `metadata` | `source` | 필수 — 호출 주체 (memory-write, qa-process 등) |
+`text` 서두에 날짜(`YYYY-MM-DD`)와 프로젝트명, `metadata` 에 `category`(§1.2)와 `source`(호출 주체)를 반드시 적는다. 사용자 속성·선호·피드백은 근거 원문을 인용하고 근거가 없으면 적지 않는다. 칸별 규칙: `rules-lazy/mem0-conventions.md` 머리.
 
-모든 검색 쿼리는 `[프로젝트명]` prefix 필수(크로스 오염 방지). 프로젝트명 식별(§A)·저장 전 `update_memory` 우선 판정(§C)·provenance(§C-2) 정본: `rules-lazy/mem0-conventions.md`(호출 직전 로드).
+모든 검색 쿼리는 `[프로젝트명]` prefix 필수(크로스 오염 방지). 프로젝트명 식별(§A)·검색 호출 꼴(§B)·저장 전 `update_memory` 우선 판정(§C)·provenance(§C-2) 정본: `rules-lazy/mem0-conventions.md`(호출 직전 로드).
 
 ### §1.2 category 표준값 (7종)
 
@@ -49,12 +42,6 @@
 기본 저장 주체(`source`)는 `mem0-conventions.md` 머리.
 
 ### §1.3 검색 시 표준 형식
-
-```
-search_memories(query="관련 키워드 자연어", filters={"metadata": {"category": "..."}}, limit=5)
-```
-
-- 다중 카테고리 검색: 단일 호출로 다중 카테고리 지정 불가 → N회 순차 호출
 
 > **기본 limit 강제**: `search_memories` limit=5, `get_memories` limit=10 + filter 필수. 초과 사용 시 명시적 사용자 요청 필요.
 

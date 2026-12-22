@@ -488,6 +488,86 @@ def test_row_caps(tmp_path, capsys, monkeypatch):
     assert "| 그 밖 1개 합계 | 1 | 1 | 0 |" in out and "| P3 |" not in out
 
 
+# WHY: 2026-12-22 agent names became «opus5.6(high): task»; the old «opus: task» form must count exactly as before.
+def m7_call(tid, desc, model):
+    return tool(tid, "Agent", {"description": desc, "prompt": "go", **({} if model is None else {"model": model})})
+
+
+def m7_row(tmp_path, capsys, calls):
+    h = bare_home(tmp_path, [user("a", "q", ts="2026-11-20T00:00:00.000Z"), asst("b", *calls)])
+    rc, out, err = run(capsys, "--since", SINCE, "--until", UNTIL, "--home", str(h))
+    assert rc == 0, err
+    return rows(out)["M7 description 모델 접두 일치"]
+
+
+def m7_note(no_prefix=0, mismatch=0, no_model=0, new_form=0):
+    return f"접두 없음 {no_prefix} · 불일치 {mismatch} · 일치 중 model 인자 없음 {no_model} · 새 꼴(버전 · effort) {new_form}"
+
+
+@pytest.mark.parametrize(("desc", "model", "ok", "note"), [
+    ("sonnet: x", "sonnet", 1, m7_note()),
+    ("opus: y", "sonnet", 0, m7_note(mismatch=1)),
+    ("opus5.6(high): y", "opus", 1, m7_note(new_form=1)),
+    ("opus5.6(high): y", "sonnet", 0, m7_note(mismatch=1, new_form=1)),
+    ("haiku5.5(high): w", None, 1, m7_note(no_model=1, new_form=1)),
+    ("Sonnet 5.6 ( Medium ) : z", "sonnet", 1, m7_note(new_form=1)),
+    ("opus5(high): y", "opus", 1, m7_note(new_form=1)),
+    ("opus5.6(low): y", "opus", 1, m7_note(new_form=1)),
+    ("opus5.6(xhigh): y", "opus", 1, m7_note(new_form=1)),
+    ("fable5.6(max): y", "fable", 1, m7_note(new_form=1)),
+    ("opus5.6: y", "opus", 1, m7_note()),
+    ("opus(high): y", "opus", 1, m7_note()),
+    ("opus5.6(turbo): y", "opus", 0, m7_note(no_prefix=1)),
+    ("opus-5.6(high): y", "opus", 0, m7_note(no_prefix=1)),
+    ("opus5.6.1(high): y", "opus", 0, m7_note(no_prefix=1)),
+    ("opus\uff15.\uff16(high): y", "opus", 0, m7_note(no_prefix=1)),
+    ("opus5.6(high) y", "opus", 0, m7_note(no_prefix=1)),
+    ("opusX: y", "opus", 0, m7_note(no_prefix=1)),
+    ("plain z", None, 0, m7_note(no_prefix=1)),
+    (None, "opus", 0, m7_note(no_prefix=1)),
+    (5.6, None, 0, m7_note(no_prefix=1)),
+])
+def test_m7_prefix_forms(tmp_path, capsys, desc, model, ok, note):
+    r = m7_row(tmp_path, capsys, [m7_call("t", desc, model)])
+    assert r[1:] == [str(ok), "1", note]
+
+
+def test_m7_new_form_sums_over_calls_and_projects(tmp_path, capsys):
+    h = tmp_path / "nh"
+    (h / "projects").mkdir(parents=True)
+    write_session(h, "p1", "s", [user("a", "q", ts="2026-11-20T00:00:00.000Z"),
+                                 asst("b", m7_call("t1", "opus5.6(high): a", "opus"), m7_call("t2", "opus: b", "opus"),
+                                      m7_call("t3", "opus5.6(high): c", "sonnet"))])
+    write_session(h, "p2", "s", [user("c", "q", ts="2026-11-20T00:00:00.000Z"), asst("d", m7_call("t4", "sonnet5.6(max): d", "sonnet"))])
+    rc, out, err = run(capsys, "--since", SINCE, "--until", UNTIL, "--home", str(h))
+    assert rc == 0, err
+    assert rows(out)["M7 description 모델 접두 일치"][1:] == ["3", "4", m7_note(mismatch=1, new_form=3)]
+
+
+def test_m7_new_form_is_zero_without_new_names(home, tmp_path, capsys):
+    rc, out, _ = run(capsys, "--since", SINCE, "--until", UNTIL, "--home", str(home))
+    assert rc == 0 and rows(out)["M7 description 모델 접두 일치"][3] == m7_note(no_prefix=1, mismatch=1, no_model=1)
+    empty = tmp_path / "empty"
+    (empty / "projects").mkdir(parents=True)
+    rc, out, _ = run(capsys, "--since", SINCE, "--until", UNTIL, "--home", str(empty))
+    assert rc == 0 and rows(out)["M7 description 모델 접두 일치"][1:] == ["0", "0", m7_note()]
+
+
+@pytest.mark.parametrize("desc", ["opus: y", "  Sonnet : z", "HAIKU:x", "fable\t:x", "opus\u3000: y", "\nopus: y", "opus:"])
+def test_m7_old_form_matches_as_before(desc):
+    before = rrm.re.compile(r"^\s*(opus|sonnet|haiku|fable)\s*:", rrm.re.IGNORECASE).match(desc)
+    after = rrm.MODEL_PREFIX_RX.match(desc)
+    assert after.group(0, 1) == before.group(0, 1)
+
+
+def test_m7_prefix_regex_is_linear_on_long_blank_names():
+    import time
+    t0 = time.perf_counter()
+    for head in ("opus", "opus5.6", "opus5.6(high)"):
+        assert rrm.MODEL_PREFIX_RX.match(head + " " * 3000 + "x") is None
+    assert time.perf_counter() - t0 < 1.0
+
+
 # REF: docs/superpowers/plans/2026-12-14-bash-deny-reason-column.md: hook-deny.tsv mixes six-column and seven-column rows.
 def test_hook_deny_seven_column_rows(home, capsys):
     (home / "_audit/hook-deny.tsv").write_text(

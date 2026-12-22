@@ -30,6 +30,12 @@ while IFS= read -r DEL; do
         FAIL=1
     fi
 done <<< "$DELETED"
+# WHY: AGENTS.md 는 다른 에이전트용 요약본이라 정본(agents/*.md · rules/agent-routing.md)을 바꾼 커밋에 같이 없으면 알린다(2026-12-22 사용자 결정, intent 2026-11-24 개정 3).
+# 삭제만 든 커밋은 FILES 가 비어 아래에서 끝나므로 그 앞에 둔다. git 은 한 번만 부른다(--no-renames: 이름 변경을 옛 D + 새 A 로 받음).
+AS_LIST=$(git diff --cached -z --name-status --no-renames 2>/dev/null | awk 'BEGIN{RS="\0"} NR%2{s=$0;next}
+    $0=="AGENTS.md"&&s!="D"{h=1;next} /^agents\/[^\/]+\.md$/||$0=="rules/agent-routing.md"{if(++n<=3)l=l (l?", ":"") $0}
+    END{if(!h&&n)print l (n>3?" 외 " n-3 "개":"")}') || true
+[ -n "$AS_LIST" ] && echo "⚠️  [AGENTS.MD SYNC · 경고] ${AS_LIST} 를 바꿨는데 AGENTS.md 가 이 커밋에 없음 — 다른 에이전트용 요약본에도 걸리는 변경이면 같은 커밋에서 맞춘다 (이 경고만으로는 막지 않음)"
 if [ -z "$FILES" ]; then
     if [ "$FAIL" -eq 1 ]; then echo "❌ ci-gate-commit FAILED — commit blocked"; echo -e "$REPORT"; exit 1; fi
     exit 0
