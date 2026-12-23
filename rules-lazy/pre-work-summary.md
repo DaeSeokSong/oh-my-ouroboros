@@ -29,7 +29,7 @@ main 세션이 사용자에게 내는 응답에만 적용한다. subagent·teamm
 
 ## 계획 확정 (원칙 3 정본, 2026-11-11 사용자 결정)
 
-> 의뢰서: `intent/2026-11-11-plan-confirm-gate.md`. 집행 훅: `scripts/plan-confirm-gate.py`(설정 `config/plan-confirm-gate.json` · 시험 `scripts/tests/test_plan_confirm_gate.py`). 집행 훅은 settings.json 에 등록된 서버에서만 동작하고 지금 이 서버는 미등록이라 문구 규율로만 동작한다(등록 절차는 README).
+> 의뢰서: `intent/2026-11-11-plan-confirm-gate.md`. 집행 훅: `scripts/plan-confirm-gate.py`(설정 `config/plan-confirm-gate.json` · 시험 `scripts/tests/test_plan_confirm_gate.py`). 집행 훅은 2026-11-24 부터 저장소의 `settings.json` 에 등록돼 있다(`85d9736bdb`). 등록 전에 시작한 세션은 막지 않고 기록만 남긴다(등록 절차와 판정은 README).
 
 사용자 원문(2026-11-11): «앞으로는 어느 서버의 어떤 세션이든 서브 에이전트나 teammate로 생성된 세션을 제외하고 main 세션의 경우 계획 보고 후 사용자와 의견 주고 받은 후 확정되면 진행하도록 하는 걸 하네스에 기입해». 문구만 있고 막는 장치가 없어 같은 지적이 되풀이됐으므로(2026-11-06 · 2026-10-17) 문구와 훅을 함께 둔다.
 
@@ -79,7 +79,7 @@ main 세션이 사용자에게 내는 응답에만 적용한다. subagent·teamm
 
 ### 기록은 막지 않는다
 
-세션 작업 현황 파일 · 임시 폴더(`.scratch/` · `config/scratch-root`) · 메모리 폴더(`~/.claude/projects/<프로젝트>/memory/` 경로 꼴) · 결정 기록 파일(`rules-lazy/memory-write.md` 의 short-term `decisions.md`) · Mem0 기록(`add_memory` · `update_memory`) · 감시 서명(`scripts/oversight-append.sh`, 경로로 바로 부르고 인자에 명령을 잇거나 바꿔 넣는 문자가 없을 때) 쓰기는 확정 전에도 된다. 경로 어디든 `.git` 요소가 있으면 기록용이 아니다.
+세션 작업 현황 파일 · 임시 폴더(`.scratch/` · `config/scratch-root`) · 메모리 폴더(`~/.claude/projects/<프로젝트>/memory/` 경로 꼴) · 결정 기록 파일(`rules-lazy/memory-write.md` 의 short-term `decisions.md`) · Mem0 기록(`add_memory` · `update_memory`) · 기록용 명령(감시 서명 `scripts/oversight-append.sh` · 피드백 계열 `scripts/feedback_family.py` · 띠의 논문 목록 `scripts/band_papers.py`, 경로로 바로 부르고 인자에 명령을 잇거나 바꿔 넣는 문자가 없을 때) 쓰기는 확정 전에도 된다. 경로 어디든 `.git` 요소가 있으면 기록용이 아니다.
 
 ### 전환
 

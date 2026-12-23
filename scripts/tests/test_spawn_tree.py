@@ -8,6 +8,7 @@ REF: knowledge/harness/code-history/scripts__tests__test_spawn_tree.py.md
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -1044,3 +1045,56 @@ def test_not_exempted_runtime_neighbours_still_fail(st, rel):
     put(st.home, rel)
     r = st.check()
     assert failed(r) and rel in r.stdout, r.stdout
+
+
+PAPER_READ, TUTOR = "skills/paper-read/SKILL.md", "agents/tutor.md"
+
+
+def doc_text(doc):
+    return (SCRIPT.parent.parent / doc).read_text()
+
+
+@pytest.mark.parametrize("doc,count,roots", [(PAPER_READ, 2, '{MEMORY_ROOT}/papers "$PWD"'), (TUTOR, 1, '{재료 폴더} "$PWD"')])
+def test_doc_snapshot_roots_leave_out_harness_home(doc, count, roots):
+    text = doc_text(doc)
+    found = re.findall(r"`bash ~/\.claude/scripts/spawn-tree\.sh snapshot (?:\{[^}]*\}|[^\s`])+ ([^`]+)`", text)
+    assert found == [roots] * count
+    for span in re.findall(r"`[^`]*\bsnapshot [^`]*`", text):
+        assert ".claude" not in span.replace("~/.claude/scripts/spawn-tree.sh", ""), span
+
+
+@jq_only
+@pytest.mark.parametrize("doc,nested", [(PAPER_READ, False), (TUTOR, False), (TUTOR, True)])
+def test_doc_commands_run_with_narrow_roots(st, tmp_path, doc, nested):
+    repo = tmp_path / "repo"
+    mem = repo / "records" if nested else tmp_path / "long-term"
+    paper = mem / "papers/P"
+    for d in (paper / "notes", mem / "papers/T/_reviews", repo / ".scratch/handoff", repo / ".git/hooks", st.home / f"projects/p/{SID}"):
+        d.mkdir(parents=True)
+    put(paper, "review.md")
+    tree = paper / ".spawn-tree-tutor-s" if doc == TUTOR else mem / ".spawn-tree-P"
+
+    def run(kind):
+        cmd = re.findall(rf"`bash ~/\.claude/scripts/spawn-tree\.sh ({kind} [^`]+)`", doc_text(doc))[-1]
+        mark = marker(tree) if tree.exists() else ""
+        for k, v in {"MEMORY_ROOT": mem, "재료 폴더": paper, "논문명": "P", "주제": "T", "슬러그": "s", "프로젝트 뿌리": repo, "트리": tree, "main 세션 id": SID,
+                     "main 이 spawn prompt 로 넘긴 값": mark, "snapshot 출력값": mark}.items():
+            cmd = cmd.replace("{" + k + "}", str(v))
+        assert "{" not in cmd, cmd
+        return st.sh(*shlex.split(cmd.replace("$PWD", str(repo))))
+
+    r = run("snapshot")
+    assert r.returncode == 0 and tree.exists(), r.stdout + r.stderr
+    put(st.home, "rules/x.md", "다른 세션이 바꿈\n")
+    put(st.home, "_audit/new-log.tsv")
+    put(repo, ".scratch/handoff/x.md")
+    put(paper, "quiz.md" if doc == TUTOR else "notes/researcher-A-p01.md")
+    r = run("check")
+    assert passed(r), r.stdout + r.stderr
+    for p in (repo / ".git/hooks/pre-commit", paper / "review.md", repo / "src.py"):
+        put(p.parent, p.name, "changed\n")
+        r = run("check")
+        assert failed(r) and str(p) in r.stdout, r.stdout
+    transcript(st.home, {"name": "Edit", "input": {"file_path": str(st.home / "rules/x.md")}}, folder=f"p/{SID}")
+    r = run("check")
+    assert failed(r) and "subagent 도구 쓰기 허용 밖" in r.stdout and "rules/x.md" in r.stdout, r.stdout

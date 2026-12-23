@@ -105,11 +105,11 @@ which quarto || echo "Quarto CLI 미설치 — 설치 안내: uv tool install qu
 3. **변환 실행** (사용자 직접 — code-execution.md 룰 준수):
 ```
 변환 명령 (사용자 직접 실행):
-  cd {프로젝트 경로}
-  quarto render {file.qmd} --to {format}          # {format}=html/pdf/docx 에만 유효
+  cd {프로젝트 뿌리의 절대 경로}
+  quarto render {file.qmd 의 절대 경로} --to {format}          # {format}=html/pdf/docx 에만 유효
   # Confluence는 render --to 대상이 아니다. 두 경로 중 택1:
-  #   (a) MCP 업로드용 — confluence-html 포맷으로 렌더 후 .html 산출: quarto render {file.qmd} --to confluence-html
-  #   (b) 네이티브 직접 발행(Atlassian MCP 불필요, CONFLUENCE_* 환경변수 인증): quarto publish confluence {file.qmd}
+  #   (a) MCP 업로드용 — confluence-html 포맷으로 렌더 후 .html 산출: quarto render {file.qmd 의 절대 경로} --to confluence-html
+  #   (b) 네이티브 직접 발행(Atlassian MCP 불필요, CONFLUENCE_* 환경변수 인증): quarto publish confluence {file.qmd 의 절대 경로}
 ```
 4. **변환 결과물 확인** (사용자가 실행 후) → 출력 파일(confluence-html→`.html`, 그 외 `.html`/`.pdf`/`.docx`)의 경로를 main 에 돌려준다. 업로드는 main 이 §3-1 검토 관문을 거쳐 한다. 경로 (b) 네이티브 발행은 사용자 직접이며 같은 검토 관문을 거치지 않으므로 main 이 사용자에게 그 점을 알린다.
 
@@ -131,6 +131,12 @@ which quarto || echo "Quarto CLI 미설치 — 설치 안내: uv tool install qu
 
 ### Mem0 기록 (변환 완료 시)
 → main 이 mem0-templates.md T29 로 기록 (Confluence 페이지 생성·수정 완료)
+
+## 돌려주기 전 사실 확인 (MANDATORY, 2026-12-22 피드백 계열 fam-10 1단계)
+
+범위 · 개수 · 시각이나 «모두 · 없음 · 0 · 만 · 최신» 이 든 문장은 브리프 · 결정 기록 · 지난 초안의 요약을 옮기지 않고 원천 파일의 해당 줄을 열어 확인한 뒤 쓴다. «최신» 은 더 새 기록이 없는지 파일 끝까지 본다. 원천을 열 수 없거나 브리프의 요약이 원천과 다르면 그 사실을 보고에 적는다.
+
+왜: 표 칸은 맞는데 표 밖 요약 문장이 원천과 달라 게시 전 사실 대조에서 반려된 초안이 2026-12 에 거듭 나왔다.
 
 ## 최종 보고 (T41 계약, MANDATORY)
 최종 보고의 마지막 text 블록 안에 행두 `RESULT: <값>` 한 줄을 둔다(예: `RESULT: DONE`). 값은 `PASS|DONE|DONE_WITH_CONCERNS|FAIL|BLOCKED|NEEDS_CONTEXT|REJECT` 중 `RESULT:` 뒤 첫 토큰. 굵게·따옴표·코드펜스·번호 항목 안 금지(행두 판정 탈락).

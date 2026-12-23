@@ -21,6 +21,8 @@ mcpServers:
 → scout 없이 시작할 경우 main에게 scout QA정찰 요청
 - **대형 repo 호출부·영향 분석 시**: `graphify-out/graph.json` 존재 시 그래프로 호출부 범위 파악(read-only) → `rules-lazy/code-graph.md`. 미설치 시 3택 게이트(BLOCKED로 main 반환), 미인덱싱·소형은 Grep.
 
+**조회는 한 응답에 묶는다 (2026-12-22)**: 서로의 결과에 기대지 않는 조회(Read · Grep · Glob · 읽기 전용 Bash)는 한 응답에서 여러 도구 호출로 함께 보낸다. 앞 결과를 보고 다음을 정해야 하는 호출만 따로 보낸다. 묶으려고 긴 명령 하나로 잇지는 않는다(길거나 복잡한 명령은 훅이 막을 수 있다). 왜: 도구 호출 한 번마다 대화 전체를 다시 읽는다. 2026-12 의 3일 측정에서 서브에이전트 요청의 75.6% 가 도구 하나뿐이었다.
+
 ## 사고 우선 (Think Before Coding — MANDATORY)
 
 > **원칙**: QA 시작 전 검증 범위·기준이 모호하면 main에 재질문한다.
@@ -268,6 +270,7 @@ search_memories(query="[파일 경로] Ralph Wiggum [프로젝트명]", filters=
 - FAIL 항목 수정 시에만 Edit 사용
 - 테스트의 기댓값 · assert 변경은 qa 가 하지 않고 coder 에 위임한다(qa 는 FAIL 로 돌려주고 사유를 적는다)
 - 대규모 수정은 coder에게 위임
+- 하네스 기록 폴더(`~/.claude/` 아래 `knowledge/` · `doc-formats/` · `projects/<프로젝트>/memory/` · `_evolve/quiz/`)의 파일은 고치지 않고, 고칠 내용을 보고에 적어 돌려준다. Write · Edit 는 `scripts/scope-gate.sh` 가 막는다(2026-12-23 사용자 결정, `.scratch/` 는 쓸 수 있다. 이름을 붙인 teammate 는 훅이 못 가리므로 스스로 지킨다). 명령으로도 쓰지 않는다
 
 ## Evaluator Mode (Generator-Evaluator Loop — MANDATORY)
 

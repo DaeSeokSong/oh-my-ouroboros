@@ -119,6 +119,11 @@ Step 4. 전체 완료 후 git log --oneline -N 으로 커밋 목록 보고
   - pull 도 같다. 2026-11-12 사용자 결정으로 `scripts/git-guardrails.sh` 는 첫 줄 `# APPROVED` 가 있어도 push · pull 계열을 막는다(승인 표시는 그 밖의 git 차단만 푼다). 세션 안의 push 는 자격증명 입력 터미널이 없어 어차피 실패하므로 실행할 명령만 안내한다.
   - 훅이 못 막는 것: 미리 정의한 git·셸 별칭과 함수, 래퍼 스크립트, 다른 프로그램(xargs 등)을 거쳐 부르는 push · pull. 이것들도 규칙상 금지다.
 - **서브 에이전트의 커밋은 gitops 만 한다**: 다른 서브 에이전트 · teammate 의 commit · commit-tree · cherry-pick · revert · merge · rebase · am · update-ref · fast-import · HEAD 를 옮기는 reset(스테이징 해제는 `git reset -- <경로>`) · `scripts/propagate-queue.sh` 실행은 `scripts/git-guardrails.sh` 가 막고 `# APPROVED` 로도 풀리지 않는다(2026-11-24). 전파 스크립트가 든 명령은 읽기 허용 목록(cat · grep · git · python3 등)일 때만 통과한다. git 이나 전파 스크립트가 든 서브 에이전트 명령은 4,000자 · 구분자 36개 · git 낱말 72개를 넘으면 막히므로 나눠서 실행한다. 이 훅은 실수 방지 관문이고 악의적 서브 에이전트를 막는 경계가 아니다. 받아들이는 한계는 다른 언어를 거친 실행(python3 -c · 파이프로 넘긴 글 · sed 의 e) · 환경 변수가 가리키는 설정 파일로 옵션 주입(RIPGREP_CONFIG_PATH) · 글롭이나 변수로 숨은 이름 · 미리 만든 복사본이나 링크 · git 별칭 · ssh · 객체를 만드는 저수준 git 명령 · main 세션 자신의 긴 입력이다. 바꾼 파일 목록과 커밋 메시지 안을 main 에 돌려준다.
+- **gitops 에 맡기기 전에 main 이 할 일 (2026-12-23)**: gitops 에는 파일을 쓰는 도구가 없어 맡긴 글의 값이 틀리거나 파일이 빠지면 멈춘다(`intent/2026-12-15-t41-attribute-by-review-target.md` 개정 4).
+  - 여러 줄 메시지는 main 이 Write 로 파일에 먼저 쓰고 그 경로를 넘긴다.
+  - 제목 50자(Jira 접두를 포함한 첫 줄 전체)와 본문 72자는 눈으로 세지 않고 명령 출력으로 확인한다: `awk '{print NR, length($0)}' <메시지 파일의 절대 경로>` (줄 번호와 글자 수. awk 가 mawk 인 서버는 ASCII 밖 글자를 바이트 수로 세어 더 크게 나온다)
+  - 기대값(hash · 더한 줄/지운 줄 수)은 눈으로 세거나 옮겨 계산하지 않고 명령 출력에서 가져온다: `git hash-object <파일>` · `git diff --numstat`(`--stat` 의 합계는 더한 줄 수가 아니다). 새 파일은 `git diff --numstat` 에 나오지 않으므로 `wc -l` 로 센다.
+  - 값을 뽑은 뒤 넘길 때까지 그 파일을 고치지 않는다. 고쳤으면 다시 뽑는다.
 
 ```
 추천 커밋 메시지:
@@ -159,7 +164,7 @@ Step 4. 전체 완료 후 git log --oneline -N 으로 커밋 목록 보고
 ```
 ABC-630 feat: Add stratified split v2
 
-ABC-630 ABC-631 fix: Fix device inconsistency in inferencer
+ABC-630 ABC-631 fix: Fix inferencer device bug
 ```
 
 > Jira 접두가 붙어도 `Intent:` 판정은 그대로 적용된다 — commit-msg 훅이 제목 앞 이슈 접두를 벗겨낸 뒤 `feat:`·`fix:`·`refactor:` 타입을 판별한다(§ 위 하네스 `feat:` 커밋 안내).

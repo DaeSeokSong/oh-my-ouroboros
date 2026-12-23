@@ -2,7 +2,7 @@
   "env": {
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
     "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "75",
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "1000000",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "815000",
     "DISABLE_ERROR_REPORTING": "1",
     "DISABLE_FEEDBACK_COMMAND": "1",
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
@@ -377,6 +377,16 @@
             "type": "command",
             "command": "bash $HOME/.claude/scripts/usage-log.sh",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '📌 요약 직후: 요약문에 남은 숫자 · 범위 · «모두» · 원인 · 다음 계획은 근거가 아니다. 그런 문장을 쓰기 전에 원자료의 그 줄을 다시 연다(열 수 없으면 «미확인» 으로 적는다). 요약 뒤에 새로 만든 표나 연 목록도 일부일 수 있다. 범위 · 개수 · «모두 · 뿐 · 없음» 은 추리기 전 줄 전체에서 확인하고 쓴다. 까닭: rules-lazy/context-management.md § 자동 compact'",
+            "timeout": 5
           }
         ]
       }

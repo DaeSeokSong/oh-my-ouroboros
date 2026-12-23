@@ -688,7 +688,7 @@ def test_contract_with_the_band_and_the_gate():
     skill = (ROOT / "skills" / "learn-from-feedback" / "SKILL.md").read_text(encoding="utf-8")
     assert f"\n## {section}\n" in skill and "\n## 계열 묶기와 첫 요약\n" in skill
     gate = json.loads((ROOT / "config" / "plan-confirm-gate.json").read_text(encoding="utf-8"))
-    assert gate["record_commands"] == ["~/.claude/scripts/oversight-append.sh", "~/.claude/scripts/feedback_family.py"]
+    assert gate["record_commands"] == ["~/.claude/scripts/oversight-append.sh", "~/.claude/scripts/feedback_family.py", "~/.claude/scripts/band_papers.py"]
     wiring = (ROOT / "mods" / "harness-mod" / "hooks" / "register.js").read_text(encoding="utf-8")
     assert "/scripts/feedback_review.py', 'family-claim'" in wiring and "'claim-ask'" not in wiring
 

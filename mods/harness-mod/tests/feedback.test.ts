@@ -1,8 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { lineWidth } from '../hooks/band/width.js'
-import { BIG_HEIGHT, FEED_MAX, buildBand, feedbackRows, feedbackSummary, padRows, windowBand } from '../hooks/band/model.js'
+import { BIG_HEIGHT, CAUSE_ROWS, FEED_MAX, buildBand, causeRows, feedbackRows, feedbackSummary, padRows, windowBand } from '../hooks/band/model.js'
 import { treeRows } from '../hooks/band/view.js'
-import { FAMILY_ASK_HEAD, FAMILY_BROKEN, FAMILY_SECTION, askLine, familyState, parseClaim, parseFamilies, shouldAskFamily, stageOf } from '../hooks/band/feedback.js'
+import { CAUSES_BROKEN, CAUSES_MAX, FAMILY_ASK_HEAD, FAMILY_BROKEN, FAMILY_SECTION, askLine, familyState, nextChecks, parseCauses, parseClaim, parseFamilies, shouldAskFamily, stageOf } from '../hooks/band/feedback.js'
 import { MANAGER, MANAGER_REASK } from '../hooks/band/review.js'
 
 // 피드백 계열 보기 · 3의 배수 물음 차례(intent/2026-12-08-monthly-feedback-review.md 개정 1 개-3 · 개-5). 등록부 스크립트(scripts/feedback_family.py)는
@@ -217,7 +217,10 @@ const SITE = {
   plugin: 'harness-mod', component: 'AbovePrompt', requestId: 'band', viewport: { columns: 200, rows: 40 },
   props: { hasSurvey: false, isWorking: false, maxRows: 30, bodyColumns: 200, scroll: { offset: 0, bodyRows: 29 }, view: {} },
 } as const
-type Sim = { status: string; mtime: number; exists: boolean; claimOut?: string; claimCode?: number; statusCode?: number }
+const CAUSE_FILE = `${HOME}/.claude/knowledge/harness/feedback-causes.md`
+// WHY: causes 는 원인 표 시험만 쓴다(글 · 수정 시각 · 읽기 실패 · 읽기를 붙잡는 약속 · 읽은 횟수). 크기는 실제 파일처럼 바이트로 준다. 주지 않으면 종전처럼 파일이 없다.
+type CauseFile = { text: string; mtime: number; fail?: boolean; gate?: Promise<void>; reads: number }
+type Sim = { status: string; mtime: number; exists: boolean; claimOut?: string; claimCode?: number; statusCode?: number; causes?: CauseFile }
 type Log = { status: number; claims: string[][]; submits: string[]; families: string[][] }
 // WHY: more 는 매니저 지정 시험만 쓴다(server.json 의 manager 칸 · 모든 세션 공통 $.store 를 Map 으로 · toast 기록). 주지 않으면 종전 그대로다.
 type More = { server?: object; kv?: Map<string, unknown>; toasts?: string[]; writes?: Map<string, string> }
@@ -234,11 +237,19 @@ function stubs(on, sim: Sim, sessions: object[], log: Log, more: More = {}) {
   on('session.id', () => ({ value: SELF }))
   on('session.cwd', () => ({ value: '/work' }))
   on('fs.stat', (_$, e) => {
+    if (e.path === CAUSE_FILE && sim.causes) return { value: { kind: 'file', size: new TextEncoder().encode(sim.causes.text).length, mtimeMs: sim.causes.mtime, isLink: false } }
     if (e.path !== REG || !sim.exists) throw new Error('ENOENT')
     return { value: { kind: 'file', size: 100, mtimeMs: sim.mtime, isLink: false } }
   })
-  on('fs.read', (_$, e) => {
+  on('fs.read', async (_$, e) => {
     if (e.path === `${HOME}/.claude/_cache/band/server.json`) return { value: server }
+    if (e.path === CAUSE_FILE && sim.causes) {
+      const { text, fail, gate } = sim.causes
+      sim.causes.reads++
+      if (gate) await gate
+      if (fail) throw new Error('EIO')
+      return { value: text }
+    }
     throw new Error('ENOENT')
   })
   on('fs.write', (_$, e) => { more.writes?.set(e.path, e.content ?? e.data ?? e.text); return { value: undefined } })
@@ -505,3 +516,447 @@ test('한 열 채움 줄은 빈 글자가 아니라 공백 한 칸이고, 두 �
   expect(padRows(0, false)).toEqual([])
   expect(padRows(-2, false)).toEqual([])
 })
+
+// ---- 2026-12-23 원인 기준 보기(intent/2026-12-23-band-cause-view.md): 원인 표가 있으면 원인을 먼저, 계열은 맨 아래 한 줄 ----
+// WHY: 표의 머리 줄 · 칸 모양 · 절 제목은 knowledge/harness/feedback-causes.md(2026-12-23)를 따르고 내용은 지어냈다. 실제 표에는 비공개 프로젝트 이름이 있다.
+const AGAIN = '되풀이됨. 다음은 글이 아니라 결과를 보는 검사', FIXING = '모여서 고침(fam-90). 앞 1/9', OPEN = '아직 모이지 않음'
+const c1 = (id: string, sentence: string, count: unknown, days: unknown, state = OPEN) => `| ${id} | ${sentence} | ${count} | ${days} | 지어낸 일 12-01 | 없음 | ${state} |`
+const c2 = (id: string) => `| ${id} | 12-02 | 지어낸 일 | 지어낸 실패 한 줄 |`
+const table = (one: string[], two: string[]) => ['# 피드백 원인 표', '', '- 쓰는 법: 지어낸 글머리', '', '## 1. 두 번 이상 난 원인', '',
+  '| 번호 | 그 실패를 막았을 문장 | 건수 | 일 | 지난 건 | 이미 있는 글 | 상태 |', '|---|---|---|---|---|---|---|', ...one, '', '- C901(2절)은 지어낸 글머리다', '',
+  '### 고쳐서 멈춘 원인', '', '| 계열 | 문장 | 앞 | 뒤 |', '|---|---|---|---|', '| fam-91 | 지어낸 문장 | 6/52 | 0/66 |', '', '지어낸 문단.', '',
+  '## 2. 한 번 난 원인', '', '지어낸 문단.', '', '| 번호 | 날짜 | 일 | 실패한 경우 |', '|---|---|---|---|', ...two, '',
+  '## 3. 쌓인 글을 정리한 기록', '', '| 문서 | 정리한 날 | 결과 |', '|---|---|---|', '| (아직 없음) | | |', ''].join('\n')
+const ONE = [c1('C901', '조건마다 그 조건만 어긴 입력을 시험에 넣는다', 10, 4, AGAIN), c1('C902', '기존 시험을 다른 묶음까지 찾는다', 4, 4, AGAIN), c1('C903', '원자료의 줄 전체에서 확인한다', 5, 4, FIXING),
+  c1('C904', '순서도 견주는 값에 넣는다', 2, 2), c1('C905', '한 일에서만 세 번 났다', 3, 1)]
+const TABLE = table(ONE, [c2('C906'), c2('C907')])
+const CAUSES = parseCauses(TABLE)
+const said = (p: any) => [...p.gathered, ...p.twice].map((c: any) => c.sentence)
+const causeBand = (causes: any, o: Record<string, unknown> = {}) =>
+  buildBand({ work: null, server: null, selfSid: 'x', columns: 200, expanded: true, maskOn: false, feedback: FB, causes, feedbackOpen: true, review: RV, ...o })
+const yellow = (rows: any[]) => rows.flat().filter(s => s.tone === 'warn' || s.tone === 'ask').map(s => s.text.trim())
+
+test('원인 표: 1절은 모인 원인과 두 번 난 원인으로, 2절은 수로 읽고 «고쳐서 멈춘 원인» 표 · 3절 · 글머리 · 문단은 세지 않는다', () => {
+  expect(CAUSES).toEqual({
+    gathered: [{ sentence: '조건마다 그 조건만 어긴 입력을 시험에 넣는다', count: 10, days: 4, state: '되풀이됨' }, { sentence: '기존 시험을 다른 묶음까지 찾는다', count: 4, days: 4, state: '되풀이됨' },
+      { sentence: '원자료의 줄 전체에서 확인한다', count: 5, days: 4, state: '고치고 재는 중' }],
+    twice: [{ sentence: '한 일에서만 세 번 났다', count: 3, days: 1, state: '아직 안 모임' }, { sentence: '순서도 견주는 값에 넣는다', count: 2, days: 2, state: '아직 안 모임' }],
+    once: 2, bad: 0 })
+  expect(parseCauses(TABLE.replaceAll('\n', '\r\n'))).toEqual(CAUSES)
+  expect(parseCauses(TABLE.replaceAll(' | ', '|').replaceAll('| ', '|').replaceAll(' |', '|'))).toEqual(CAUSES)
+  const pipe = parseCauses(table([c1('C901', '`a\\|b` 꼴도 한 칸이다', 2, 2)], [c2('C902').replace('한 줄', 'x\\|y')]))
+  expect([said(pipe), (pipe as any).once, (pipe as any).bad]).toEqual([['`a|b` 꼴도 한 칸이다'], 1, 0])
+})
+
+test('원인 표: 모인 원인은 3건 이상이고 2곳 이상(상태 글과 무관), 나머지는 두 번 난 원인', () => {
+  for (const [count, days, want] of [[3, 2, true], [3, 1, false], [2, 2, false], [10, 4, true], [2, 1, false], [10, 1, false]] as const) for (const state of [AGAIN, OPEN]) {
+    const p = parseCauses(table([c1('C901', '문장', count, days, state)], [])) as any
+    expect([count, days, p.gathered.length, p.twice.length, p.bad]).toEqual([count, days, want ? 1 : 0, want ? 0 : 1, 0])
+  }
+})
+
+test('원인 표: 상태는 칸의 첫머리로만 정하고 모르는 글 · 빈칸 · 글 중간의 «되풀이됨» 은 «상태 모름» 이며 원문을 싣지 않는다', () => {
+  const states = [AGAIN, '되풀이됨', FIXING, OPEN + '(12-23)', '', '지켜봄', '아직 되풀이됨', '모여서 봄']
+  expect(states.map(s => (parseCauses(table([c1('C901', '문장', 3, 2, s)], [])) as any).gathered[0].state))
+    .toEqual(['되풀이됨', '되풀이됨', '고치고 재는 중', '아직 안 모임', '상태 모름', '상태 모름', '상태 모름', '상태 모름'])
+  const rows = causeBand(parseCauses(table([c1('C901', '문장', 3, 2, '아직 되풀이됨')], [])))
+  expect(txt(rows[1])).toBe('  3건 2곳  상태 모름  문장')
+  expect(yellow(rows)).toEqual([])
+})
+
+test('원인 표: 모인 원인은 되풀이됨 먼저 · 건수 큰 순 · 표 차례, 두 번 난 원인은 건수 큰 순 · 표 차례', () => {
+  const p = parseCauses(table([c1('C901', '가', 9, 2, OPEN), c1('C902', '나', 3, 2, AGAIN), c1('C903', '다', 2, 2), c1('C904', '라', 5, 2, FIXING), c1('C905', '마', 5, 2, AGAIN),
+    c1('C906', '바', 4, 1, OPEN), c1('C907', '사', 5, 2, OPEN), c1('C908', '아', 5, 3, AGAIN), c1('C909', '자', 2, 1, AGAIN)], []))
+  expect(said(p)).toEqual(['마', '아', '나', '가', '라', '사', '바', '다', '자'])
+})
+
+const BAD_ONE: [string, string][] = [['칸 하나 모자람', '| C901 | 문장 | 3 | 2 | 일 | 없음 |'], ['칸 하나 많음', '| C901 | 문장 | 3 | 2 | 일 | 없음 | 되풀이됨 | 더 |'], ['굵은 번호', c1('**C901**', '문장', 3, 2)],
+  ['소문자 번호', c1('c901', '문장', 3, 2)], ['번호 빈칸', c1('', '문장', 3, 2)], ['번호 뒤 글', c1('C901a', '문장', 3, 2)], ['건수 빈칸', c1('C901', '문장', '', 2)], ['건수 1e3', c1('C901', '문장', '1e3', 2)],
+  ['건수에 단위', c1('C901', '문장', '3건', 2)], ['건수 음수', c1('C901', '문장', -1, 2)], ['건수 소수', c1('C901', '문장', '3.0', 2)], ['건수 1', c1('C901', '문장', 1, 1)], ['건수 0', c1('C901', '문장', 0, 1)],
+  ['일 0', c1('C901', '문장', 3, 0)], ['일이 건수보다 큼', c1('C901', '문장', 3, 4)], ['일 빈칸', c1('C901', '문장', 3, '')], ['문장 빈칸', c1('C901', '', 3, 2)], ['세로줄 하나', '|'], ['빈 칸뿐', '| | | | | | | |']]
+const BAD_TWO: [string, string][] = [['2절 칸 모자람', '| C901 | 12-02 | 일 |'], ['2절 칸 많음', '| C901 | 12-02 | 일 | 글 | 더 |'], ['2절 번호 꼴', '| **C901** | 12-02 | 일 | 글 |'], ['2절 풀린 세로줄', '| C901 | 12-02 | 일 | a|b |']]
+test('원인 표: 절 안에서 꼴이 틀린 표 줄은 모두 «못 읽은 줄» 하나로 세고 나머지 줄은 그대로 읽는다', () => {
+  for (const [why, line] of BAD_ONE) expect([why, parseCauses(table([...ONE, line], [c2('C906'), c2('C907')]))]).toEqual([why, { ...(CAUSES as any), bad: 1 }])
+  for (const [why, line] of BAD_TWO) expect([why, parseCauses(table(ONE, [c2('C906'), line, c2('C907')]))]).toEqual([why, { ...(CAUSES as any), bad: 1 }])
+  expect((parseCauses(table(ONE, [])) as any).bad).toBe(0)
+})
+
+// WHY: 번호 줄이 원인에도 «못 읽은 줄» 에도 없이 사라지면 안 된다(2026-12-23 검수 차단 셋, 의뢰서 성공 기준 5). 아래 자리마다 깨는 줄과 지나야 하는 줄을 함께 본다.
+const SEVEN = c1('C920', '소제목 뒤의 문장', 6, 2, OPEN), FOUR = c2('C921')
+test('원인 표: 소제목 뒤의 번호 줄도 그 절의 꼴로 읽고 틀리면 못 읽은 줄로 세며, 번호 줄이 아닌 표 줄은 소제목 뒤에서 세지 않는다', () => {
+  const at = (one: string, two: string) => parseCauses(['## 1. 두 번', ONE[0], '### 고쳐서 멈춘 원인', '| 계열 | 문장 |', '|---|---|', '| fam-91 | 지어낸 문장 |', one, '## 2. 한 번', c2('C906'), '### 12월', '| 다른 | 표 |', '|---|---|', '| fam-92 | 글 |', two].join('\n')) as any
+  const got = (p: any) => [said(p).length, p.once, p.bad]
+  expect(got(at('', ''))).toEqual([1, 1, 0])
+  expect([said(at(SEVEN, '')), got(at(SEVEN, ''))]).toEqual([['조건마다 그 조건만 어긴 입력을 시험에 넣는다', '소제목 뒤의 문장'], [2, 1, 0]])
+  expect(got(at('', FOUR))).toEqual([1, 2, 0])
+  for (const line of [FOUR, SEVEN.replace(' | 6 | ', ' | 여섯 | '), SEVEN.slice(2), SEVEN.replace('C920', '`C920`')]) expect([line, got(at(line, ''))]).toEqual([line, [1, 1, 1]])
+  for (const line of [SEVEN, FOUR.slice(2), FOUR.replace('C921', 'c921')]) expect([line, got(at('', line))]).toEqual([line, [1, 1, 1]])
+})
+
+test('원인 표: 앞 세로줄이 빠지거나 번호에 별표 · 백틱 · 소문자가 든 번호 줄은 두 절 모두에서 못 읽은 줄이고, 글머리와 문단은 번호 줄이 아니다', () => {
+  const both = (one: string, two: string) => parseCauses(table([...ONE, one], [c2('C906'), c2('C907'), two]))
+  for (const id of ['*C002*', '**C002**', '`C002`', 'c002', '** C002 **', 'C1234567']) {
+    expect([id, both(c1(id, '문장', 3, 2), '')]).toEqual([id, { ...(CAUSES as any), bad: 1 }])
+    expect([id, both('', c2(id))]).toEqual([id, { ...(CAUSES as any), bad: 1 }])
+  }
+  for (const line of [SEVEN.slice(2), '   ' + SEVEN.slice(2) + '  ', 'C002|나|4', 'C002 | 번호 | 4 |', '*C002* | 나 |']) expect([line, both(line, line)]).toEqual([line, { ...(CAUSES as any), bad: 2 }])
+  expect(both('C002 ' + SEVEN, 'C002 ' + FOUR)).toEqual({ ...(CAUSES as any), bad: 2 })   // 둘째 칸도 번호 꼴이면 첫 칸을 버리고 읽지 않는다
+  for (const line of ['- C039(2절)는 C074 의 문장으로도 막힌다', '- C039 | 글머리', 'C039 는 문단이다 | 끝', 'C039', 'C039a | 글', '번호 C039 | 글']) expect([line, both(line, line)]).toEqual([line, CAUSES])
+  expect(both('   ' + SEVEN + '  ', '\t' + FOUR + ' ')).toEqual({ ...(CAUSES as any), once: 3, gathered: [...(CAUSES as any).gathered.slice(0, 2), { sentence: '소제목 뒤의 문장', count: 6, days: 2, state: '아직 안 모임' }, (CAUSES as any).gathered[2]] })
+})
+
+test('원인 표: 두 절 밖(첫 `##` 앞 · 3절 · 다른 절)의 번호 줄은 꼴이 맞아도 못 읽은 줄이고, 그 자리의 다른 표 줄은 세지 않는다', () => {
+  for (const [line, bad] of [[SEVEN, 1], [FOUR, 1], [SEVEN.slice(2), 1], ['| `c920` | 글 |', 1], ['| C920 | 문장 | 3 | 2 |', 1], ['| fam-91 | 글 |', 0], ['| C920a | 글 |', 0], ['- C920 글머리', 0]] as const) {
+    const want = { ...(CAUSES as any), bad }
+    expect([line, 'head', parseCauses(TABLE.replace('- 쓰는 법', line + '\n\n- 쓰는 법'))]).toEqual([line, 'head', want])
+    expect([line, '3', parseCauses(TABLE + line + '\n')]).toEqual([line, '3', want])
+    expect([line, 'other', parseCauses(TABLE + '\n## 참고\n### 소제목\n' + line)]).toEqual([line, 'other', want])
+  }
+  expect(txt(causeBand(parseCauses(TABLE + SEVEN))[6])).toBe('  원인 표에서 못 읽은 줄 1')
+})
+
+test('원인 표: 1절 · 2절 제목 가운데 하나라도 없으면 못 읽음이다', () => {
+  const without = (h: string) => TABLE.split('\n').filter(l => !l.startsWith(h)).join('\n')
+  for (const [why, t] of [['1절 제목 없음', without('## 1.')], ['2절 제목 없음', without('## 2.')], ['1절까지만 쓰임', TABLE.slice(0, TABLE.indexOf('## 2.'))], ['2절이 소제목', TABLE.replace('## 2.', '### 2.')], ['1절에 마침표 없음', TABLE.replace('## 1.', '## 1')]]) expect([why, parseCauses(t)]).toEqual([why, CAUSES_BROKEN])
+  expect(parseCauses(TABLE.slice(0, TABLE.indexOf('## 3.')))).toEqual(CAUSES)
+  expect(parseCauses('  ## 1. 두 번  \r\n\r\n## 2. 한 번\r\n')).toEqual({ gathered: [], twice: [], once: 0, bad: 0 })
+})
+
+test('원인 표: 1절 · 2절 제목이 모두 없으면 못 읽음, 제목만 있으면 0 · 0 · 0 이고 `### 1.` · `## 10.` 은 절 제목이 아니다', () => {
+  for (const t of ['', '# 피드백 원인 표\n\n쓰는 도중', ONE.join('\n'), '### 1. 두 번\n' + ONE[0], '## 10. 열\n' + ONE[0], '## 1.5 반\n' + ONE[0], '##1. 붙임\n' + ONE[0], '## 3. 기록\n' + ONE[0]]) expect(parseCauses(t)).toBe(CAUSES_BROKEN)
+  const zero = { gathered: [], twice: [], once: 0, bad: 0 }
+  expect(parseCauses('## 1. 두 번 이상 난 원인\n\n## 2. 한 번 난 원인\n')).toEqual(zero)
+  expect(parseCauses(table([], []))).toEqual(zero)
+  expect(parseCauses('## 2. 한 번\n## 1. 두 번\n' + ONE[0] + '\n## 10. 열\n' + ONE[1])).toEqual({ ...zero, gathered: [(CAUSES as any).gathered[0]], bad: 1 })
+  expect(parseCauses('## 2. 한 번\n## 1. 두 번\n' + ONE[0] + '\n## 참고\n' + ONE[1])).toEqual({ ...zero, gathered: [(CAUSES as any).gathered[0]], bad: 1 })
+  expect((parseCauses('## 1. 두 번\n## 2. 한 번\n### 12월\n' + c2('C901')) as any).once).toBe(1)
+  expect(causeBand(parseCauses(table([], [])), { feedback: null }).map(txt)).toEqual(['피드백 모인 원인 0 · 두 번 난 원인 0 · 한 번 난 원인 0 · 피드백 검토 29일 23시간 후', '  피드백 계열 없음'])
+})
+
+// WHY: 상한 1 MiB 까지는 띠가 그대로 읽으므로 되풀이 글자가 가득한 글에서도 길이에 비례해야 한다. 100만 자 문장을 한 자씩 정화하던 판은 그리기 한 번에 7.3초였고(2026-12-23 측정) 그 판에서 이 시험이 실패했다. 문턱은 3000 ms 다.
+test('원인 표: 상한 크기의 되풀이 글자도 짧은 시간에 읽고 그린다', () => {
+  const n = 1000000
+  for (const body of ['|'.repeat(n), '\\|'.repeat(n / 2), '|' + ' '.repeat(n) + 'x', '|' + '-'.repeat(n) + 'x', '#'.repeat(n), '## ' + ' '.repeat(n) + 'x', '## ' + '1'.repeat(n), '|\n'.repeat(n / 2),
+    'C' + '1'.repeat(n), '*'.repeat(n), 'C1' + ' '.repeat(n) + 'x', c1('C901', 'a@'.repeat(n / 2), 3, 2), (c1('C901', '문장', 3, 2, AGAIN) + '\n').repeat(12000)]) {
+    const t = Date.now()
+    const p = parseCauses('## 2. 한 번\n## 1. 두 번\n' + body)
+    causeBand(p, { maskOn: true, big: true })
+    expect(p).not.toBe(CAUSES_BROKEN)
+    expect([body.slice(0, 12), Date.now() - t < 3000]).toEqual([body.slice(0, 12), true])
+  }
+})
+
+test('원인 보기: 접은 줄은 원인 수와 남은 시간 하나, 펼친 줄은 모인 원인 → 두 번 난 원인 → 계열 한 줄이고 칸이 맞는다', () => {
+  const head = '피드백 모인 원인 3 · 두 번 난 원인 2 · 한 번 난 원인 2 · 피드백 검토 29일 23시간 후'
+  expect(causeBand(CAUSES, { expanded: false }).map(txt)).toEqual([head])
+  expect(causeBand(CAUSES).map(txt)).toEqual([head,
+    '  10건 4곳  되풀이됨        조건마다 그 조건만 어긴 입력을 시험에 넣는다',
+    '  4건 4곳   되풀이됨        기존 시험을 다른 묶음까지 찾는다',
+    '  5건 4곳   고치고 재는 중  원자료의 줄 전체에서 확인한다',
+    '  3건 1곳   아직 안 모임    한 일에서만 세 번 났다',
+    '  2건 2곳   아직 안 모임    순서도 견주는 값에 넣는다',
+    '  계열 3 · 새로 쌓인 4건 · 계열 밖 2건 · 다음 확인: 1건 뒤 coder/검증: 자동 집계 2026-12 ×1 · 2건 뒤 검증 빠뜨림 · 2건 뒤 qa/범위: 자동 집계 2026-12 ×1'])
+  expect(keys(causeBand(CAUSES)[0])).toEqual(keys(causeBand(undefined)[0]))
+  expect(txt(causeBand(CAUSES, { expanded: false, review: null })[0])).toBe('피드백 모인 원인 3 · 두 번 난 원인 2 · 한 번 난 원인 2')
+})
+
+test('원인 표가 없으면(넘기지 않음 · null) 접힘 · 펼침 · 크게 · 등록부 상태마다 계열 보기 그대로다', () => {
+  for (const feedback of [FB, null, FAMILY_BROKEN, parseFamilies(status([]))]) for (const expanded of [false, true]) for (const big of [false, true]) for (const columns of [22, 60, 120, 200]) {
+    const o = { feedback, expanded, big, columns }
+    expect(causeBand(null, o)).toEqual(causeBand(undefined, o))
+    const rows = causeBand(null, o).map(txt).join('\n')
+    expect(/모인 원인|원인 표/.test(rows)).toBe(false)
+  }
+})
+
+test('노란색: «되풀이됨» 과 «지금 볼 차례» 에만 붙고, 횟수 3 이상인 계열만 있으면 하나도 없다(월간 검토 칸의 원래 색은 따로)', () => {
+  const over = parseFamilies(status([fam({ count: 9, asked: 9 }), fam({ id: 'fam-2', count: 4, asked: 3 })]))
+  const calm = parseCauses(table(ONE.slice(2), []))
+  for (const big of [false, true]) {
+    expect(yellow(causeBand(calm, { feedback: over, big }))).toEqual([])
+    expect(yellow(causeBand(CAUSES, { feedback: over, big }))).toEqual(['되풀이됨', '되풀이됨'])
+    expect(yellow(causeBand(CAUSES, { feedback: parseFamilies(status([fam({ count: 6, asked: 3 })], { ask_due: 1 })), big }))).toEqual(['되풀이됨', '되풀이됨', '지금 볼 차례 1'])
+  }
+  expect(yellow(causeBand(calm, { feedback: over, expanded: false }))).toEqual([])
+  expect(yellow(causeBand(calm, { feedback: over, expanded: false, review: { text: '피드백 검토 시점', tone: 'warn' } }))).toEqual(['피드백 검토 시점'])
+  expect(yellow(causeBand(undefined, { feedback: over, expanded: false }))).toEqual(['3회 이상 2'])
+})
+
+test('다음 확인: 볼 차례가 아닌 계열만, max(횟수, asked) 위의 3의 배수까지 남은 건수가 적은 순 · 횟수 큰 순으로 셋', () => {
+  const left = (count: number, asked: number) => nextChecks([fam({ count, asked })] as any).map(x => x.left)
+  expect([[1, 0], [2, 0], [3, 3], [5, 3], [7, 6], [4, 6], [2, 6], [3, 0], [6, 3], [7, 3], [0, 0]].map(([c, a]) => left(c, a))).toEqual([[2], [1], [3], [1], [2], [5], [7], [], [], [], [3]])
+  const fs = [fam({ id: 'fam-1', count: 9, asked: 6 }), fam({ id: 'fam-2', count: 8, asked: 6 }), fam({ id: 'fam-3', count: 7, asked: 6 }), fam({ id: 'fam-4', count: 5, asked: 3 }), fam({ id: 'fam-5', count: 5, asked: 3 }), fam({ id: 'fam-6', count: 1 })]
+  expect(nextChecks(fs as any).map(x => [x.f.id, x.left])).toEqual([['fam-2', 1], ['fam-4', 1], ['fam-5', 1]])
+  expect(nextChecks([...fs].reverse() as any).map(x => [x.f.id, x.left])).toEqual([['fam-2', 1], ['fam-5', 1], ['fam-4', 1]])   // 남은 건수가 같으면 받은 차례가 아니라 횟수가 큰 계열이 먼저다
+  expect(nextChecks([])).toEqual([])
+})
+
+const lastRow = (feedback: any, o: Record<string, unknown> = {}) => { const r = causeBand(CAUSES, { feedback, ...o }).map(txt); return r[r.length - 1] }
+test('계열 줄: 볼 차례는 askDue 로 세어 «계열 N» 바로 뒤, 음수는 0, 100개 넘게 잘려 오면 «이상», 이름이 없으면 대장 글', () => {
+  expect(lastRow(parseFamilies(status([fam({ title: '가나', count: 6, asked: 3 }), fam({ id: 'fam-2', title: '다라', count: 4, asked: 6 })], { ask_due: 1, unassigned: 3 }))))
+    .toBe('  계열 2 · 지금 볼 차례 1 · 새로 쌓인 3건 · 계열 밖 3건 · 다음 확인: 5건 뒤 다라')
+  expect(lastRow(parseFamilies(status([fam({ count: 3 })], { ask_due: 1 })))).toBe('  계열 1 · 지금 볼 차례 1 · 새로 쌓인 3건')
+  const many = parseFamilies(status(Array.from({ length: 105 }, (_, i) => fam({ id: `fam-${i + 1}`, count: 3 })), { family_total: 120, ask_due: 120 }))
+  expect(lastRow(many)).toBe('  계열 120 · 지금 볼 차례 120 · 새로 쌓인 300건 이상')
+  expect(lastRow(parseFamilies(status([])))).toBe('  계열 0')
+  expect(lastRow(parseFamilies(status([], { unassigned: 4 })))).toBe('  계열 0 · 계열 밖 4건')
+  expect(lastRow(parseFamilies(status([fam({ id: null, title: null, count: 2, text: '대장 글' })])))).toBe('  계열 1 · 새로 쌓인 2건 · 다음 확인: 1건 뒤 대장 글')
+  expect(lastRow(parseFamilies(status([fam({ title: '', count: 2, text: '' }), fam({ id: null, count: 2, text: String.fromCodePoint(0x200b) })])))).toBe('  계열 2 · 새로 쌓인 4건 · 다음 확인: 1건 뒤 fam-1 · 1건 뒤 이름 없음')
+  const long = parseFamilies(status([fam({ title: '긴이름'.repeat(40), count: 2 }), fam({ id: 'fam-2', count: 3 })], { ask_due: 1 }))
+  for (const columns of [40, 60, 80]) expect(lastRow(long, { columns }).startsWith('  계열 2 · 지금 볼 차례 1 · ')).toBe(true)
+})
+
+test('등록부가 없거나 깨짐: 원인 줄은 그대로 보이고 맨 아래는 «피드백 계열 없음», 깨지면 첫 줄 경고는 종전 그대로이고 계열 줄이 없다', () => {
+  const causes = causeBand(CAUSES).slice(1, 6).map(txt)
+  expect(causeBand(CAUSES, { feedback: null }).slice(1).map(txt)).toEqual([...causes, '  피드백 계열 없음'])
+  expect(txt(causeBand(CAUSES, { feedback: null })[0]).startsWith('피드백 모인 원인 3 · ')).toBe(true)
+  const broken = causeBand(CAUSES, { feedback: FAMILY_BROKEN })
+  expect(broken.slice(1).map(txt)).toEqual(causes)
+  expect(broken[0]).toEqual(causeBand(undefined, { feedback: FAMILY_BROKEN })[0])
+  expect(causeBand(CAUSES, { feedback: FAMILY_BROKEN, expanded: false })).toEqual(causeBand(undefined, { feedback: FAMILY_BROKEN, expanded: false }))
+})
+
+test('원인 줄: 두 묶음을 합쳐 12개까지이고 나머지는 «외 N개», 못 읽은 줄은 그 뒤 · 계열 줄 앞에 빨갛게 나오고 접은 줄에는 없다', () => {
+  const rows = (n: number, m: number, bad: string[] = []) => causeBand(parseCauses(table([...Array.from({ length: n }, (_, i) => c1(`C${i + 1}`, `모임${i}`, 3, 2)), ...Array.from({ length: m }, (_, i) => c1(`C${i + 50}`, `두번${i}`, 2, 2)), ...bad], []))).map(txt)
+  expect(CAUSE_ROWS).toBe(12)
+  expect(rows(4, 8).length).toBe(1 + 12 + 1)
+  expect(rows(4, 8).some(l => l.startsWith('  외 '))).toBe(false)
+  expect(rows(4, 9).slice(13)).toEqual(['  외 1개', lastRow(FB)])
+  expect(rows(14, 3).slice(12)).toEqual(['  3건 2곳  아직 안 모임  모임11', '  외 5개', lastRow(FB)])
+  expect(rows(14, 3, ['| C99 | 짧음 |', '| c98 | 짧음 |']).slice(13)).toEqual(['  외 5개', '  원인 표에서 못 읽은 줄 2', lastRow(FB)])
+  const bad = parseCauses(table([...ONE, '| C99 | 짧음 |'], []))
+  for (const feedback of [FB, null, FAMILY_BROKEN]) expect(causeBand(bad, { feedback }).flat().filter(s => /못 읽은 줄/.test(s.text)).map(s => [s.text, s.tone])).toEqual([['원인 표에서 못 읽은 줄 1', 'hot']])
+  expect(txt(causeBand(bad, { expanded: false })[0]).includes('못 읽')).toBe(false)
+})
+
+test('못 읽음: 계열 보기를 그대로 두고 첫 줄의 계열 칸 뒤 · 남은 시간 앞에 빨간 칸 하나, 펼치면 어느 폭 · 어느 등록부 상태에서도 끝줄에 남는다', () => {
+  expect(causeBand(CAUSES_BROKEN, { expanded: false }).map(txt)).toEqual(['피드백 계열 3 · 3회 이상 1 · 계열 밖 2건 · 원인 표 못 읽음 · 피드백 검토 29일 23시간 후'])
+  expect(txt(causeBand(CAUSES_BROKEN, { expanded: false, feedback: null })[0])).toBe('피드백 계열 없음 · 원인 표 못 읽음')
+  expect(txt(causeBand(CAUSES_BROKEN, { expanded: false, feedback: FAMILY_BROKEN })[0])).toBe('피드백 계열 등록부 깨짐(계열 물음 · 알림 멈춤, 세션 시작 경고 참고) · 원인 표 못 읽음')
+  expect(causeBand(CAUSES_BROKEN)[0].filter((s: any) => s.tone === 'hot').map((s: any) => s.text)).toEqual(['원인 표 못 읽음'])
+  for (const feedback of [FB, null, FAMILY_BROKEN, parseFamilies(status([]))]) for (const columns of [22, 40, 80, 120, 200]) for (const big of [false, true]) {
+    const o = { feedback, columns, big }
+    const rows = causeBand(CAUSES_BROKEN, o)
+    expect(rows.slice(1, -1)).toEqual(causeBand(undefined, o).slice(1))
+    expect(rows[rows.length - 1].map((s: any) => [s.text, s.tone])).toEqual([['  ', 'base'], ['원인 표 못 읽음', 'hot']])
+  }
+  expect(txt(causeBand(CAUSES_BROKEN, { expanded: false, columns: 100 })[0])).toBe(txt(causeBand(undefined, { expanded: false, columns: 100 })[0]))
+})
+
+test('원인 보기의 폭: 어느 폭에서도 줄이 한도 안이고 📝 · 상세가 남으며, 접은 줄은 한 번 난 원인 → 두 번 난 원인 → 머리 낱말 차례로 빠지고 남은 시간은 끝까지 남는다', () => {
+  const secs = parseCauses(table([...ONE, c1('C908', '긴 문장 '.repeat(60), 120, 100, '모르는 글'), '| C99 | 짧음 |'], [c2('C906')]))
+  for (const causes of [CAUSES, secs, CAUSES_BROKEN]) for (let columns = 22; columns <= 200; columns++) for (const [expanded, big] of [[false, false], [true, false], [true, true]]) {
+    const rows = causeBand(causes, { columns, expanded, big, news: '📰 뉴스 크게' })
+    if (rows.some(r => lineWidth(r) > columns - 4) || keys(rows[0])[0] !== 'band-feed' || !keys(rows[0]).includes('band-toggle')) throw new Error(`폭 ${columns} · 펼침 ${expanded} · 크게 ${big}`)
+  }
+  const tail = '피드백 검토 29일 23시간 후'
+  const heads = ['피드백 모인 원인 3 · 두 번 난 원인 2 · 한 번 난 원인 2 · ', '피드백 모인 원인 3 · 두 번 난 원인 2 · ', '피드백 모인 원인 3 · ', '모인 원인 3 · ', '']
+  const seen: string[] = []
+  for (let columns = 200; columns >= 64; columns--) {
+    const t = txt(causeBand(CAUSES, { columns, expanded: false })[0])
+    expect(t.endsWith(tail)).toBe(true)
+    if (seen[seen.length - 1] !== t.slice(0, -tail.length)) seen.push(t.slice(0, -tail.length))
+  }
+  expect(seen).toEqual(heads)
+  expect([80, 100, 120, 200].map(columns => txt(causeBand(CAUSES, { columns, expanded: false })[0]))).toEqual([3, 2, 1, 0].map(i => heads[i] + tail))
+})
+
+test('원인 문장과 계열 이름도 정화 → 가림 → 자르기라 상한에 걸친 토큰의 앞 조각이 보이지 않는다', () => {
+  const token = 'AKIA' + 'ZZZZ' + 'QQ' + '0123456789'
+  const seen = (t: string) => Array.from({ length: token.length - 3 }, (_, i) => token.slice(0, i + 4)).some(p => t.includes(p))
+  const long = '가'.repeat(72) + ' ' + token
+  const split = '짧은 글 ' + token.slice(0, 10) + String.fromCodePoint(0x200b) + token.slice(10)
+  for (const s of [long, split]) for (const big of [false, true]) {
+    const causes = parseCauses(table([c1('C901', s, 3, 2)], []))
+    const fb = parseFamilies(status([fam({ title: s, count: 2 })]))
+    for (const o of [{ causes, feedback: FB }, { causes: CAUSES, feedback: fb }]) {
+      const on = causeBand(o.causes, { feedback: o.feedback, big, columns: 400, maskOn: true }).map(txt).join('')
+      expect([seen(on), /가림/.test(on)]).toEqual([false, true])
+    }
+  }
+  expect(seen(causeBand(parseCauses(table([c1('C901', split, 3, 2)], [])), { columns: 400 }).map(txt).join(''))).toBe(true)   // 가림을 끄면 보인다
+})
+
+test('크게: 원인 문장과 계열 줄이 폭에 맞춰 여러 줄로 펴지고, 작게는 한 줄씩이다', () => {
+  const causes = parseCauses(table([c1('C901', SUM100, 3, 2, AGAIN)], [])) as any
+  const fb = parseFamilies(status([fam({ title: SUM100, count: 2 })]))
+  const small = causeRows(causes, fb, true, 60).map(txt), rows = causeRows(causes, fb, true, 60, true).map(txt)
+  expect(small.length).toBe(2)
+  const at = rows.findIndex(l => l.startsWith('  계열 1'))
+  expect(joined(rows.slice(0, at), '  3건 2곳  되풀이됨  ', 21)).toBe(SUM100)
+  expect(joined(rows.slice(at), '  계열 1 · 새로 쌓인 2건 · 다음 확인: 1건 뒤 ', 2)).toBe(SUM100)
+  expect(at).toBeGreaterThan(1)
+})
+
+// ---- 원인 표 읽기 배선 ----
+const FAM_OK = status([fam({ count: 2, title: '제목', summary: '지어낸 요약', example: '지어낸 예시' })])
+const OTHER = table([c1('C901', '바뀐 문장', 3, 2)], [])
+const file = (text: string, mtime = 1): CauseFile => ({ text, mtime, reads: 0 })
+async function openBand($, on, sim: Sim, more: More = {}) {
+  const log = newLog()
+  const clock = stubs(on, sim, [sess(SELF, '나')], log, more)
+  await begin($, clock)
+  const ui = await $.ui.mount({ ...SITE, surface: 'terminal' })
+  await ui.press({ key: 'band-feed' })
+  await ui.press({ key: 'band-toggle' })
+  const view = async () => {
+    if (await ui.find({ type: 'Text', text: '원인 표 못 읽음' })) return (await ui.find({ type: 'Text', text: '지어낸 요약' })) ? '못 읽음' : '못 읽음(계열 없음)'
+    const g = await ui.find({ type: 'Text', text: /^모인 원인 \d+$/ })
+    return g ? String(g.children[0]) : (await ui.find({ type: 'Text', text: '지어낸 요약' })) ? '계열' : '계열 없음'
+  }
+  return { log, clock, ui, view }
+}
+
+test('배선 · 원인: 표가 없으면 읽지 않고 계열 보기, 생기면 5초 안에 원인 보기, 서명이 그대로면 10분에 한 번만 다시 읽고, 지워지면 계열 보기로 돌아간다', async ($, on) => {
+  const sim: Sim = { status: FAM_OK, mtime: 1, exists: true }
+  const { clock, ui, view, log } = await openBand($, on, sim)
+  expect(await view()).toBe('계열')
+  const f = sim.causes = file(TABLE)
+  await ticks(clock, 1)
+  expect([await view(), f.reads]).toEqual(['모인 원인 3', 1])
+  expect(await ui.find({ type: 'Text', text: '조건마다 그 조건만 어긴 입력을 시험에 넣는다' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '지어낸 요약' })).toBeUndefined()
+  await ticks(clock, 3)
+  expect(f.reads).toBe(1)
+  await clock.advance(600000)
+  await settle(clock)
+  expect([await view(), f.reads]).toEqual(['모인 원인 3', 2])
+  f.text = OTHER
+  f.mtime = 2
+  await ticks(clock, 1)
+  expect([await view(), f.reads]).toEqual(['모인 원인 1', 3])
+  sim.causes = undefined
+  await ticks(clock, 1)
+  expect([await view(), f.reads]).toEqual(['계열', 3])
+  expect(log.claims.length).toBe(0)
+  await ui.unmount()
+})
+
+test('배선 · 원인: 읽기 실패는 값이 없으면 계열 보기, 있으면 직전 값, 못 읽음이면 못 읽음을 그대로 두고 다음 주기마다 다시 읽는다', async ($, on) => {
+  const f = file(TABLE)
+  f.fail = true
+  const { clock, ui, view } = await openBand($, on, { status: FAM_OK, mtime: 1, exists: true, causes: f })
+  expect([await view(), f.reads]).toEqual(['계열', 1])
+  await ticks(clock, 2)
+  expect([await view(), f.reads]).toEqual(['계열', 3])
+  f.fail = false
+  await ticks(clock, 1)
+  expect([await view(), f.reads]).toEqual(['모인 원인 3', 4])
+  Object.assign(f, { fail: true, mtime: 2, text: OTHER })
+  await ticks(clock, 2)
+  expect([await view(), f.reads]).toEqual(['모인 원인 3', 6])
+  Object.assign(f, { fail: false, text: '쓰는 도중' })
+  await ticks(clock, 1)
+  expect([await view(), f.reads]).toEqual(['못 읽음', 7])
+  Object.assign(f, { fail: true, mtime: 3, text: TABLE })
+  await ticks(clock, 2)
+  expect([await view(), f.reads]).toEqual(['못 읽음', 9])
+  f.fail = false
+  await ticks(clock, 1)
+  expect([await view(), f.reads]).toEqual(['모인 원인 3', 10])
+  await ui.unmount()
+})
+
+test('배선 · 원인: 두 절 제목이 없으면 못 읽음이고 서명이 바뀌거나 10분이 지나야 다시 읽으며, 지워지면 계열 보기다', async ($, on) => {
+  const f = file('쓰는 도중')
+  const sim: Sim = { status: FAM_OK, mtime: 1, exists: true, causes: f }
+  const { clock, ui, view } = await openBand($, on, sim)
+  await ticks(clock, 3)
+  expect([await view(), f.reads]).toEqual(['못 읽음', 1])
+  await clock.advance(600000)
+  await settle(clock)
+  expect([await view(), f.reads]).toEqual(['못 읽음', 2])
+  Object.assign(f, { text: TABLE, mtime: 2 })
+  await ticks(clock, 1)
+  expect([await view(), f.reads]).toEqual(['모인 원인 3', 3])
+  Object.assign(f, { text: '다시 쓰는 도중', mtime: 3 })
+  await ticks(clock, 1)
+  expect([await view(), f.reads]).toEqual(['못 읽음', 4])
+  sim.causes = undefined
+  await ticks(clock, 1)
+  expect(await view()).toBe('계열')
+  await ui.unmount()
+})
+
+// WHY: 상한은 글자 수가 아니라 stat 의 바이트다. 한글은 한 자가 3바이트라 상한을 한 바이트 넘긴 글도 글자 수로는 상한의 절반이 안 된다.
+test('배선 · 원인: 크기 상한은 바이트로 재어 정확히 1 MiB 는 읽고 한 바이트 넘으면 읽지 않고 못 읽음이다', async ($, on) => {
+  const bytes = (t: string) => new TextEncoder().encode(t).length
+  const han = '한'.repeat(Math.floor((CAUSES_MAX - bytes(TABLE)) / 3))
+  const at = TABLE + han + 'x'.repeat(CAUSES_MAX - bytes(TABLE) - bytes(han))
+  expect([CAUSES_MAX, bytes(at), at.length < CAUSES_MAX / 2]).toEqual([1048576, 1048576, true])
+  const f = file(at)
+  const { clock, ui, view } = await openBand($, on, { status: FAM_OK, mtime: 1, exists: true, causes: f })
+  expect([await view(), f.reads]).toEqual(['모인 원인 3', 1])
+  Object.assign(f, { text: at + 'x', mtime: 2 })
+  await ticks(clock, 3)
+  expect([await view(), f.reads]).toEqual(['못 읽음', 1])
+  Object.assign(f, { text: at, mtime: 3 })
+  await ticks(clock, 1)
+  expect([await view(), f.reads]).toEqual(['모인 원인 3', 2])
+  await ui.unmount()
+})
+
+test('배선 · 원인: 등록부가 없거나 깨져도 원인 표를 읽어 보인다', async ($, on) => {
+  const f = file(TABLE)
+  const sim: Sim = { status: '{"state":null,"reason":"broken"}', statusCode: 2, mtime: 1, exists: false, causes: f }
+  const { clock, ui, view } = await openBand($, on, sim)
+  expect(await view()).toBe('모인 원인 3')
+  expect(await ui.find({ type: 'Text', text: '피드백 계열 없음' })).toBeDefined()
+  sim.exists = true
+  await ticks(clock, 1)
+  expect(await ui.find({ type: 'Text', text: /피드백 계열 등록부 깨짐/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '조건마다 그 조건만 어긴 입력을 시험에 넣는다' })).toBeDefined()
+  await ui.unmount()
+})
+
+for (const [name, late] of [['성공', {}], ['실패', { fail: true }]] as const) {
+  test(`배선 · 원인 · 늦게 온 옛 읽기(${name}): 먼저 시작한 읽기가 나중에 끝나도 새 값을 덮거나 다시 읽게 하지 않고, 그동안 띠의 다른 칸은 멈추지 않는다`, async ($, on) => {
+    let release = () => {}
+    const f = file(TABLE)
+    const sim: Sim = { status: FAM_OK, mtime: 1, exists: true, causes: f }
+    const { clock, ui, view, log } = await openBand($, on, sim)
+    Object.assign(f, { mtime: 2, gate: new Promise<void>(r => { release = r }), ...late })
+    await ticks(clock, 1)
+    expect([await view(), f.reads]).toEqual(['모인 원인 3', 2])
+    Object.assign(f, { text: OTHER, mtime: 3, gate: undefined, fail: false })
+    sim.mtime = 2
+    await ticks(clock, 1)
+    expect([await view(), f.reads, log.status]).toEqual(['모인 원인 1', 3, 2])
+    release()
+    await settle(clock)
+    await ticks(clock, 2)
+    expect([await view(), f.reads]).toEqual(['모인 원인 1', 3])
+    await ui.unmount()
+  })
+}
+
+for (const [name, want, change] of [['지워짐', '계열', (sim: Sim) => { sim.causes = undefined }],
+  ['상한 초과', '못 읽음', (sim: Sim) => { sim.causes = file('x'.repeat(CAUSES_MAX + 1), 2) }]] as const) {
+  test(`배선 · 원인 · 읽는 도중 표가 ${name}: 늦게 끝난 옛 읽기가 옛 값을 되살리지 않는다`, async ($, on) => {
+    let release = () => {}
+    const f = file(TABLE)
+    f.gate = new Promise<void>(r => { release = r })
+    const sim: Sim = { status: FAM_OK, mtime: 1, exists: true, causes: f }
+    const { clock, ui, view } = await openBand($, on, sim)
+    expect([await view(), f.reads]).toEqual(['계열', 1])
+    change(sim)
+    await ticks(clock, 1)
+    expect(await view()).toBe(want)
+    release()
+    await settle(clock)
+    expect(await view()).toBe(want)
+    await ticks(clock, 2)
+    expect([await view(), f.reads]).toEqual([want, 1])
+    await ui.unmount()
+  })
+}
+
+for (const [name, make] of [['원인 표 있음', () => file(TABLE)], ['못 읽음', () => file('쓰는 도중')], ['읽기 실패', () => ({ ...file(TABLE), fail: true })]] as const) {
+  test(`배선 · 원인 · 물음: ${name} 에서도 계열 물음은 종전처럼 한 번 맡고 같은 글을 넣는다`, async ($, on) => {
+    const { clock, ui, log } = await openBand($, on, { status: DUE, mtime: 1, exists: true, claimOut: '{"family":"fam-1","mult":6,"count":7,"stage":2,"block":false}', causes: make() })
+    await ticks(clock, 3)
+    expect(log.claims).toEqual([['family-claim', SELF]])
+    expect(log.submits).toEqual([askLine({ family: 'fam-1', mult: 6, count: 7 })])
+    await ui.unmount()
+  })
+}

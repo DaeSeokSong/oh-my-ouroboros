@@ -10,7 +10,7 @@
 알려진 한계 (시험하지 않고 여기에 기록 — 설계 개정 2 G1 보강):
   - Bash 로 sessions/*.json 을 위조하면 매니저 판정이 속는다. 이 훅은 Write·Edit 만 타므로 못 막고,
     bash-write-check.sh 의 리다이렉션·heredoc 차단이 유일한 방어다.
-  - 같은 이름 «[Harness] Manager» 의 다른 세션, 그리고 매니저 세션이 띄운 subagent 는 같은 session_id 로 통과한다.
+  - 같은 이름 «[Harness] Manager» 의 다른 세션, 그리고 매니저 세션이 띄운 subagent 는 같은 session_id 로 통과한다(모든 세션에 열린 기록 폴더의 qa 만 예외, test_qa_* 가 고정).
 REF: knowledge/harness/code-history/scripts__tests__test_scope_gate.py.md
 """
 import json
@@ -77,6 +77,7 @@ class Harness:
         payload = {"cwd": str(cwd), "tool_input": {"file_path": str(target)}}
         if sid is not None:
             payload["session_id"] = sid
+        payload.update(kw.get("agent") or {})
         env = dict(os.environ, HOME=str(self.home))
         absent = self.root / "absent-does-not-exist.txt"
         env["SCOPE_ALLOW_FILE"] = str(kw.get("allow") or absent)
@@ -854,3 +855,97 @@ def test_non_repo_cwd_under_allow_list_cannot_write_dot_git_markers(hk):
         elif want and name != "허용 목록 밖 일반 파일" and "git 저장소 밖" not in r.out:
             bad.append(f"{name}: 사유에 «git 저장소 밖» 없음 out={r.out[:120]!r}")
     assert not bad, "\n".join(bad)
+
+
+QA = {"agent_id": "a0a0a0a0a0a0a0a0", "agent_type": "qa"}
+CODER = {"agent_id": "b0b0b0b0b0b0b0b0", "agent_type": "coder"}
+QA_CLOSED = [r for r in ALLOW_ALL if not r.startswith(".scratch/")]
+QA_MSG = "qa 에이전트는"
+
+
+@pytest.mark.parametrize("rel", QA_CLOSED)
+def test_qa_is_blocked_in_shared_records_while_main_and_coder_pass(hk, rel):
+    hk.add_session("m1", MGR_SID)
+    hk.add_session("o1", OTHER_SID, name="[exp] Manager")
+    for sid in (MGR_SID, OTHER_SID):
+        for cwd in (hk.nogit, hk.repo_a, hk.logical):
+            for base in (hk.logical, hk.real):
+                where = f"{rel} sid={sid} cwd={cwd} base={base}"
+                for agent in (None, QA, CODER, QA):
+                    r = hk.run(cwd, base / rel, sid=sid, agent=agent)
+                    if agent is QA:
+                        assert r.rc == 0 and r.blocked and QA_MSG in r.out and "보고에 적어" in r.out, f"{where}: rc={r.rc} {r.out!r} {r.err!r}"
+                    else:
+                        assert r.rc == 0 and not r.blocked, f"{where} agent={agent}: rc={r.rc} {r.out!r} {r.err!r}"
+
+
+def test_qa_keeps_scratch_own_scope_and_other_verdicts(hk):
+    hk.add_session("m1", MGR_SID)
+    hk.add_session("o1", OTHER_SID, name="[exp] Manager")
+    papers = hk.root / "long-term"
+    (papers / "papers/p").mkdir(parents=True)
+    allow = hk.root / "qa-scope-allow.txt"
+    allow.write_text(f"{papers}\n")
+    h = hk.logical
+    rels = [".scratch/job/x.py", "rules/x.md", "scripts/x.sh", "README.md", "jobs/j/tmp/x", "projects/-zz/sub/memory/x.md", "projects/-zz/notes.md",
+            "projects/-zz/abcd.jsonl", "_usage/x", "_evolve/candidates.tsv", "_evolve/other.txt", "knowledge/../.scratch/x.md", "scope/sid-someone-else.json"]
+    for sid in (MGR_SID, OTHER_SID):
+        for cwd in (hk.nogit, hk.repo_a, h):
+            targets = [h / rel for rel in rels] + [h / f"scope/{sid}.json", papers / "papers/p/qa-report.md", hk.repo_a / "x.py", hk.repo_b / "x.py"]
+            for t in targets:
+                want, got = (hk.run(cwd, t, sid=sid, allow=allow, agent=a) for a in (None, QA))
+                assert (got.rc, got.out, got.err) == (want.rc, want.out, want.err), f"{t} sid={sid} cwd={cwd}: {got.out!r} {got.err!r}"
+    assert not hk.run(hk.repo_a, h / ".scratch/job/x.py", agent=QA).blocked
+    assert not hk.run(hk.repo_a, papers / "papers/p/qa-report.md", agent=QA).blocked
+    assert not hk.run(hk.nogit, papers / "papers/p/qa-report.md", allow=allow, agent=QA).blocked
+    assert hk.run(hk.repo_a, h / "rules/x.md", agent=QA).rc == 2
+
+
+@pytest.mark.parametrize("agent", [
+    {**QA, "agent_type": t} for t in ("QA", "qa ", " qa", "qa\n", "x:qa", "qa-2", "", None, 5, True, ["qa"])
+] + [{"agent_id": QA["agent_id"]}, {"agent_type": "qa"}] + [{**QA, "agent_id": i} for i in ("", None, 5, ["a"])], ids=repr)
+def test_qa_needs_exact_type_and_a_string_agent_id(hk, agent):
+    r = hk.run(hk.repo_a, hk.logical / "knowledge/x.md", agent=agent)
+    assert r.rc == 0 and not r.blocked, r.out
+
+
+def test_qa_is_blocked_through_other_path_spellings(hk, tmp_path):
+    h = hk.logical
+    for d in ("knowledge/proj", ".scratch", "doc-formats", "_usage", "projects/-zz/memory"):
+        (hk.real / d).mkdir(parents=True)
+    outside = tmp_path / "outside_forms"
+    outside.mkdir()
+    (hk.repo_a / "to_knowledge").symlink_to(hk.real / "knowledge")
+    (hk.real / ".scratch/to_memory").symlink_to(hk.real / "projects/-zz/memory")
+    (hk.real / "knowledge/to_scratch").symlink_to(hk.real / ".scratch")
+    (hk.real / "doc-formats/out").symlink_to(outside)
+    (hk.real / "knowledge/note.md").write_text("n")
+    (hk.repo_a / "note-link.md").symlink_to(hk.real / "knowledge/note.md")
+    for t in ("~/.claude/knowledge/x.md", "../home/.claude/knowledge/x.md", h / ".scratch/../knowledge/x.md", h / "rules/../_evolve/quiz/q.md",
+              h / "knowledge/no/such/dir/x.md", hk.repo_a / "to_knowledge/x.md", hk.repo_a / "note-link.md", h / ".scratch/to_memory/MEMORY.md",
+              h / "knowledge/to_scratch/x.md", h / "doc-formats/out/form.md"):
+        r = hk.run(hk.repo_a, t, agent=QA)
+        assert r.blocked and QA_MSG in r.out, f"{t}: rc={r.rc} {r.out!r} {r.err!r}"
+    (hk.real / "knowledge/to_usage").symlink_to(hk.real / "_usage")
+    r = hk.run(hk.repo_a, h / "knowledge/to_usage/x", agent=QA)
+    assert r.blocked and "_usage/" in r.out and QA_MSG not in r.out, r.out
+
+
+def test_qa_without_jq_is_blocked_and_undecidable_type_is_closed(hk, nojq_path):
+    for rel in QA_CLOSED:
+        r = hk.run(hk.nogit, hk.logical / rel, agent=QA, path=nojq_path)
+        assert r.rc == 2 and QA_MSG in r.err, f"{rel}: rc={r.rc} {r.err!r}"
+        assert hk.run(hk.nogit, hk.logical / rel, agent=CODER, path=nojq_path).rc == 0, rel
+    assert hk.run(hk.nogit, hk.logical / ".scratch/x.py", agent=QA, path=nojq_path).rc == 0
+    for agent in ({"agent_type": "qa"}, {**QA, "agent_id": ""}, {**QA, "agent_type": "x:qa"}, {"agent_id": "a"}):
+        assert hk.run(hk.nogit, hk.logical / "knowledge/x.md", agent=agent, path=nojq_path).rc == 0, agent
+    raw = '{"cwd": "%s", "session_id": "s", %s"tool_input": {"file_path": "%s/.claude/knowledge/x.md", "content": %s}}'
+    esc = raw % (hk.nogit, '"agent_id": "a", "agent_type": "q\\u0061", ', hk.home, '""')
+    assert hk.run(hk.nogit, "x", raw=esc, path=nojq_path).rc == 2
+    quoted = raw % (hk.nogit, "", hk.home, json.dumps(json.dumps(QA)))
+    assert hk.run(hk.nogit, "x", raw=quoted, path=nojq_path).rc == 0
+
+
+def test_qa_unparsable_input_stays_fail_open(hk):
+    r = hk.run(hk.nogit, "x", raw=f'{{"agent_id": "a", "agent_type": "qa", "tool_input": {{"file_path": "{hk.home}/.claude/knowledge/x.md"')
+    assert r.rc == 0 and not r.blocked

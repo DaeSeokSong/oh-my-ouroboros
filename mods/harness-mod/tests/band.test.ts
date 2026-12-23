@@ -93,7 +93,8 @@ const dropFeed = rows => rows.map(r => { const i = r.findIndex(s => s.key === 'b
 const OLD_LABEL = /피드백 현황|피드백 닫기/
 const chipKeys = row => row.filter(s => s.button && !s.spacer).map(s => s.key)
 const FEED_DROP = { '접힘': '', '펼침': '24~42' } // 📝 + «상세» 도 안 들어가는 폭(펼침 오른쪽 칸 18칸 미만)
-test('📝 칩 늘 자리: feedback 을 넘긴 원래 띠는 모든 폭에서 📝 가 칩 무리 맨 앞(뉴스 왼쪽)이고 기존 칩은 9칸 좁은 폭의 출발 커밋 사다리대로(24 ~ 220열, 접힘 · 펼침)', () => {
+// WHY: 이 시험만 상한을 20초로 둔다. 논문 목록을 더하기 전 판에서도 6.1 ~ 6.3초가 걸려 기본 상한 5초에 늘 걸렸다(2026-12-23 qa 8회 실측).
+test('📝 칩 늘 자리: feedback 을 넘긴 원래 띠는 모든 폭에서 📝 가 칩 무리 맨 앞(뉴스 왼쪽)이고 기존 칩은 9칸 좁은 폭의 출발 커밋 사다리대로(24 ~ 220열, 접힘 · 펼침)', { timeoutMs: 20000 }, () => {
   const inputs = [{ work: idle, server }, { work: idle, server: noSess }, { work: null, server: null },
     { work: idle, server, news: '📰 뉴스 크게', newsState: 'min', mobileOn: true, maskOn: false, review: { text: '피드백 검토 3일 2시간 후', tone: 'dim' }, login: { text: '로그인 만료 2일 전', tone: 'loginY' } }]
   // WHY: 단언을 호출마다 부르면 3천 번 넘는 그림에서 시험 한도 5000ms 를 넘겨(2026-12-08 실측 4.4초 · 간헐 시간 초과) 어긋남만 모아 끝에 한 번 단언한다.
@@ -1316,4 +1317,32 @@ test('view toTree: el.Client 가 있으면 왼쪽 열 · band-divider Client · 
   let foldedClients = 0
   walk(folded, x => { if (x.t === 'Client') foldedClients++ })
   expect(foldedClients).toBe(0)
+})
+
+const oneCell = (side: string, r: number, text: string) => ({ t: 'Box', key: side + 'row' + r, flexDirection: 'row', children: [
+  { t: 'Box', key: side + r + '-0', flexShrink: 1, children: [{ t: 'Text', wrap: 'truncate-end', color: PALETTES.dark.fg, backgroundColor: PALETTES.dark.bg, children: [text] }] }] })
+
+test('view: 글자 없는 줄은 공백 한 칸을 그려 한 줄 높이를 지키고, 글자 있는 줄의 트리는 그대로다(두 열 · 한 열)', async () => {
+  const S = (text: string) => ({ text, tone: 'base' }), D = { text: ' │ ', tone: 'sep', divider: true }
+  const withClient = { ...el, Client: p => ({ t: 'Client', ...p }) }
+  const input = [[S('a'), D, S('b')], [S('a'), D], [S('a'), D, S('')], [S('a'), D, S(''), S('')], [S(''), D, S('b')], [D], [S(''), D], [S(' '), D, S(' ')]]
+  const before = JSON.stringify(input)
+  const tree = toTree(withClient, input)
+  expect(toTree(withClient, input)).toEqual(tree)
+  expect(JSON.stringify(input)).toBe(before)
+  const [left, , right] = tree.children
+  expect(left.children).toEqual(['a', 'a', 'a', 'a', ' ', ' ', ' ', ' '].map((t, r) => oneCell('l', r, t)))
+  expect(right.children).toEqual(['b', ' ', ' ', ' ', 'b', ' ', ' ', ' '].map((t, r) => oneCell('r', r, t)))
+  const plain = toTree(el, [[], [S('')], [S('a')], [S(' ')]])
+  expect(plain.children).toEqual([' ', ' ', 'a', ' '].map((t, r) => oneCell('', r, t)))
+})
+
+test('view: 펼친 띠 오른쪽 열에서 «피드백 검토» 줄과 «논문» 줄 사이에 글자 칸이 있는 빈 줄이 정확히 하나다', async () => {
+  const papers = [{ id: '00000001', sid: 'b', kind: 'read', title: 'BRECQ', state: 'none', doc: null }]
+  const rows = buildBand({ work: idle, server, selfSid: 'self', columns: 200, expanded: true, review: { text: '피드백 검토 15일 1시간 후', tone: 'dim' }, papers })
+  const tree = toTree({ ...el, Client: p => ({ t: 'Client', ...p }) }, rows)
+  const lines = tree.children[2].children.map(line => { const out: string[] = []; walk(line, x => { if (x.t === 'Text') out.push(x.children.join('')) }); return out.join('') })
+  const from = lines.indexOf('피드백 검토 15일 1시간 후'), to = lines.indexOf('논문')
+  expect(from).toBeGreaterThan(-1)
+  expect(lines.slice(from + 1, to)).toEqual([' '])
 })

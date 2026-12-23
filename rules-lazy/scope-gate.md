@@ -117,7 +117,7 @@ Edit/Write 시도:
 | 순서 | 경로 (`~/.claude/` 아래) | 처리 |
 |------|---------|------|
 | 1 | `.git/**` · `sessions/**` · `_usage/**` · `_evolve/{candidates.tsv,candidates.lock,crosscheck.tsv,prompts.jsonl,t41-ledger.jsonl,t41-ledger.lock}` · `_audit/publish-approval/**` · `projects/*/*.jsonl` · `scope/` 안에서 **훅 session_id 와 다른 파일** | **항상 차단** (매니저도 불가, 스크립트 전용·위조 방지. 훅 설치는 `scripts/setup-harness.sh` 가 Bash 로 한다) |
-| 2 | `projects/<하나>/memory/?*` · `knowledge/` · `doc-formats/` · `_evolve/quiz/` · `.scratch/` · `scope/<자기 session_id>.json` | **모든 세션 통과** (비 git cwd 에서도) |
+| 2 | `projects/<하나>/memory/?*` · `knowledge/` · `doc-formats/` · `_evolve/quiz/` · `.scratch/` · `scope/<자기 session_id>.json` | **모든 세션 통과** (비 git cwd 에서도). 단 qa 에이전트의 Write·Edit 는 `.scratch/` 와 자기 `scope/` 파일만 통과하고 나머지 네 자리는 막힌다(매니저 세션의 qa 도 같다, 2026-12-23 사용자 결정) |
 | 3 | 1·2·4행에 없는 `~/.claude` 아래 전부 (`CLAUDE.md` · `settings*.json` · `rules/` · `scripts/` · `README.md` · `commands/` · `_evolve/` 의 나머지 등) | **매니저 세션만** 통과, 그 밖은 exit 2 (cwd 가 하네스 저장소여도 차단) |
 | 4 | `jobs/` · `teams/` · `daemon*` · `projects/` 의 memory 밖 경로, 그리고 `~/.claude` 밖 전부 | 프로젝트 경계 검사 → scope 등록 검사 (종전과 같음) |
 
@@ -137,7 +137,7 @@ Edit/Write 시도:
 **알려진 한계** (설계에 수용)
 - 세션 이름은 사용자가 정하므로 같은 이름의 다른 세션은 막지 못한다. uid 조건은 구분력이 없어 두지 않았다.
 - Bash 로 `sessions/*.json` 을 위조하는 길은 Write·Edit 만 타는 이 훅이 못 막는다. `bash-write-check.sh` 의 리다이렉션·heredoc 차단이 유일한 방어다.
-- 매니저 세션이 띄운 subagent 는 session_id 를 공유해 전원 통과한다. 외부 원문을 읽은 에이전트의 쓰기를 막는 `untrusted-quarantine.md` 는 훅이 아니라 문구 규율이다.
+- 매니저 세션이 띄운 subagent 는 session_id 를 공유해 전원 통과한다(적용 표 2행의 qa 만 예외). 외부 원문을 읽은 에이전트의 쓰기를 막는 `untrusted-quarantine.md` 는 훅이 아니라 문구 규율이다.
 - 매니저는 3행에서 바로 통과하므로 프로젝트 경계 검사와 scope 등록 검사를 건너뛴다.
 - `knowledge/` 등 허용 폴더 안의 하드링크와 Bash 로 만든 심볼릭은 경로 문자열만 보는 훅이 못 막는다.
 - fail-closed(exit 2)인 곳: 매니저 판정 실패(세션 파일 읽기·JSON 파싱 실패 포함), `jq` 가 없을 때의 하네스 경로. `jq` 가 없을 때 하네스 밖 경로는 통과한다. `~/` 로 시작하는 경로는 `$HOME` 으로 풀어 판정한다.

@@ -48,12 +48,12 @@ Bash 명령이 hook(bash-write-check.sh 등)에 차단되면 **"터미널에서 
 2. **본 실행(학습·훈련·배포·데이터 변경·환경 변경)은 사용자가 직접 수행**한다. 다만 데이터 변경·환경 변경은 사용자가 그 턴에 확인하면 main 이 실행할 수 있고(훅이 막으면 § Hook 차단 시 처리대로), 배포와 push·pull 은 확인이 있어도 실행하지 않는다. 확인 없이 AI 가 실행할 수 있는 것은 이 파일의 예외 여덟 가지(탐색성 read-only 자동 허용·검증 목적 qa/coder·Figure `gen_*.py`(TeX 컴파일 포함) · main 의 gen_gptimg.sh·main 의 tmux 학습 발사·승인 대기 목록의 와쳐 발사·paper-read Step 2·2.5 의 `scripts/pdf_to_md.py` 변환(main 이 변환, scout 이 로컬 경로 `--head` 서두·`--tables`·pdf-inspector 표 조회, 읽기 전용 산출) · 사용자가 프롬프트에 직접 준 URL 의 논문 PDF 를 security 링크 점검에서 걸린 항목이 없을 때 main 이 `scripts/paper_fetch.py` 로 논문 폴더에 저장)가 **닫힌 목록**이며 그 밖은 금지다
 3. 코드 완료 시 사용자에게 실행 명령서를 출력한다. **학습·훈련 스크립트의 명령서는 발사 세트(메모리 가드·와쳐·목표 표)를 갖춘 `launch-set.sh launch` 형**이다(CLAUDE.md § 연구 환경 규칙). 그 밖의 코드는 아래 형식:
    ```
-   코드 준비 완료: {파일 경로}
+   코드 준비 완료: {파일의 절대 경로}
    실행 명령:
-     cd <your-project-root>
-     uv run python3 {파일 경로}
+     cd {프로젝트 뿌리의 절대 경로}
+     uv run python3 {파일의 절대 경로}
    ```
-   - **명령이 2개 이상이면 `.sh` 로 묶는다 (사용자 지시)**: 사용자에게 실행을 부탁하는 명령이 2개 이상이면 임시 폴더에 `.sh` 를 저장하고 `bash <경로>` 한 줄과 단계 요약을 준다. 명령 1개는 그대로 보여 준다. 구성(로그 · 비가역 단계 확인 · 실패 시 복구): `rules-lazy/code-execution-detail.md` § 명령 묶음 스크립트
+   - **명령이 2개 이상이면 `.sh` 로 묶는다 (사용자 지시)**: 사용자에게 실행을 부탁하는 명령이 2개 이상이면 임시 폴더에 `.sh` 를 저장하고 `bash <절대 경로>` 한 줄과 단계 요약을 준다. 명령 1개는 그대로 보여 준다. 구성(로그 · 비가역 단계 확인 · 실패 시 복구): `rules-lazy/code-execution-detail.md` § 명령 묶음 스크립트
 4. **background 실행도 동일 원칙 적용** — 상세: `rules-lazy/background-task.md`
 
 ### 예외: 검증 목적 실행 허용 (qa·coder — MANDATORY 경계)

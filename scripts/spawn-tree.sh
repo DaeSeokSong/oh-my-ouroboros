@@ -81,7 +81,7 @@
 #   $HOME/.claude/_audit/hook-deny.tsv             머리줄 `time\tsession\tcaller\thook\ttool\tstreak` 이나 그 뒤 `\treason` 을 더한 것, 또는 `%Y-%m-%dT%H:%M:%S%z` + 탭 칸 4개 + 숫자
 #                                                  + (옛 줄은 여기서 끝, 새 줄은) 탭 + 범주 하나(scripts/hook-deny-wrap.sh 의 REASON_CATS 이름 또는 `-`). 한 파일에 두 꼴이 섞인다. 2MB 넘으면 회전
 #   $HOME/.claude/_audit/oversight.tsv             `YYYY-MM-DD HH:MM` \t 프로젝트 \t 게이트(허용 어휘) \t 대상 \t 근거 \t 행위자(scripts/oversight-append.sh:12,48)
-# 한계(정직 표기): 형식·해시·transcript 는 모두 "쓰기 흔적" 검사다. subagent 의 Bash 경유 쓰기는 bash-write-check 훅이 막고, 훅이 놓친 경로는 ③ 이 잡되
+# 한계(정직 표기): 형식·해시·transcript 는 모두 "쓰기 흔적" 검사다. subagent 의 Bash 경유 쓰기는 대부분 bash-write-check 훅이 막고, 훅이 놓친 경로(스크립트 경유 · `sort -o` 등)는 root 안일 때만 ③ 이 잡되(정독 · 튜터의 root 는 2026-12-23 부터 논문 · 재료 폴더와 프로젝트 저장소뿐이다)
 #   같은 크기 덮어쓰기는 ctime 으로만 보인다(내용 비교는 `plugins/store/`·`skills/synced/` 만). 내용 비교는 창 끝의 상태만 보므로 창 안에서 바꿨다 되돌린 변경은 못 본다.
 #   형식을 맞춘 위조 줄(prompts · pending 등)은 줄 검사로 못 가른다. 명령 낱말 대조와 Write/Edit 도구 쓰기 검사가 보완할 뿐이다.
 #   ④ 의 Write/Edit 검사는 tool_use 만 보고, 명령 검사는 파일 이름 문자열 대조라 글롭(`prompt*.jsonl`) · 인코딩 · 변수 결합 · 다른 스크립트 경유는 못 잡는다(13라운드 렌즈2, W13 2차 · 3차).

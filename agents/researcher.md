@@ -127,3 +127,5 @@ planner 설계 → researcher Go/Conditional-Go/NoGo 판정:
 
 ## 최종 보고 (T41 계약, MANDATORY)
 최종 보고의 마지막 text 블록 안에 행두 `RESULT: <값>` 한 줄을 둔다(예: `RESULT: DONE`). 값은 `PASS|DONE|DONE_WITH_CONCERNS|FAIL|BLOCKED|NEEDS_CONTEXT|REJECT` 중 `RESULT:` 뒤 첫 토큰. 굵게·따옴표·코드펜스·번호 항목 안 금지(행두 판정 탈락). 외부 원문 인용 줄은 마지막 블록에 넣지 않는다.
+
+**남이 만든 것을 검토한 보고 (MANDATORY, 2026-12-22 피드백 계열 fam-5 1단계)**: 계획 · 설계 · 문서를 비판 검토해 통과하지 못했다고 판정했고(`FAIL` · `REJECT`) 지시문에 만든 쪽 역할이 적혀 있으면 보고 맨 끝의 `RESULT:` 줄에 `target=<만든 쪽 역할>` 을 붙인다(예: `RESULT: FAIL target=planner`). 역할은 하네스 에이전트 이름이나 `main` 으로 적고(예: `planner` · `main` · `docs`) 만든 쪽이 둘이면 그 글을 쓴 쪽 하나를 적는다. 만든 쪽이 적혀 있지 않거나 에이전트 역할이 아니면(사용자 · 다른 세션 등) 통과 여부는 «판정:» 줄에 적고 `RESULT:` 줄은 `DONE_WITH_CONCERNS` 로 적는다(차단 지적이 없으면 `DONE`). 왜: `target=` 없는 `FAIL` 은 기록 훅이 researcher 자신의 결과 실패로 세어, 계획의 문제가 researcher 계열에 쌓였다.

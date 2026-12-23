@@ -5,9 +5,10 @@
 import { atom, read, update } from 'claude-code'
 import { maskOutput, maskText } from './band/mask.js'
 import { replaceMermaidBlocks } from './band/mermaid.js'
-import { FAMILY_BROKEN, askLine, familyState, parseClaim, parseFamilies, shouldAskFamily } from './band/feedback.js'
+import { CAUSES_BROKEN, CAUSES_MAX, FAMILY_BROKEN, askLine, familyState, parseCauses, parseClaim, parseFamilies, shouldAskFamily } from './band/feedback.js'
 import { BIG_HEIGHT, JIRA_KEY, buildBand, cleanJira, effectiveSplit, isDivided, padRows, windowBand } from './band/model.js'
 import { loginWarning, parseExpiry } from './band/login.js'
+import { PAPER_ID, cleanOpen, isListProblem, parsePapers, removeNotice } from './band/papers.js'
 import { needsCollect, validCache, wantsBand } from './band/poll.js'
 import { ackText, ackedSet, isOwnNotice, isSessionId, noticeText, parsePending, plan } from './band/propagate.js'
 import { MANAGER_REASK, REVIEW_ASK_HEAD, REVIEW_BEAT_ARG, REVIEW_OPENED, holds, isNoState, parseManager, parseReview, reassignDue, reviewLabel, shouldAsk } from './band/review.js'
@@ -111,8 +112,10 @@ async function refresh($) {
       await collectServer($)
       try { await loadReview($); await watchReview($) } catch { }
       try { await loadFamilies($); await watchFamily($) } catch { }
+      try { await loadCauses($) } catch { }
       try { await watchManager($) } catch { }
       await loadHidden($)
+      try { await loadPapers($); await settlePaperConfirm($) } catch { }
       try { todosOpen = (await $.store.get('band-todos-open')) === true } catch { }
       await loadMask($)
       await loadNews($)
@@ -211,6 +214,7 @@ async function writeDiag($, d, force = false) {
 
 function toggle($) {
   expanded = !expanded
+  if (!expanded) paperConfirm = null
   $.ui.invalidate('ui.render')
 }
 
@@ -302,6 +306,7 @@ async function onSessionAct($, act, sid) {
   if (!s || sid === selfSid) return
   if (act === 'hide') {
     confirm = null
+    if (paperConfirm && paperConfirm.sid === sid) paperConfirm = null
     return saveHidden($, [...((await $.state.get(HIDDEN_REF)).value || []), sid])
   }
   // WHY: 허용 목록 방식(security 2026-10-23): 쉬는 중(status idle)이고 잡이 «작업 중» 이 아닌 세션만. 같은 잡 id 를 이 세션이나 다른 세션이 함께 쓰면 거부한다(그 세션까지 지워질 수 있다). 이 세션 id 를 모르면 «본인 아님» 을 확인할 수 없어 거부한다.
@@ -310,6 +315,7 @@ async function onSessionAct($, act, sid) {
     && s.job_state !== 'working' && !shared
   if (act === 'rm') {
     if (!removable) return $.ui.toast('이 세션은 제거할 수 없습니다(쉬는 중이 아니거나, 잡 id 를 모르거나, 다른 세션과 잡을 같이 씀)')
+    paperConfirm = null
     confirm = { sid, job: s.job, at: now }
     return $.ui.invalidate('ui.render')
   }
@@ -554,6 +560,33 @@ async function loadFamilies($, force = false) {
   else famSig = ''
 }
 
+// REF: 원인 표(intent/2026-12-23-band-cause-view.md). causes 는 null(표 없음 · 아직 못 읽음) · CAUSES_BROKEN(너무 크거나 두 절 제목 가운데 하나라도 없음) · parseCauses 의 값이고, 읽는 쪽은 buildBand 하나다.
+let causes = null
+let causeSig = ''
+let causeAt = 0
+let causeRun = 0
+
+async function loadCauses($) {
+  const path = HARNESS + '/knowledge/harness/feedback-causes.md'
+  const sig = await statSig($, path)
+  const now = await nowMs($)
+  if (sig === causeSig && now - causeAt < REVIEW_RELOAD_MS) return
+  causeSig = sig
+  causeAt = now
+  const run = ++causeRun
+  if (sig === '-') { causes = null; return }
+  if (Number(sig.split(':')[1]) > CAUSES_MAX) { causes = CAUSES_BROKEN; return }
+  // WHY: 읽기를 기다리지 않아 느린 읽기 하나가 5초 주기 전체(busy)를 멈추지 않는다. 그래서 읽기 둘이 겹칠 수 있고, 마지막에 시작한 읽기만 쓴다(시험: feedback.test.ts «늦게 온 옛 읽기»). 읽기 실패는 직전 값을 두고 서명을 비워 다음 주기에 다시 읽는다.
+  void (async () => {
+    let next = null
+    try { next = parseCauses(await $.fs.read(path)) } catch { next = null }
+    if (run !== causeRun) return
+    if (next) causes = next
+    else causeSig = ''
+    $.ui.invalidate('ui.render')
+  })()
+}
+
 async function watchFamily($) {
   if (famBusy || !families || families.askDue < 1) return
   const now = await nowMs($)
@@ -593,6 +626,111 @@ async function watchManager($) {
   if (!reassignDue({ sessions, manager, lastAt, nowMs: now })) return
   try { await $.store.set(REASK_KEY, now) } catch { return }
   try { await $.ui.toast(MANAGER_REASK) } catch { }
+}
+
+// REF: 세션별 논문 목록(docs/superpowers/specs/2026-12-23-band-paper-list.md). 목록 파일은 scripts/band_papers.py 로만 읽고 쓴다. 펼친 세션은 모든 세션 공통 $.store 에 둔다(«Jira 내 이슈» 와 같은 방식, FR-10).
+// WHY: 5초 다시 그리기마다 프로세스를 띄우지 않는다. 목록 파일의 수정 시각 · 크기가 바뀌었거나 60000ms(1분, 정리 문서가 새로 생긴 것을 보려고)가 지났을 때만 status 를 부른다(NFR-6 · 계획 3절 4).
+let papers = null
+let papersFresh = false
+let paperSig = ''
+let paperAt = 0
+let paperRun = 0
+let papersOpen = new Set()
+let paperTurn = 0
+let paperConfirm = null
+const paperRemoving = new Set()
+const PAPER_RELOAD_MS = 60000
+const PAPERS_OPEN_KEY = 'band-papers-open'
+const livePaperConfirm = now => (paperConfirm && now - paperConfirm.at <= CONFIRM_MS ? paperConfirm.id : null)
+// WHY: 목록에서 사라진 세션의 펼침은 남기지 않는다(FR-10). 마지막 읽기가 실패했으면 목록이 낡았을 수 있어 지우지 않는다.
+const pruneOpen = list => (papersFresh && papers ? list.filter(sid => papers.some(p => p.sid === sid)) : list)
+
+async function runPapers($, args) {
+  try { return await $.process.run(['timeout', '4', 'python3', '-I', HARNESS + '/scripts/band_papers.py', ...args]) } catch { return null }
+}
+
+async function loadPapers($, force = false) {
+  const sig = await statSig($, HARNESS + '/_usage/band-papers.json')
+  const now = await nowMs($)
+  if (force || sig !== paperSig || now - paperAt >= PAPER_RELOAD_MS) {
+    paperSig = sig
+    paperAt = now
+    const run = ++paperRun
+    const r = sig === '-' ? null : await runPapers($, ['status'])
+    // WHY: 제거 뒤의 다시 읽기와 5초 주기의 읽기가 겹치면 먼저 시작한 쪽의 옛 목록이 나중에 도착할 수 있다. 마지막에 시작한 읽기만 쓴다(시험: papers.test.ts «늦게 온 옛 읽기»).
+    if (run !== paperRun) return
+    const next = r && r.exitCode === 0 ? parsePapers(r.stdout) : null
+    papersFresh = !!next
+    if (next) papers = next
+    // WHY: 파일 없음 · 종료 2 의 «읽을 수 없는 목록» 은 다시 불러도 같은 답이라 파일이 바뀌거나 1분이 지난 뒤에 읽는다. 그 밖의 실패(시간 초과 · 꼴이 틀린 출력)는 다음 주기에 다시 읽는다. 어느 쪽이든 직전 목록을 둔다(NFR-1).
+    else if (sig !== '-' && !(r && r.exitCode === 2 && isListProblem(r.stdout))) paperSig = ''
+  }
+  try {
+    const turn = paperTurn
+    const saved = cleanOpen(await $.store.get(PAPERS_OPEN_KEY))
+    if (turn !== paperTurn) return
+    const keep = pruneOpen(saved)
+    papersOpen = new Set(keep)
+    if (keep.length !== saved.length) await $.store.set(PAPERS_OPEN_KEY, keep)
+  } catch {
+  }
+}
+
+// WHY: 다른 세션의 띠에서 그 세션을 접거나 숨겼거나($.store 공통) 논문이 목록에서 빠졌으면 확정 대기를 푼다. 풀지 않으면 줄이 다시 나올 때 [확정] 으로 나온다. 세션이 끝나 줄이 사라진 경우는 보지 않고 15초 경과에 맡긴다.
+async function settlePaperConfirm($) {
+  if (!paperConfirm) return
+  const { id, sid } = paperConfirm
+  const hidden = (await $.state.get(HIDDEN_REF)).value || []
+  if (paperConfirm && paperConfirm.id === id && (!papersOpen.has(sid) || (sid !== selfSid && hidden.includes(sid)) || !(papers || []).some(p => p.id === id))) paperConfirm = null
+}
+
+async function togglePapers($, sid) {
+  paperTurn++
+  const open = !papersOpen.has(sid)
+  if (!open && paperConfirm && paperConfirm.sid === sid) paperConfirm = null
+  let saved = [...papersOpen]
+  try { saved = cleanOpen(await $.store.get(PAPERS_OPEN_KEY)) } catch { }
+  const next = pruneOpen([...saved.filter(x => x !== sid), ...(open ? [sid] : [])])
+  papersOpen = new Set(next)
+  try { await $.store.set(PAPERS_OPEN_KEY, next) } catch { }
+  $.ui.invalidate('ui.render')
+}
+
+async function onPaperAct($, act, id) {
+  if (act === 'open') return SID_RE.test(id) ? togglePapers($, id) : undefined
+  if (!PAPER_ID.test(id)) return
+  const now = await nowMs($)
+  // WHY: 빼는 중인 논문의 버튼은 실행도 알림도 하지 않는다(설계서 4절 «빼는 중»). 위의 await 뒤에 둔다: 앞에 두면 겹쳐 처리된 두 번째 누름이 첫 번째가 등록하기 전에 지나갈 수 있다(2026-12-23 시험 틀은 눌림을 차례로 처리해 재현하지 못함).
+  if (paperRemoving.has(id)) return
+  if (act === 'cancel') paperConfirm = null
+  if (act === 'rm') {
+    const p = (papers || []).find(x => x.id === id)
+    if (!p) return
+    confirm = null
+    paperConfirm = { id, sid: p.sid, at: now }
+  }
+  if (act === 'rmok') {
+    const ok = livePaperConfirm(now) === id
+    paperConfirm = null
+    if (!ok) $.ui.toast('확정 시간이 지났거나 대상이 바뀌었습니다. [제거] 를 다시 누르십시오')
+    // NEVER: 최대 4초 걸리는 실행을 눌림 처리 안에서 기다리지 않는다(세션 [제거] 와 같은 까닭, qa 2026-10-23).
+    else void (async () => {
+      paperRemoving.add(id)
+      // NEVER: runPapers 를 예외를 던지게 바꾸지 않는다. 아래 delete 에 닿지 않으면 그 논문의 버튼이 띠를 다시 시작할 때까지 먹지 않는다.
+      const r = await runPapers($, ['remove', id])
+      paperRemoving.delete(id)
+      const code = r ? r.exitCode : null
+      try { $.ui.toast(removeNotice(code)) } catch { }
+      if ((code === 0 || code === 3) && papers) {
+        papers = papers.filter(x => x.id !== id)
+        // WHY: 빼기 전에 시작한 읽기의 옛 목록이 아래 다시 읽기보다 먼저 도착하면 뺀 줄이 되살아나고, 다시 읽기가 실패하면 그대로 남는다(시험: papers.test.ts «제거와 읽기가 겹침»).
+        paperRun++
+      }
+      try { await loadPapers($, true); await settlePaperConfirm($) } catch { }
+      $.ui.invalidate('ui.render')
+    })()
+  }
+  $.ui.invalidate('ui.render')
 }
 
 const NEWS_ARG = { off: 'off', 끄기: 'off', 끔: 'off', on: 'max', 켜기: 'max', max: 'max', 크게: 'max', min: 'min', 작게: 'min' }
@@ -720,7 +858,10 @@ export function register(on) {
     // WHY: 이 mod 가 그린 버튼만 받는다(다른 플러그인이 같은 key 의 버튼을 그려도 반응하지 않게, security 2026-10-23).
     const m = e.plugin === 'harness-mod' && typeof e.element === 'string' ? /^band-act-(hide|rm|rmok|cancel|unhide|todos|jira)-(.{1,64})$/.exec(e.element) : null
     const jb = e.plugin === 'harness-mod' && typeof e.element === 'string' ? /^band-jira-(work|draft)-(.{1,64})$/.exec(e.element) : null
-    if (jb && JIRA_KEY.test(jb[2])) {
+    const pb = e.plugin === 'harness-mod' && typeof e.element === 'string' ? /^band-paper-(open|rm|rmok|cancel)-(.{1,64})$/.exec(e.element) : null
+    if (pb) {
+      try { await onPaperAct($, pb[1], pb[2]) } catch { }
+    } else if (jb && JIRA_KEY.test(jb[2])) {
       await onJiraButton($, jb[1], jb[2])
     } else if (m && m[1] === 'jira') {
       await toggleJira($)
@@ -814,7 +955,8 @@ export function register(on) {
     const mobileOn = (await read($, MOBILE)) === true
     lastWorking = typeof e.props.isWorking === 'boolean' ? e.props.isWorking : null
     const rows = buildBand({ work, server, selfSid, columns, expanded, split, hidden, confirmSid: liveConfirm(), big: height >= BIG_HEIGHT, todosOpen, maskOn, mobileOn, news, newsState, login: loginWarning(loginExpiry, Date.now()),
-      jira: { open: jiraOpen, loading: jira.loading, error: jira.error, items: jira.items }, review: reviewLabel(review, Date.now()), feedback: families, feedbackOpen: feedOpen })
+      jira: { open: jiraOpen, loading: jira.loading, error: jira.error, items: jira.items }, review: reviewLabel(review, Date.now()), feedback: families, causes, feedbackOpen: feedOpen,
+      papers, papersOpen, paperConfirm: paperConfirm ? livePaperConfirm(await nowMs($)) : null })
     let mine
     if (expanded) {
       const other = theirs ? Math.max(1, treeRows(theirs)) : 0

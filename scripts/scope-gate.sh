@@ -9,7 +9,11 @@
 #      scope/ 안에서 훅 session_id 와 다른 파일, _evolve/{candidates.tsv,candidates.lock,crosscheck.tsv,prompts.jsonl,t41-ledger.jsonl,t41-ledger.lock},
 #      _usage/**, _audit/publish-approval/**(2026-10-07), projects/*/*.jsonl 세션 기록(2026-10-07).
 #      표기 중 하나라도 걸리면 차단한다. 출력은 block_forgery(JSON decision, exit 0).
-#   2) 모든 세션 통과: projects/<하나>/memory/?*, knowledge/, doc-formats/, _evolve/quiz/, .scratch/, scope/<자기 session_id>.json.
+#   1-1) qa 차단(2026-12-23 사용자 결정, intent/2026-11-30-paper-read-operational-defects.md 개정 3): 훅 입력의 agent_id 가 비어 있지 않은 문자열이고
+#      agent_type 이 정확히 qa 면 2) 가운데 .scratch/ 와 자기 scope 파일을 뺀 자리(knowledge/·doc-formats/·memory·_evolve/quiz/)를 막는다. 매니저 세션의 qa 도 같다.
+#      표기 중 하나라도 걸리면 차단하고 출력은 1)과 같다. 그 밖의 부른 쪽(main·다른 타입·타입을 못 읽음)과 그 밖의 자리는 이 판정을 지나간다.
+#      jq 가 없을 때만은 백슬래시가 든 agent_type 도 qa 로 본다.
+#   2) 모든 세션 통과(1-1 의 qa 제외): projects/<하나>/memory/?*, knowledge/, doc-formats/, _evolve/quiz/, .scratch/, scope/<자기 session_id>.json.
 #      CWD_ROOT 계산 앞에서 판정해 비 git cwd 세션(예: ~/workspace)의 쓰기가 fail-closed 에 걸리지 않는다.
 #      물리 경로도 하네스 안일 때만 통과(심볼릭으로 밖을 가리키면 아래 프로젝트 경계 검사로 보낸다).
 #   3) 기본값 = 매니저만(2026-10-17 후속): ~/.claude 아래에서 1)·2)·4) 어디에도 속하지 않는 모든 경로
@@ -46,7 +50,7 @@
 #   (1) 세션 이름은 사용자가 정하므로 같은 이름의 다른 세션은 막지 못한다.
 #   (2) Bash 로 sessions/*.json 을 위조하는 길은 Write·Edit 만 타는 이 훅이 못 막는다. bash-write-check.sh 의
 #       리다이렉션·heredoc 차단이 유일한 방어다.
-#   (3) 매니저 세션이 띄운 subagent 는 session_id 를 공유해 전원 통과한다. 외부 원문을 읽은 에이전트의 쓰기를 막는
+#   (3) 매니저 세션이 띄운 subagent 는 session_id 를 공유해 전원 통과한다(1-1 의 qa 네 자리만 예외). teammate 는 agent_type 이 이름이라 이름이 qa 일 때만 1-1 에 걸린다. 외부 원문을 읽은 에이전트의 쓰기를 막는
 #       untrusted-quarantine 은 훅이 아니라 문구 규율이다(이 훅은 구분 못 함).
 #   (4) 훅이 예기치 않게 죽으면 기존 정책대로 exit 0(fail-open). fail-closed 인 곳: cwd 가 저장소 밖인 분기, 하네스 경로의
 #       매니저 판정 실패(파일·pid·procStart·파싱 실패 포함), jq 가 없을 때의 하네스 경로(fall-through 집합 포함, exit 2),
@@ -237,6 +241,21 @@ if [ "${#RELS[@]}" -gt 0 ]; then
   for R in "${RELS[@]}"; do
     if is_always_block_rel "$R"; then block_forgery "$BLOCK_MSG"; fi
   done
+
+  # WHY: qa 는 검수 담당이라 모든 세션에 열린 기록 폴더도 고치지 않는다(2026-12-23 사용자 결정). 매니저 세션의 qa 도 같아 매니저 판정보다 앞에 둔다.
+  # jq 가 없으면 이스케이프(백슬래시)가 든 agent_type 은 판정할 수 없어 qa 로 본다(위 경로 판정과 같은 닫는 방향).
+  QA=""
+  if [ -n "$NOJQ" ]; then
+    if [ -n "$(json_field agent_id)" ]; then case "$(json_field agent_type)" in qa|*\\*) QA=1 ;; esac; fi
+  else
+    QA=$(printf '%s' "$INPUT" | jq -r 'if (.agent_id | type) == "string" and .agent_id != "" and .agent_type == "qa" then 1 else empty end' 2>/dev/null)
+  fi
+  if [ -n "$QA" ]; then
+    for R in "${RELS[@]}"; do
+      case "$R" in .scratch/*|scope/*) continue ;; esac
+      is_allow_rel "$R" && block_forgery "scope-gate: qa 에이전트는 하네스 기록 폴더(knowledge/ · doc-formats/ · projects/<하나>/memory/ · _evolve/quiz/)의 파일($R)을 Write·Edit 로 고치지 않는다. 고칠 파일과 내용을 보고에 적어 main 에 돌려주십시오(2026-12-23 사용자 결정)."
+    done
+  fi
 
   if [ -n "$REL_PHYS" ]; then
     ALL_ALLOWED=1

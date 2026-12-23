@@ -7,7 +7,7 @@
 #   harness-bench.sh init "작업 설명" "벤치 ID"     - 측정 환경 초기화
 #   harness-bench.sh before "벤치 ID" "결과 요약"  - Before 결과 기록
 #   harness-bench.sh after "벤치 ID" "결과 요약"   - After 결과 기록 + 비교 보고
-#   harness-bench.sh gate "벤치 ID"                - Pareto gate 판정 (exit 0=개선, 1=미개선, 2=inconclusive)
+#   harness-bench.sh gate "벤치 ID"                - Pareto gate 판정 (exit 0=개선, 1=미개선, 2=inconclusive, 개선이 흔들림 폭 안이면 2)
 #   harness-bench.sh report "벤치 ID"              - 측정 결과 조회
 #   harness-bench.sh list                           - 모든 벤치 목록
 #
@@ -188,7 +188,7 @@ EOF
         [ ! -f "$BENCH_FILE" ] && { echo "❌ 벤치 ID '$BENCH_ID' 미존재" >&2; exit 1; }
 
         # WHY: 사이클 단위 파싱 (2026-08-25 v2, 3라운드 검수 반영): 각 '- 사이클 N' 라인에서 key=N 을 뽑고
-        # **전 사이클 평균**으로 판정한다(마지막 사이클만 좋게 쓰는 조작 차단, Anthropic 3사이클 평균 권장과 일치).
+        # **전 사이클**의 평균과 흔들림 폭(judge_metric)으로 판정한다(마지막 사이클만 좋게 쓰는 조작 차단, Anthropic 3사이클 평균 권장과 일치).
         # 어느 사이클이든 게이트 metric 이 빠지면 inconclusive.
         cycle_vals() {
             awk -v sec="$1" -v k="$2" '
@@ -261,37 +261,65 @@ EOF
             exit 2
         fi
 
-        B_ATT=$(mean_of "## Before" attempts); B_INT=$(mean_of "## Before" interventions); B_QAF=$(mean_of "## Before" qa_fail)
-        A_ATT=$(mean_of "## After" attempts);  A_INT=$(mean_of "## After" interventions);  A_QAF=$(mean_of "## After" qa_fail)
+        # WHY: 사이클끼리의 흔들림보다 작은 감소는 개선으로 치지 않는다 (2026-12-23, intent/2026-12-23-eval-tasks-and-shorter-spec-check.md 개정 2).
+        # 흔들림 폭 = 2 × sqrt(before 표본분산/before 수 + after 표본분산/after 수). 판정은 반올림 전 값으로 하고 1e-9 는 부동소수 오차 여유다.
+        # 배수 2 는 두 평균 차이의 표준오차 2배(대략 95% 구간)이며, 표본이 적을 때의 보정은 하지 않은 정한 값이다.
+        judge_metric() {
+            awk -v b="$(cycle_vals "## Before" "$1" | tr '\n' ' ')" -v a="$(cycle_vals "## After" "$1" | tr '\n' ' ')" '
+                function stat(str,   v, n, i, s, q) {
+                    n = split(str, v, " ")
+                    for (i = 1; i <= n; i++) s += v[i]
+                    mean = s / n
+                    for (i = 1; i <= n; i++) q += (v[i] - mean) ^ 2
+                    se2 = q / (n - 1) / n
+                }
+                BEGIN {
+                    stat(b); bm = mean; bse2 = se2
+                    stat(a); am = mean
+                    w = 2 * sqrt(bse2 + se2); d = bm - am; eps = 1e-9
+                    verdict = d < -eps ? "worse" : d - w > eps ? "clear" : d > eps ? "within" : "same"
+                    printf "%.2f %.2f %.2f %s\n", bm, am, w, verdict
+                }'
+        }
         B_TOK=$(mean_of "## Before" tokens); A_TOK=$(mean_of "## After" tokens)
 
         echo "📊 Gate 판정 결과 (사이클 평균, before n=${NB} · after n=${NA}):"
-        echo "  attempts:      ${B_ATT} → ${A_ATT}"
-        echo "  interventions: ${B_INT} → ${A_INT}"
-        echo "  qa_fail:       ${B_QAF} → ${A_QAF}"
+        VERDICTS=""; BAD=""
+        for k in attempts interventions qa_fail; do
+            read -r bm am width verdict <<< "$(judge_metric "$k")"
+            case "$verdict" in
+                worse) label="악화" ;;
+                clear) label="개선" ;;
+                within) label="흔들림 안" ;;
+                same) label="같음" ;;
+                *) label="판정 없음"; BAD="$BAD $k" ;;
+            esac
+            printf '  %-14s %s → %s (흔들림 폭 %s) %s\n' "$k:" "$bm" "$am" "$width" "$label"
+            VERDICTS="$VERDICTS $verdict"
+        done
         [ -n "$B_TOK" ] || B_TOK="(미기록)"
         [ -n "$A_TOK" ] || A_TOK="(미기록)"
         echo "  tokens (모니터 전용, 게이트 제외): ${B_TOK} → ${A_TOK}"
 
-        REGRESSION=0
-        IMPROVED=0
-        for pair in "${B_ATT}:${A_ATT}" "${B_INT}:${A_INT}" "${B_QAF}:${A_QAF}"; do
-            bv="${pair%%:*}"
-            av="${pair##*:}"
-            awk -v a="$av" -v b="$bv" 'BEGIN{exit !(a > b)}' && REGRESSION=1
-            awk -v a="$av" -v b="$bv" 'BEGIN{exit !(a < b)}' && IMPROVED=1
-        done
-
-        if [ "$REGRESSION" -eq 1 ]; then
-            echo "  판정: ❌ FAIL — 게이트 metric 악화 (exit 1)"
-            exit 1
-        elif [ "$IMPROVED" -eq 1 ]; then
-            echo "  판정: ✅ PASS — Pareto strict improvement (exit 0)"
-            exit 0
-        else
-            echo "  판정: ⚠️  동점 — 개선 없음 (exit 1)"
-            exit 1
+        # NEVER: 이 검사를 아래 worse · clear 갈래 뒤로 옮기지 않는다. 계산에 실패한 지표가 있어도 다른 지표의 clear 로 통과한다.
+        if [ -n "$BAD" ]; then
+            echo "⚠️  gate inconclusive: 지표 판정 계산 실패:${BAD} (awk 출력이 비었거나 모르는 낱말, exit 2)"
+            exit 2
         fi
+        case "$VERDICTS" in
+            *worse*)
+                echo "  판정: ❌ FAIL — 게이트 metric 악화 (exit 1)"
+                exit 1 ;;
+            *clear*)
+                echo "  판정: ✅ PASS — 흔들림 폭보다 큰 개선 (exit 0)"
+                exit 0 ;;
+            *within*)
+                echo "  판정: ⚠️  개선이 사이클 흔들림 안 — 사이클을 더 쌓은 뒤 재실행 (exit 2)"
+                exit 2 ;;
+            *)
+                echo "  판정: ⚠️  동점 — 개선 없음 (exit 1)"
+                exit 1 ;;
+        esac
         ;;
     report)
         BENCH_ID="${2:-}"

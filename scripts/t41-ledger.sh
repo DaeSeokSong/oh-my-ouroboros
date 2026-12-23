@@ -9,8 +9,9 @@
 # 하위 명령:
 #   add <session> <reporter> <actor> <actor_tp> <role> <dim> <path> <gap_s> <n_cand> [<cause> [<stop>]]
 #       cause 가 빈 값이 아니면 칸 cause 를 더한다(빈 값 · 9인자면 칸 없음, 읽는 쪽은 없는 칸을 빈 값으로 본다. intent 2026-12-15-t41-attribute-by-review-target).
-#       stop(멈춘 까닭)은 빈 값 · basis-conflict · hook-blocked 만 받고 그 밖이면 거부한다. 빈 값이 아니면 칸 stop 을 더한다
-#       (계획 docs/superpowers/plans/2026-12-15-t41-stop-reason.md 3절 3. 이 칸이 있는 줄은 history 에 짝이 없다).
+#       stop(멈춘 까닭)은 빈 값 · basis-conflict · hook-blocked · decision-wait 만 받고 그 밖이면 거부한다. 빈 값이 아니면 칸 stop 을 더한다
+#       (계획 docs/superpowers/plans/2026-12-15-t41-stop-reason.md 3절 3, decision-wait 는 intent 2026-12-15-t41-attribute-by-review-target 개정 3.
+#       이 칸이 있는 줄은 history 에 짝이 없다).
 #       새 id 를 만들어 대장에 한 줄 JSON 을 덧붙이고 stdout 에 id(16진 8자)를 낸다. 실패면 exit 1(stderr 한 줄, stdout 빈 값).
 #       호출자는 t41-append.sh 의 `_usage/t41.lock` 임계구역 안이다. 여기서 대장 자체 잠금(flock -w 2)을 겹친다(잠금 순서 t41 → ledger).
 #       `_evolve` 자체가 링크이거나 대장이 링크 · 일반 파일 아님 · 권한 600 아님이면 거부한다(호출자는 id 없이 기록).
@@ -79,7 +80,7 @@ ledger_line() {
 
 cmd_add() {
   [[ $# -ge 9 && $# -le 11 ]] || die "사용법: add <session> <reporter> <actor> <actor_tp> <role> <dim> <path> <gap_s> <n_cand> [<cause> [<stop>]]"
-  case "${11:-}" in ""|basis-conflict|hook-blocked) ;; *) die "stop 은 basis-conflict · hook-blocked 가운데 하나여야 한다" ;; esac
+  case "${11:-}" in ""|basis-conflict|hook-blocked|decision-wait) ;; *) die "stop 은 basis-conflict · hook-blocked · decision-wait 가운데 하나여야 한다" ;; esac
   command -v jq >/dev/null 2>&1 || die "jq 없음 — 대장 기록 생략"
   command -v flock >/dev/null 2>&1 || die "flock 없음 — 잠금 없이 대장을 쓰지 않는다"
   # NEVER: 폴더 링크 검사를 빼지 않는다. `_evolve` 가 링크면 대장 · 잠금 파일이 링크 대상 폴더(추적 폴더일 수 있음)에 생기고, 파일 단위 링크 검사로는 못 막는다.

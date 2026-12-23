@@ -28,7 +28,7 @@
 3. 해당하면 → [Tier-1 prefilter] `harness-bench.sh gate {벤치ID}` 호출:
      - exit 0 (Pareto strict improvement): **현재는 step 4(사용자 승인)로 직접 연결** (Tier-2 blind gate 자동 활성화는 P2 — 아래 참조)
      - exit 1 (동점·악화): 사용자에게 묻지 않고 reject buffer로 → §거절 기록 흐름 진행
-     - exit 2 (잠정 n<3·metric 누락): REJECT 아님. 레지스트리 상태를 `pending-bench`로 갱신하고 사이클을 더 쌓은 뒤 재판정한다(정본 상태열: `pending`(훅 기록)→`pending-bench`→`pending-approval`→`accepted|rejected`, `skills/learn-from-feedback/SKILL.md` § 채택 게이트)
+     - exit 2 (잠정 n<3·사이클 흔들림 폭 안의 개선·metric 누락): REJECT 아님. 레지스트리 상태를 `pending-bench`로 갱신하고 사이클을 더 쌓은 뒤 재판정한다(정본 상태열: `pending`(훅 기록)→`pending-bench`→`pending-approval`→`accepted|rejected`, `skills/learn-from-feedback/SKILL.md` § 채택 게이트)
    ※ Tier-2 blind gate: 비활성(P2), 부록 참조. **현재 운영**: Tier-1 통과 후보는 step 4 **사용자 승인**이 곧 게이트.
 4. (Tier-1 통과 후) 사용자에게 규칙 업데이트 제안:
 

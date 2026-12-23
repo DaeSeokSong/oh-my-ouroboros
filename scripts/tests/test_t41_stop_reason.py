@@ -1,6 +1,6 @@
 """멈춘 까닭(stop=) 기록 시험: t41-basis-check.sh · t41-append.sh · t41-ledger.sh · 두 훅 · agent-prompt-gate.py 보고 칸.
 
-설계: docs/superpowers/plans/2026-12-15-t41-stop-reason.md 3절 · 5절(기준 8 ~ 14) · intent/2026-12-15-t41-attribute-by-review-target.md 개정 1.
+설계: docs/superpowers/plans/2026-12-15-t41-stop-reason.md 3절 · 5절(기준 8 ~ 14) · intent/2026-12-15-t41-attribute-by-review-target.md 개정 1 · 개정 3 · 개정 4.
 격리: 시험마다 새 임시 HOME 에 .claude/{_audit,_usage,agents,_evolve,projects} 를 짓고 scripts/ 는 이 파일의 부모 폴더로 심볼릭 링크한다
   (test_t41_chain.py 와 같은 방식). 실제 ~/.claude/_audit · _evolve · _usage 는 읽지도 쓰지도 않는다. 스크립트에 시험용 변수 · 플래그는 없다.
 변이 시험: scripts/ 를 임시 폴더로 복사해 규칙 한 줄을 바꾼 뒤 사본의 이 파일에서 해당 시험만 돌려 실패하는지 본다.
@@ -57,7 +57,7 @@ def home(tmp_path):
     for d in ("_audit", "_usage", "agents", "_evolve", "projects"):
         (claude / d).mkdir(parents=True)
     (claude / "scripts").symlink_to(SCRIPTS)
-    for r in ("coder", "qa"):
+    for r in ("coder", "qa", "gitops"):
         (claude / "agents" / f"{r}.md").write_text(f"# {r}\n", encoding="utf-8")
     (claude / "_audit" / "history.md").write_text("# history\n", encoding="utf-8")
     return h
@@ -445,6 +445,169 @@ def test_crit11_fail_with_stop_is_ignored(home, kind):
     assert all("stop" not in row for row in ledger_rows(home))
 
 
+# REF: intent/2026-12-15-t41-attribute-by-review-target.md 개정 3 (decision-wait 는 hook-blocked 와 같은 길 · 같은 결과)
+
+DW = "stop=decision-wait"
+
+
+def test_decision_wait_ledger_argument(home):
+    base = ["add", "S", "r", "", "", "coder", "범위 준수", "auto", "", "", ""]
+
+    def add(stop):
+        return subprocess.run(["bash", str(SCRIPTS / "t41-ledger.sh"), *base, stop], capture_output=True, text=True, env=env_of(home), check=False)
+
+    ok = add("decision-wait")
+    assert ok.returncode == 0, ok.stderr
+    for bad in ("decision", "decision-wait2", "Decision-Wait", " decision-wait", "decision-wait\n"):
+        r = add(bad)
+        assert (r.returncode, r.stdout) == (1, "") and all(w in r.stderr for w in ("basis-conflict", "hook-blocked", "decision-wait")), (bad, r)
+    (row,) = ledger_rows(home)
+    assert row["stop"] == "decision-wait" and list(row)[-1] == "stop"
+
+
+@pytest.mark.parametrize("role", ["coder", "qa"])
+@pytest.mark.parametrize("head", ["RESULT: ", "STATUS: ", "판정: ", ""])
+@pytest.mark.parametrize("verdict", ["BLOCKED", "NEEDS_CONTEXT"])
+def test_decision_wait_append_goes_to_ledger_only(home, verdict, head, role):
+    before = history(home)
+    r = append(home, "--from", role, "--signal", f"d | from={role} | {head}{verdict} {DW} target=main 후보를 고를 차례")
+    assert (r.returncode, r.stdout) == (0, "")
+    (row,) = ledger_rows(home)
+    assert (row["role"], row["dim"], row["stop"]) == (role, "범위 준수", "decision-wait")
+    assert history(home) == before and cand_text(home) == ""
+
+
+@pytest.mark.parametrize("role, res, want", [
+    ("coder", "RESULT: BLOCKED stop=decision 확인", "coder/범위 준수"),
+    ("coder", "RESULT: BLOCKED stop=decision-wait2 확인", "coder/범위 준수"),
+    ("coder", "RESULT: BLOCKED stop=Decision-Wait 확인", "coder/범위 준수"),
+    ("coder", "RESULT: BLOCKED stop=decision_wait 확인", "coder/범위 준수"),
+    ("coder", "RESULT: BLOCKED stop= decision-wait 확인", "coder/범위 준수"),
+    ("coder", f"RESULT: BLOCKED x{DW} 확인", "coder/범위 준수"),
+    ("coder", f"RESULT: BLOCKED ({DW}) 확인", "coder/범위 준수"),
+    ("coder", f"RESULT: BLOCKED stop=other {DW}", "coder/범위 준수"),
+    ("coder", f"RESULT: BLOCKED stop= {DW}", "coder/범위 준수"),
+    ("coder", "RESULT: BLOCKED stop=decision-wai", "coder/범위 준수"),
+    ("coder", f"RESULT: FAIL {DW}", "coder/결과 실패"),
+    ("qa", f"RESULT: FAIL {DW} 2건", "unattributed/구현 정확성"),
+    ("qa", f"RESULT: FAIL target=coder {DW} BLOCKED 처리 누락", "coder/범위 준수"),
+])
+def test_decision_wait_other_forms_count_as_before(home, role, res, want):
+    r = append(home, "--from", role, "--signal", f"d | from={role} | {res}")
+    assert r.returncode == 0, r.stderr
+    (line,) = t41_lines(home)
+    assert f" T41: {want} — " in line and want in cand_text(home)
+    assert len(ledger_rows(home)) == 1 and all("stop" not in row for row in ledger_rows(home))
+
+
+def test_decision_wait_manual_record_counts_as_before(home):
+    append(home, "coder", "범위 준수", f"RESULT: BLOCKED {DW} 수기")
+    (line,) = t41_lines(home)
+    assert " T41: coder/범위 준수 — " in line and "coder/범위 준수" in cand_text(home)
+    assert all("stop" not in row for row in ledger_rows(home))
+
+
+def test_decision_wait_falls_back_when_ledger_refuses(home):
+    led = home / ".claude/_evolve/t41-ledger.jsonl"
+    led.write_text("", encoding="utf-8")
+    os.chmod(led, 0o400)
+    r = append(home, "--from", "coder", "--signal", f"d | from=coder | RESULT: BLOCKED {DW} 고를 것")
+    assert r.returncode == 0, r.stderr
+    (line,) = t41_lines(home)
+    assert " T41: coder/범위 준수 — " in line and "[t41id:" not in line
+    assert "coder/범위 준수" in cand_text(home) and led.read_text(encoding="utf-8") == ""
+
+
+def test_decision_wait_repeat_then_plain_blocked(home):
+    for res in (f"BLOCKED {DW} 고를 것", f"BLOCKED {DW} 고를 것", "BLOCKED 권한 부족", "BLOCKED stop=hook-blocked 막힘"):
+        append(home, "--from", "coder", "--signal", f"d | from=coder | RESULT: {res}")
+    assert [row.get("stop") for row in ledger_rows(home)] == ["decision-wait", None, "hook-blocked"]
+    (line,) = t41_lines(home)
+    assert "권한 부족" in line and "×1" in cand_text(home)
+
+
+@pytest.mark.parametrize("kind", ["async", "sync"])
+@pytest.mark.parametrize("final", [f"결정 대기: 후보 가 · 나\nRESULT: BLOCKED {DW}", f"RESULT: BLOCKED {DW}\n결정 대기: 후보 가 · 나",
+                                   f"결정 대기: 후보 가 · 나\nRESULT: NEEDS_CONTEXT {DW}"])
+def test_decision_wait_through_hooks(home, kind, final):
+    before = history(home)
+    run_hook(home, kind, final)
+    (row,) = ledger_rows(home)
+    assert (row["role"], row["dim"], row["stop"], row["path"]) == ("coder", "범위 준수", "decision-wait", kind)
+    assert history(home) == before and cand_text(home) == "" and "후보" not in ledger_text(home)
+
+
+def test_decision_wait_both_hooks_one_ledger_row(home):
+    for kind in ("sync", "async"):
+        run_hook(home, kind, f"RESULT: BLOCKED {DW}")
+    assert len(ledger_rows(home)) == 1 and t41_lines(home) == [] and cand_text(home) == ""
+
+
+# WHY: 16 + 48 letters stand before stop=, so the 80-letter cut of both hooks (san 80 · mask_cut 80) leaves «stop=decision-wa»
+@pytest.mark.parametrize("kind", ["async", "sync"])
+@pytest.mark.parametrize("final, role, want", [
+    ("RESULT: BLOCKED stop=decision 확인", "coder", "coder/범위 준수"),
+    (f"RESULT: FAIL {DW} 2건", "qa", "unattributed/구현 정확성"),
+    ("RESULT: BLOCKED " + "aa " * 16 + DW, "coder", "coder/범위 준수"),
+])
+def test_decision_wait_other_forms_through_hooks(home, kind, final, role, want):
+    run_hook(home, kind, final, role=role)
+    (line,) = t41_lines(home)
+    assert f" T41: {want} — " in line and want in cand_text(home)
+    assert all("stop" not in row for row in ledger_rows(home))
+
+
+def test_decision_wait_docs_carry_the_notation():
+    coder = (HARNESS / "agents/coder.md").read_text(encoding="utf-8")
+    assert "`RESULT: BLOCKED stop=decision-wait`" in coder and "«결정 대기: <고를 것>»" in coder
+    assert "`decision-wait`" in (HARNESS / "rules-lazy/agent-eval.md").read_text(encoding="utf-8")
+
+
+# REF: intent/2026-12-15-t41-attribute-by-review-target.md 개정 4 (gitops 가 맡긴 쪽 입력 때문에 멈춘 것은 main 으로 센다)
+
+def assert_counted_as_main(home, cause):
+    (line,) = t41_lines(home)
+    assert " T41: main/범위 준수 — " in line and "gitops/범위 준수" not in history(home)
+    assert "main/범위 준수" in cand_text(home) and "×1" in cand_text(home) and "gitops/범위 준수" not in cand_text(home)
+    (row,) = ledger_rows(home)
+    assert (row["role"], row["dim"], row["cause"]) == ("main", "범위 준수", cause) and "stop" not in row
+
+
+@pytest.mark.parametrize("cause", ["fact-error", "spec-gap"])
+@pytest.mark.parametrize("verdict", ["BLOCKED", "NEEDS_CONTEXT"])
+def test_gitops_input_stop_append_counts_for_main(home, verdict, cause):
+    r = append(home, "--from", "gitops", "--signal", f"d | from=gitops | RESULT: {verdict} target=main cause={cause} 제목이 한도를 넘음")
+    assert r.returncode == 0, r.stderr
+    assert_counted_as_main(home, cause)
+
+
+@pytest.mark.parametrize("kind", ["async", "sync"])
+@pytest.mark.parametrize("cause", ["fact-error", "spec-gap"])
+@pytest.mark.parametrize("verdict", ["BLOCKED", "NEEDS_CONTEXT"])
+def test_gitops_input_stop_through_hooks(home, verdict, cause, kind):
+    run_hook(home, kind, f"RESULT: {verdict} target=main cause={cause} 커밋 둘 가운데 하나만 만듦", role="gitops")
+    assert_counted_as_main(home, cause)
+
+
+def test_gitops_input_stop_both_hooks_count_once(home):
+    for kind in ("sync", "async"):
+        # WHY: ASCII only. The skip notice of t41-append.sh prints a key cut at 60 bytes, so a longer Korean tail would reach stderr half cut
+        run_hook(home, kind, "RESULT: BLOCKED target=main cause=fact-error numstat differs", role="gitops")
+    assert_counted_as_main(home, "fact-error")
+
+
+def test_gitops_docs_carry_the_notation():
+    gitops = (HARNESS / "agents/gitops.md").read_text(encoding="utf-8")
+    notations = ("RESULT: BLOCKED target=main cause=fact-error", "RESULT: BLOCKED target=main cause=spec-gap",
+                 "RESULT: NEEDS_CONTEXT target=main cause=spec-gap", "RESULT: BLOCKED stop=hook-blocked", "RESULT: BLOCKED stop=decision-wait")
+    assert all(f"`{n}`" in gitops for n in notations) and "«결정 대기: <고를 것>»" in gitops
+    rows = {ln.split("|")[1].strip(): ln for ln in gitops.splitlines() if ln.startswith("| ")}
+    assert "cause=fact-error" in rows["1"] and "cause=spec-gap" not in rows["1"]
+    assert "cause=spec-gap" in rows["2"] and "cause=fact-error" not in rows["2"]
+    skill = (HARNESS / "skills/commit/SKILL.md").read_text(encoding="utf-8")
+    assert "`git diff --numstat`" in skill and "`awk '{print NR, length($0)}' " in skill
+
+
 # REF: plan 5절 기준 12 (검사 훅, type_markers 는 시험 사본 설정에만 넣는다)
 
 BASIS = ["기준 문서(basis_docs)", "기준 문서", "basis_docs"]
@@ -534,6 +697,9 @@ MUTATIONS = [
     ("count_monthly_again", "t41-append.sh", '[[ -z "${STOP}" ]] || exit 0\n',
      '[[ -z "${STOP}" ]] || { bash "${CLAUDE_DIR}/scripts/candidates-append.sh" count-monthly T41 "${ROLE}/${DIM}" >/dev/null || true; exit 0; }\n',
      ["test_crit8_accepted_basis_conflict[sync]", "test_crit10_hook_blocked[async]"]),
+    ("ignore_target", "t41-append.sh", 'if [[ -n "${TARGET}" && -z "${STOP}" ]]; then', "if false; then",
+     ["test_gitops_input_stop_append_counts_for_main[BLOCKED-fact-error]", "test_gitops_input_stop_through_hooks[NEEDS_CONTEXT-spec-gap-sync]",
+      "test_gitops_input_stop_through_hooks[BLOCKED-spec-gap-async]", "test_gitops_input_stop_both_hooks_count_once"]),
 ]
 
 

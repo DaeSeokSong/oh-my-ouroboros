@@ -13,9 +13,10 @@ A Claude Code mod that adds a status band above the prompt with session and serv
 
 - Session and work state.
 - Server state.
-- A collapsible feedback view.
+- A collapsible feedback view. If `~/.claude/knowledge/harness/feedback-causes.md` exists, it lists the causes that came up two or more times, with one line for the feedback families at the bottom. Rows it cannot read are counted on their own line. Without that file it lists the feedback families, and if the file lacks either of its two section headings or is over 1 MiB it adds a notice to that list.
 - A Jira panel.
 - A login-expiry indicator.
+- Papers to read and reference papers per session: a total in the collapsed band, a foldable list with links in the expanded view.
 - A mobile-mode toggle.
 
 ## What it needs from the rest of the harness
@@ -28,6 +29,7 @@ The mod alone only draws the band. Most of the band's content is filled in by he
 - `scripts/feedback_family.py`
 - `scripts/jira_comment.py`
 - `scripts/login-expiry-export.sh`
+- `scripts/band_papers.py`
 
 If you install only the plugin and `~/.claude` has no harness, those calls fail. The mod catches the failures: the matching sections stay empty or switch off, and the Jira panel shows a single error line. Nothing else breaks.
 

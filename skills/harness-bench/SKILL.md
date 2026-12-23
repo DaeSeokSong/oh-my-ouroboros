@@ -85,13 +85,13 @@ add_memory(
 ## learner 통합 (Tier-1 게이트 필수 단계)
 
 learner의 룰 후보는 **Tier-1 게이트를 통과한 경우에만 Tier-2로 진입**한다 (설계). **Tier-2 blind 자동활성은 P2 미활성 — 현재 Tier-1 통과 후보는 사용자 승인으로 연결** (`rules-lazy/learner.md` § 제안 흐름).
-`harness-bench.sh gate {벤치ID}` 호출 → exit 0(Pareto 개선)이면 후보 status를 `pending-approval`로 갱신하고 **현재는 사용자 승인으로 연결**(Tier-2 blind gate은 QUARANTINED·P2 미활성 — `rules-lazy/learner.md` § 제안 흐름) → **exit 1만** reject buffer(악화·동점). **exit 2(잠정 n<3·metric 누락·무관작업 미표기·근거 파일 결박 실패=evidence/sha 불일치·형식·경계·토큰 재검증 실패)는 reject가 아니라 `pending-bench`** — 사이클을 더 쌓는다(learn-from-feedback Tier-1과 동일 해석, 4라운드 검수로 문면 통일).
+`harness-bench.sh gate {벤치ID}` 호출 → exit 0(Pareto 개선)이면 후보 status를 `pending-approval`로 갱신하고 **현재는 사용자 승인으로 연결**(Tier-2 blind gate은 QUARANTINED·P2 미활성 — `rules-lazy/learner.md` § 제안 흐름) → **exit 1만** reject buffer(악화·동점). **exit 2(잠정 n<3·흔들림 폭 안의 개선·metric 누락·무관작업 미표기·근거 파일 결박 실패=evidence/sha 불일치·형식·경계·토큰 재검증 실패)는 reject가 아니라 `pending-bench`** — 사이클을 더 쌓는다(learn-from-feedback Tier-1과 동일 해석, 4라운드 검수로 문면 통일).
 사용자가 작업 1회 수행 후 before/after 기록, gate 서브커맨드로 자동 판정.
 
 ## 3사이클 반복 — 게이트 배선 (2026-08-25 권장→필수)
 
-룰 변경 후 동일 측정을 3회 반복하여 효과 안정성 확인 (단발 측정 ❌). 매 사이클마다 측정값 누적, 평균 보고(`gate` 는 평균만 계산하고 표준편차는 내지 않는다. 사이클별 원값을 함께 보고해 변동을 보인다).
-- **gate가 사이클 수 n을 센다(스크립트 강제, 2026-08-25)**: `before`/`after`는 기록을 덮어쓰지 않고 **사이클로 누적**하며, `gate`는 각 섹션의 사이클 수를 세어 **min(nB, nA) < 3이면 `잠정(n=N)` 라벨과 함께 exit 2(inconclusive)**로 끝낸다 — Tier-1 통과로 취급되지 않는다(사용자 승인 연결 불가, reject buffer도 아님 — 추가 사이클 대기). 판정 값은 각 섹션 **전 사이클의 평균**(마지막 사이클만 좋게 쓰는 조작 차단, 스크립트 `mean_of`와 일치); 어느 사이클이든 게이트 metric이 빠지면 inconclusive. 종전에는 자유 서술 1회 기록 뒤 gate가 exit 0을 낼 수 있었다.
+룰 변경 후 동일 측정을 3회 반복하여 효과 안정성 확인 (단발 측정 ❌). 매 사이클마다 측정값 누적, 평균 보고. `gate` 는 평균이 줄어든 폭이 사이클끼리의 흔들림 폭(두 평균 차이의 표준오차 2배)보다 클 때만 개선으로 친다. 폭 안의 개선은 exit 2 라 사이클을 더 쌓는다(2026-12-23, 종전에는 조금만 줄어도 통과했다). 사이클별 원값도 함께 보고한다.
+- **gate가 사이클 수 n을 센다(스크립트 강제, 2026-08-25)**: `before`/`after`는 기록을 덮어쓰지 않고 **사이클로 누적**하며, `gate`는 각 섹션의 사이클 수를 세어 **min(nB, nA) < 3이면 `잠정(n=N)` 라벨과 함께 exit 2(inconclusive)**로 끝낸다 — Tier-1 통과로 취급되지 않는다(사용자 승인 연결 불가, reject buffer도 아님 — 추가 사이클 대기). 판정 값은 각 섹션 **전 사이클의 평균**(마지막 사이클만 좋게 쓰는 조작 차단, 스크립트 `judge_metric`과 일치); 어느 사이클이든 게이트 metric이 빠지면 inconclusive. 종전에는 자유 서술 1회 기록 뒤 gate가 exit 0을 낼 수 있었다.
 - **원시 근거 첨부(스크립트 강제)**: before/after 요약 문자열에 수치의 출처 경로(`/`가 포함된 토큰: 세션 로그·QA 리포트·watcher.log 등) 1개 이상이 없으면 `harness-bench.sh`가 기록을 거부한다. 같은 시스템이 "시도 3회→1회"를 자기 입력하는 것을 막기 위한 최소 조건.
 
 > **근거 (awesome-evals)**: Anthropic infra-noise 연구 — 동일 작업도 RAM/리소스 제한으로 점수가 **±6pp 변동** → 단발 측정은 노이즈와 구별 불가(3사이클 평균과 사이클별 원값 필수). 결과뿐 아니라 **과정(process-first)**도 측정 대상(시도 흐름·중간 실패).

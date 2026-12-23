@@ -68,7 +68,8 @@ if [[ "${1:-}" == "--from" ]]; then
       && STOP=$(grep -oE '(^|[[:space:]])stop=[A-Za-z0-9_-]*' <<< "${RES}" | head -1 | cut -d= -f2- || true)
     case "${STOP}" in
       basis-conflict) grep -qE '(^|[[:space:]])basis=' <<< "${RES}" && STOP="" ;;
-      hook-blocked) ;;
+      # WHY: 이 둘은 대조 없이 적힌 대로 받는다. decision-wait = 멈춤 조건에 닿았거나 선택을 기다려 멈췄고 그때까지의 산출물은 돌려줌(intent 2026-12-15-t41-attribute-by-review-target 개정 3, 2026-12-22).
+      hook-blocked|decision-wait) ;;
       *) STOP="" ;;
     esac
   elif grep -qE '(FAIL|REJECT)' <<< "${RES}" \

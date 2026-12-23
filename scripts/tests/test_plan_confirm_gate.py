@@ -852,6 +852,22 @@ def test_extra_feedback_family_record_command_is_narrow(g):
         assert g.bash(cmd)[0] == "deny", cmd
 
 
+def test_extra_band_papers_record_command_is_narrow(g):
+    # REF: docs/superpowers/specs/2026-12-23-band-paper-list.md FR-8. 논문 목록 명령만 확정 전에 통과하고, 인자나 경로로 다른 명령을 끼워 넣은 꼴은 막힌다.
+    g.write([human("상태만 보여 주세요")])
+    run = "~/.claude/scripts/band_papers.py"
+    for cmd in (f"{run} add read 'Revisiting Model Stitching' /lt/papers/one/review.md ref 'BRECQ: Pushing the Limit' -", f"{run} list", f"{run} list --all", f"{run} kind 0a1b2c3d ref",
+                f"{run} remove 0a1b2c3d", f"{run} status", "$HOME/.claude/scripts/band_papers.py list", f"{g.home}/.claude/scripts/band_papers.py list",
+                f"{run} add read '제목' 'https://openreview.net/forum?id=a_B-1'"):
+        assert g.bash(cmd)[0] == "allow", cmd
+    for ch in (";", "|", "&", "$", "`", "<", ">", "(", ")", "{", "}", "\\", "#", "\n", "\r"):
+        assert g.bash(f"{run} add read 'a{ch}b' -")[0] == "deny", repr(ch)
+    for cmd in (f"{run} list; rm -rf /tmp/x", f"{run} list\nrm -rf /tmp/x", f"{run} add read $(rm -rf /tmp/x) -", f"{run} add read \"`rm x`\" -", f"{run} list && git commit -m x", f"{run} list | bash",
+                f"{run} list > /tmp/x", f"{run}2 list", "~/.claude/scripts/../scripts/band_papers.py list", "/tmp/.claude/scripts/band_papers.py list", f"python3 {run} list", f"python3 -I {run} list",
+                f"X=1 {run} list", "~/.claude/scripts/tests/test_band_papers.py", "rm ~/.claude/_usage/band-papers.json"):
+        assert g.bash(cmd)[0] == "deny", cmd
+
+
 def test_extra_feedback_family_ask_line_is_neither_grant_nor_revoke(g):
     # REF: 2026-12-08 피드백 계열 개정 1 main 제약 9: 띠(mods/harness-mod/hooks/band/feedback.js askLine)가 세션에 넣는 물음 글은 확정으로 읽히지 않는다.
     src = (HARNESS / "mods/harness-mod/hooks/band/feedback.js").read_text(encoding="utf-8")

@@ -2,8 +2,9 @@
 // 세그먼트 = { text, tone }. tone: label base run runBold ok ask warn hot no noBadge workBadge srvBadge sep dim self btn (view.js 가 팔레트 색으로 바꾼다).
 // 규칙의 정본: intent/2026-10-15-harness-mods.md 개정 5·6-3·7, 시안 .scratch/0a1b2c3d/band_design/design.md 최종본.
 // REF: knowledge/harness/code-history/mods__harness-mod__hooks__band__model.js.md
-import { ASK_STEP } from './feedback.js'
+import { ASK_STEP, CAUSE_AGAIN, nextChecks } from './feedback.js'
 import { maskText } from './mask.js'
+import { paperGroups } from './papers.js'
 import { cellWidth, clip, lineWidth, splitAt } from './width.js'
 
 const GB = 2 ** 30
@@ -16,7 +17,8 @@ export const TOGGLE_RESERVE = 9    // WHY: «상세 ▸»(칩 8) + 앞 간격 1.
 export const BTN_RESERVE = NEWS_RESERVE + MOBILE_RESERVE + MASK_RESERVE + TOGGLE_RESERVE
 export const DETAIL_BTN_RESERVE = MOBILE_RESERVE + MASK_RESERVE + 9 + TOGGLE_RESERVE // WHY: 펼친 보기 첫 줄 오른쪽 전체(뉴스 제외): 모바일 · 마스킹 · «크게 ⇱»(칩 8)+1 · «접기 ▾»(8) + 앞 간격 1. 오른쪽 반이 모자라면 detailButtons 가 줄인다
 export const MIN_RESERVE = TOGGLE_RESERVE
-export const FEED_MAX = 10         // WHY: 펼친 피드백 보기는 계열 10개까지 보이고(작게는 계열당 요약 · 예시 두 줄이라 줄 20, «크게» 는 긴 글을 펴서 그보다 많을 수 있다) 나머지는 «외 N계열» 한 줄로 줄인다. 더 많은 줄은 띠의 높이 · 스크롤 규칙(windowBand)이 맡는다
+export const CAUSE_ROWS = 12       // WHY: 펼친 피드백 보기의 원인은 모인 것과 두 번 난 것을 합쳐 12개까지, 나머지는 «외 N개» 한 줄이다(2026-12-23 계획 확인, intent/2026-12-23-band-cause-view.md 6절). 문장을 가리고 자르는 일도 이 12개에만 한다
+export const FEED_MAX = 10         // WHY: 원인 표가 없거나 못 읽었을 때의 펼친 피드백 보기는 계열 10개까지 보이고(작게는 계열당 요약 · 예시 두 줄이라 줄 20, «크게» 는 긴 글을 펴서 그보다 많을 수 있다) 나머지는 «외 N계열» 한 줄로 줄인다. 더 많은 줄은 띠의 높이 · 스크롤 규칙(windowBand)이 맡는다
 const FEED_TEXT = 160              // WHY: 피드백 보기의 글 칸 하나는 한 줄이다(2026-12-08 개정 1 개-5). 넓은 터미널(약 160열)에서도 한 칸 글이 한 줄을 넘지 않을 만큼만 남기고, 줄 폭 맞춤은 clip 이 다시 한다(«상세 + 크게» 는 spreadRow 가 같은 160자를 여러 줄로 편다)
 const MIN_WORK = 14
 const COLLAPSED_TIERS = [[true, true, true], [true, true, false], [true, false, false], [false, false, false]]
@@ -425,7 +427,59 @@ function jiraRows(j, width) {
   return rows
 }
 
-function detailRows(work, server, selfSid, buttons, limit, split, hidden, confirmSid, todosOpen = false, jira = null, login = null, review = null) {
+// REF: 세션별 논문 목록(docs/superpowers/specs/2026-12-23-band-paper-list.md FR-1 ~ FR-6 · FR-10). groups 는 band/papers.js 의 paperGroups 값이다.
+const PAPER_TITLE = 60             // WHY: 제목은 60칸까지만 그린다(설계서 NFR-3)
+const PAPER_BTN_MIN = 14           // WHY: «[확정] [취소]» 가 13칸이다. 더 좁으면 줄바꿈(wrap)이 버튼 하나를 둘로 갈라 같은 key 가 두 번 생기므로 버튼을 그리지 않는다
+const PAPER_WORDS = [['참고 ', '정독 ', '건', ' · '], ['참고', '정독', '', ' '], ['참', '정', '', ' ']]
+const PAPER_BTN = (act, id, text) => ({ text, tone: 'btn', act: `paper-${act}`, sid: id, key: `band-paper-${act}-${id}` })
+const paperText = (v, maskOn, max) => clip([S(feedText(v, maskOn, Infinity))], max).map(s => s.text).join('')
+
+function paperCount(ref, read, level = 0) {
+  const [a, b, unit, sep] = PAPER_WORDS[level]
+  return joinSegs([...(ref ? [[S(a + ref + unit)]] : []), ...(read ? [[S(b + read + unit)]] : [])], () => S(sep, 'dim'))
+}
+const paperTotal = groups => paperCount(groups.reduce((n, g) => n + g.ref.length, 0), groups.reduce((n, g) => n + g.read.length, 0))
+
+function paperHead(g, open, self, maskOn, width) {
+  const name = paperText(g.name || g.sid.slice(0, 8), maskOn, MAX_CELLS)
+  const btn = width >= PAPER_BTN_MIN ? [S(' '), PAPER_BTN('open', g.sid, open ? '[접기]' : '[펼치기]')] : []
+  const tone = self ? 'self' : 'base'
+  // WHY: 폭이 모자라면 이름을 NAME_MIN(8칸)까지 줄인 뒤에야 건수의 글자를 줄인다. 이름이 아주 없으면 어느 세션인지 모른다. 버튼은 어느 폭에서도 줄이지 않는다(설계서 FR-2 · FR-10).
+  for (const [level, least] of [[0, NAME_MIN], [1, NAME_MIN], [2, 2]]) {
+    const tail = [S(' · ', 'dim'), ...paperCount(g.ref.length, g.read.length, level), ...btn]
+    const room = width - lineWidth(tail)
+    if (room >= Math.min(least, cellWidth(name))) return [S(paperText(g.name || g.sid.slice(0, 8), maskOn, Math.min(room, MAX_CELLS)), tone), ...tail]
+  }
+  return [...clip(paperCount(g.ref.length, g.read.length, 2), width - lineWidth(btn)), ...btn]
+}
+
+function paperRow(p, confirming, maskOn, width) {
+  // WHY: 넘치는 줄은 detailRows 의 wrap 이 두 줄까지만 펴고 자른다. 둘째 줄 들여쓰기 2칸과 전각 글자 경계에서 비는 2칸을 빼고 제목을 줄여야 뒤의 «정리 전» 이 남는다.
+  const two = 2 * width - 4
+  const btns = width >= PAPER_BTN_MIN
+  if (confirming && btns) {
+    const head = [PAPER_BTN('rmok', p.id, '[확정]'), S(' '), PAPER_BTN('cancel', p.id, '[취소]'), S(' '), S('목록에서 뺄까요?', 'hot')]
+    const room = Math.min(PAPER_TITLE, two - lineWidth(head) - 1)
+    return room >= 2 ? [...head, S(' '), S(paperText(p.title, maskOn, room))] : head
+  }
+  const head = [...(btns ? [PAPER_BTN('rm', p.id, '[제거]'), S(' ')] : []), S(p.kind === 'read' ? '정독' : '참고', 'label'), S(' ')]
+  const tail = p.state === 'pending' || p.state === 'none' ? [S(' '), S('정리 전', 'dim')] : []
+  const fixed = lineWidth(head) + lineWidth(tail)
+  let title = paperText(p.title, maskOn, Math.max(1, Math.min(PAPER_TITLE, two - fixed)))
+  // WHY: 제목까지는 한 줄에 들고 «정리 전» 만 넘치면 wrap 이 그 낱말을 가운데서 가른다(«정 / 리 전», 2026-12-23 시험 papers.test.ts). 그 폭에서는 제목을 줄여 한 줄로 만든다.
+  if (tail.length && lineWidth(head) + cellWidth(title) <= width && fixed + cellWidth(title) > width) title = paperText(p.title, maskOn, Math.max(1, width - fixed))
+  return [...head, p.doc ? { ...S(title, 'run'), link: p.doc } : S(title), ...tail]
+}
+
+function paperRows(groups, { selfSid, papersOpen, paperConfirm, maskOn }, width) {
+  if (!groups.length) return []
+  return [[S('논문', 'label')], ...groups.flatMap(g => {
+    const open = papersOpen.has(g.sid)
+    return [paperHead(g, open, g.sid === selfSid, maskOn, width), ...(open ? [...g.read, ...g.ref].map(p => paperRow(p, p.id === paperConfirm, maskOn, width)) : [])]
+  })]
+}
+
+function detailRows(work, server, selfSid, buttons, limit, split, hidden, confirmSid, todosOpen = false, jira = null, login = null, review = null, papers = () => []) {
   const half = Math.floor((limit - 3) / 2)
   const leftW = half + effectiveSplit(limit + 4, split), rightW = 2 * half - leftW
   const btns = typeof buttons === 'function' ? buttons(rightW) : buttons
@@ -470,6 +524,8 @@ function detailRows(work, server, selfSid, buttons, limit, split, hidden, confir
       ...(d.mount ? [S(' '), S(d.mount)] : []), S(' '), S(`${Math.round(d.avail / GB)}/${fmtG(d.total)}`, freeTone(d))]))
   } else bodies.push(freeCell(server.mem, server.disk, 0))
   if (review) bodies.push([], [S(review.text, review.tone)])
+  const pr = papers(rightW)
+  if (pr.length) bodies.push([], ...pr)
   const right = [rightW - RES >= 6 ? [S(' 서버 ', 'srvBadge')] : [], ...bodies]
   const wrap = (row, w, colW) => {
     const [head, rest] = splitAt(row, w)
@@ -497,18 +553,27 @@ const onOffBlock = (label, on, key) => [CHIP(`${label} ${on ? 'on' : 'off'}`, ke
 // REF: 피드백 계열 보기(intent/2026-12-08-monthly-feedback-review.md 개정 1 개-5). feedback 은 band/feedback.js parseFamilies 의 값이고 null 이면 «피드백 계열 없음» 이다.
 // WHY: 세션이 쓴 글이라 정화 → 가림(mask.js maskText, 응답 · 도구 출력과 같은 것) → 칸 수 상한 순이다(2026-12-08 검수 3회차 지적 2: 자른 뒤 가리면 경계에 걸친 토큰 앞부분이 보였다).
 //   정화가 가림보다 먼저인 까닭: 폭 없는 글자(U+200B 등, STRIP_RANGES)로 토큰을 쪼개면 가림 정규식이 못 알아보고, 그 뒤 정화가 글자를 지워 온전한 토큰이 화면에 붙어 보인다.
-const feedText = (v, maskOn) => { const t = cut(typeof v === 'string' ? v : '', Infinity); return cut(maskOn ? maskText(t).text : t, FEED_TEXT) }
+// WHY: 정화를 한 자씩 도는 cut 이 아니라 정규식 하나로 한다. 원인 표의 문장은 1 MiB 까지 올 수 있고, mod 가 도는 엔진에서 100만 자를 한 자씩 돌면 그릴 때마다 7.3초였다(2026-12-23 claude plugin test 측정).
+const STRIPPED = new RegExp('[' + STRIP_RANGES.map(r => r.map(c => `\\u{${c.toString(16)}}`).join('-')).join('') + ']', 'gu')
+const feedText = (v, maskOn, max = FEED_TEXT) => { const t = typeof v === 'string' ? v.replace(STRIPPED, '') : ''; return cut(maskOn ? maskText(t).text : t, max) }
 // WHY: 요약 한 줄을 긴 것부터 짧은 것까지 내놓는다. 폭이 모자라면 칩을 먼저 빼고, 그래도 모자라면 계열 밖 → 머리 낱말 → 횟수 칸 차례로 줄여 남은 시간이 끝까지 남는다(2026-12-08 1차 검수 차단 D).
-export function feedbackLevels(fb, review) {
-  if (!fb) return [[S('피드백 계열 없음', 'dim')]]
-  if (fb.broken) return [[S('피드백 계열 등록부 깨짐(계열 물음 · 알림 멈춤, 세션 시작 경고 참고)', 'hot')], [S('피드백 계열 등록부 깨짐', 'hot')]]
-  const over = fb.families.filter(f => f.count >= ASK_STEP).length
+//   causes(band/feedback.js parseCauses 의 값)가 있으면 계열 대신 원인 수를 보이고, 한 번 난 원인 → 두 번 난 원인 → 머리 낱말 → 모인 원인 차례로 줄인다. 못 읽은 표(causes.broken)의 표시는 «계열 밖» 과 함께 가장 먼저 빠지고 펼친 보기의 끝줄에는 늘 남는다(2026-12-23, intent/2026-12-23-band-cause-view.md).
+export function feedbackLevels(fb, review, causes = null) {
   const sep = () => S(' · ', 'dim')
-  const counts = [S(`계열 ${fb.total}`), sep(), S(`3회 이상 ${over}`, over ? 'warn' : 'base')]
+  const unread = causes && causes.broken ? [sep(), S('원인 표 못 읽음', 'hot')] : []
+  const first = lv => (unread.length ? [[...lv, ...unread], lv] : [lv])
+  if (fb && fb.broken) return [...first([S('피드백 계열 등록부 깨짐(계열 물음 · 알림 멈춤, 세션 시작 경고 참고)', 'hot')]), [S('피드백 계열 등록부 깨짐', 'hot')]]
   const rv = review ? [sep(), S(review.text, review.tone)] : []
   const head = [S('피드백', 'label'), S(' ')]
-  return [[...head, ...counts, ...(fb.unassigned ? [sep(), S(`계열 밖 ${fb.unassigned}건`)] : []), ...rv], [...head, ...counts, ...rv], [...counts, ...rv],
-    ...(review ? [[S(review.text, review.tone)], [S(review.text.replace(/^피드백 검토 /, '검토 '), review.tone)]] : [])]
+  const last = review ? [[S(review.text, review.tone)], [S(review.text.replace(/^피드백 검토 /, '검토 '), review.tone)]] : []
+  if (causes && !causes.broken) {
+    const gathered = [S(`모인 원인 ${causes.gathered.length}`)], twice = [sep(), S(`두 번 난 원인 ${causes.twice.length}`)], once = [sep(), S(`한 번 난 원인 ${causes.once}`)]
+    return [[...head, ...gathered, ...twice, ...once, ...rv], [...head, ...gathered, ...twice, ...rv], [...head, ...gathered, ...rv], [...gathered, ...rv], ...last]
+  }
+  if (!fb) return first([S('피드백 계열 없음', 'dim')])
+  const over = fb.families.filter(f => f.count >= ASK_STEP).length
+  const counts = [S(`계열 ${fb.total}`), sep(), S(`3회 이상 ${over}`, over ? 'warn' : 'base')]
+  return [[...head, ...counts, ...(fb.unassigned ? [sep(), S(`계열 밖 ${fb.unassigned}건`)] : []), ...unread, ...rv], [...head, ...counts, ...rv], [...counts, ...rv], ...last]
 }
 export const feedbackSummary = (fb, review) => feedbackLevels(fb, review)[0]
 function feedHead(levels, sets, minSet, limit) {
@@ -532,16 +597,17 @@ function spreadRow(prefix, body, width) {
   } while (rest.length)
   return out
 }
+function feedLines(prefix, body, width, wide) {
+  let lines = null
+  if (wide) { try { lines = spreadRow(prefix, body, width) } catch { lines = null } }
+  return lines || [clip([...prefix, ...body], width)]
+}
 export function feedbackRows(fb, maskOn, width, spread = false) {
   if (!fb || fb.broken) return []
   if (!fb.families.length) return [clip([S('  '), S('이번 주기에 쌓인 피드백 없음', 'dim')], width)]
   const rows = []
   const shown = fb.families.slice(0, FEED_MAX)
-  const put = (prefix, body, wide) => {
-    let lines = null
-    if (wide) { try { lines = spreadRow(prefix, body, width) } catch { lines = null } }
-    rows.push(...(lines || [clip([...prefix, ...body], width)]))
-  }
+  const put = (prefix, body, wide) => rows.push(...feedLines(prefix, body, width, wide))
   for (const f of shown) {
     const head = [S('  '), S(`${f.count}회`, f.count >= ASK_STEP ? 'warn' : 'base'), S('  ')]
     if (f.summary) put(head, [...(f.title ? [S(feedText(f.title, maskOn), 'runBold'), S(' · ', 'dim')] : []), S(feedText(f.summary, maskOn))], spread)
@@ -551,6 +617,28 @@ export function feedbackRows(fb, maskOn, width, spread = false) {
   const rest = fb.total - shown.length
   if (rest > 0) rows.push(clip([S('  '), S(`외 ${rest}계열`, 'dim')], width))
   return rows
+}
+// WHY: 지금 볼 차례인 계열의 수는 askDue 로 센다. status 의 계열 배열은 100개에서 잘려 온다(scripts/feedback_family.py STATUS_MAX). 이름이 길어 줄이 잘려도 그 수가 남도록 이름보다 앞에 둔다.
+function familyLine(fb, maskOn) {
+  if (!fb) return [S('피드백 계열 없음', 'dim')]
+  const fresh = fb.families.reduce((n, f) => n + Math.max(0, f.count - f.asked), 0)
+  const name = f => [f.title, f.text, f.id].map(v => feedText(v, maskOn).trim()).find(Boolean) || '이름 없음'
+  const next = nextChecks(fb.families).map(({ f, left }) => `${left}건 뒤 ${name(f)}`)
+  return joinSegs([[S(`계열 ${fb.total}`)], ...(fb.askDue ? [[S(`지금 볼 차례 ${fb.askDue}`, 'warn')]] : []),
+    ...(fb.total ? [[S(`새로 쌓인 ${fresh}건${fb.total > fb.families.length ? ' 이상' : ''}`)]] : []), ...(fb.unassigned ? [[S(`계열 밖 ${fb.unassigned}건`)]] : []),
+    ...(next.length ? [[S(`다음 확인: ${next.join(' · ')}`, 'dim')]] : [])], () => S(' · ', 'dim'))
+}
+// REF: 원인을 먼저, 계열은 맨 아래 한 줄(2026-12-23 결정, intent/2026-12-23-band-cause-view.md 2절). causes 는 band/feedback.js parseCauses 의 값이다.
+// NEVER: 노란색(warn · ask)을 «되풀이됨» 과 «지금 볼 차례» 밖에 쓰지 않는다(같은 의뢰서 성공 기준 4).
+export function causeRows(causes, fb, maskOn, width, spread = false) {
+  const all = [...causes.gathered, ...causes.twice], shown = all.slice(0, CAUSE_ROWS)
+  const many = c => `${c.count}건 ${c.days}곳`
+  const manyW = Math.max(0, ...shown.map(c => cellWidth(many(c)))), stateW = Math.max(0, ...shown.map(c => cellWidth(c.state)))
+  const rows = shown.flatMap(c => feedLines([S('  '), S(padCells(many(c), manyW)), S('  '), S(padCells(c.state, stateW), c.state === CAUSE_AGAIN ? 'warn' : 'dim'), S('  ')],
+    [S(feedText(c.sentence, maskOn))], width, spread))
+  if (all.length > shown.length) rows.push(clip([S('  '), S(`외 ${all.length - shown.length}개`, 'dim')], width))
+  if (causes.bad) rows.push(clip([S('  '), S(`원인 표에서 못 읽은 줄 ${causes.bad}`, 'hot')], width))
+  return fb && fb.broken ? rows : [...rows, ...feedLines([S('  ')], familyLine(fb, maskOn), width, spread)]
 }
 // WHY: 피드백 보기(켬)의 버튼 사다리(2026-12-08 1차 검수 차단 D). 뉴스 · 모바일만 빼고 📝 · 마스킹 · 상세는 남긴다. 그래도 안 들어가는 폭에서만 📝 · 상세 둘이다.
 //   📝 칩은 되돌아갈 길이라 어느 폭에서도 빼지 않는다. 놓는 차례는 📝 · 뉴스 · 모바일 · 마스킹 · 크게 · 접기다
@@ -564,14 +652,16 @@ const feedBlock = on => onOffBlock('📝', on, 'band-feed') // WHY: 뉴스 켬/�
 export const FEED_RESERVE = 9
 
 export function buildBand(args) {
-  const { work: rawWork, server: rawServer, selfSid, columns, expanded, split = 0, hidden = new Set(), confirmSid = null, big = false, todosOpen = false, maskOn = true, mobileOn = false, jira = null, news = '', newsState = 'max', login = null, review = null, feedback = undefined, feedbackOpen = false } = args
+  const { work: rawWork, server: rawServer, selfSid, columns, expanded, split = 0, hidden = new Set(), confirmSid = null, big = false, todosOpen = false, maskOn = true, mobileOn = false, jira = null, news = '', newsState = 'max', login = null, review = null, feedback = undefined, causes = null, feedbackOpen = false, papers = null, papersOpen = new Set(), paperConfirm = null } = args
   const { work, server } = sanitize(rawServer, rawWork)
+  // WHY: 정화한 server 가 아니라 rawServer 의 이름을 쓴다. sanitize 가 이름을 40칸에서 먼저 자르면 경계에 걸친 토큰의 앞부분이 가림을 피한다(feedText 의 WHY 와 같은 까닭).
+  const groups = paperGroups(papers, isObj(rawServer) ? rawServer.sessions : null, selfSid, hidden)
   const limit = columns - 4
   const button = CHIP(expanded ? '접기 ▾' : '상세 ▸', 'band-toggle')
   const maskBlock = onOffBlock('🔒 마스킹', maskOn, 'band-mask')
   const mobileBlock = onOffBlock('📱 모바일', mobileOn, 'band-mobile')
   // NEVER: feedback 을 넘기지 않은 부름(undefined)에 버튼을 그리지 않는다. 등록부가 없을 때는 register.js 가 null 을 넘겨 버튼과 «피드백 계열 없음» 을 보인다.
-  if (feedback !== undefined && feedbackOpen) return feedBand({ limit, expanded, maskOn, news, newsState, review, feedback, big, button, maskBlock, mobileBlock })
+  if (feedback !== undefined && feedbackOpen) return feedBand({ limit, expanded, maskOn, news, newsState, review, feedback, causes, big, button, maskBlock, mobileBlock })
   const withFeed = w => feedback !== undefined && FEED_RESERVE + TOGGLE_RESERVE <= w
   if (expanded) {
     const bigBlock = [CHIP(big ? '작게 ⇲' : '크게 ⇱', 'band-big'), GAP(1)]
@@ -584,7 +674,8 @@ export function buildBand(args) {
       return [button]
     }
     const buttons = w => (withFeed(w) ? [...feedBlock(false), ...detailButtons(w - FEED_RESERVE)] : detailButtons(w))
-    return detailRows(work, server, selfSid, buttons, limit, split, hidden, confirmSid, todosOpen, cleanJira(jira), login, review)
+    return detailRows(work, server, selfSid, buttons, limit, split, hidden, confirmSid, todosOpen, cleanJira(jira), login, review,
+      w => paperRows(groups, { selfSid, papersOpen, paperConfirm, maskOn }, w))
   }
   const feed = withFeed(limit) ? feedBlock(false) : []
   const feedRes = feed.length ? FEED_RESERVE : 0
@@ -594,12 +685,15 @@ export function buildBand(args) {
   // WHY: 검토 칸은 서버 줄이 제 폭으로 그려진 뒤 남는 자리에만 붙인다(2026-12-08 의뢰서 제약 4 «다른 칸을 밀어내지 않게»). 모자라면 접힌 띠에서는 빼고 펼친 보기의 서버 쪽 칸에서 본다.
   const srv = clip(serverRow(server, limit), limit)
   const rv = review ? [SEP(), S(review.text, review.tone)] : []
-  const srvRow = rv.length && lineWidth(srv) + lineWidth(rv) <= limit ? [...srv, ...rv] : srv
+  const rvFits = lineWidth(srv) + lineWidth(rv) <= limit
+  const total = rvFits && groups.length ? [SEP(), ...paperTotal(groups)] : []
+  // WHY: 논문 합계는 검토 칸까지 그린 뒤 남는 자리에만 붙는다. 폭이 모자라면 가장 먼저 빠지고, 검토 칸이 빠진 폭에서는 자리가 남아도 그리지 않는다(설계서 FR-1).
+  const srvRow = !rvFits ? srv : lineWidth(srv) + lineWidth(rv) + lineWidth(total) <= limit ? [...srv, ...rv, ...total] : [...srv, ...rv]
   return [[...clip(workRow(work, server, selfSid, limit - reserve, hidden), limit - reserve), ...feed, ...(tier[0] ? newsOnOff : []), ...(tier[1] ? mobileBlock : []), ...(tier[2] ? maskBlock : []), button], srvRow, ...(login ? [clip([S(login.text, login.tone)], limit)] : [])]
 }
 
 function feedBand(o) {
-  const { limit, expanded, maskOn, review, feedback, button } = o
+  const { limit, expanded, maskOn, review, feedback, causes, button } = o
   const parts = {
     news: expanded ? (o.news ? [CHIP(o.news, 'band-news'), GAP(1)] : []) : onOffBlock('📰', o.newsState !== 'off', 'band-news-toggle'),
     mobile: o.mobileBlock, mask: o.maskBlock, feed: feedBlock(true),
@@ -607,11 +701,13 @@ function feedBand(o) {
   }
   const join = keys => DETAIL_ORDER.filter(k => keys.includes(k)).flatMap(k => parts[k])
   const minSet = [...parts.feed, button]
+  const levels = feedbackLevels(feedback, review, causes)
   if (expanded) {
-    const head = feedHead(feedbackLevels(feedback, review), FEED_OPEN_DETAIL.map(ks => [...join(ks), button]), minSet, limit)
-    return [head, ...feedbackRows(feedback, maskOn, limit, o.big === true)]
+    const head = feedHead(levels, FEED_OPEN_DETAIL.map(ks => [...join(ks), button]), minSet, limit)
+    if (causes && !causes.broken) return [head, ...causeRows(causes, feedback, maskOn, limit, o.big === true)]
+    return [head, ...feedbackRows(feedback, maskOn, limit, o.big === true), ...(causes ? [clip([S('  '), S('원인 표 못 읽음', 'hot')], limit)] : [])]
   }
-  return [feedHead(feedbackLevels(feedback, review), FEED_OPEN_TIERS.map(ks => [...join(ks), button]), minSet, limit)]
+  return [feedHead(levels, FEED_OPEN_TIERS.map(ks => [...join(ks), button]), minSet, limit)]
 }
 
 export const MIN_HEIGHT = 4

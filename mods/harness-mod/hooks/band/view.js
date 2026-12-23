@@ -18,9 +18,30 @@ function tones(p) {
   }
 }
 
+// WHY: 논문 문서(경로나 https 주소)를 링크 주소로 바꾸는 곳은 여기 하나다. 사용자가 눌러 보고 열리지 않으면 이 함수만 바꾼다(설계서 2026-12-23-band-paper-list.md 10절 «주소 꼴만 바꾼다»).
+//   상한 2048자는 엔진 Link 의 href 상한이다(claude-code 2.1.354 타입 정의 LinkProps.href). null 이면 링크 없이 글자만 그린다.
+//   엔진은 ASCII 밖의 글자를 부호화한 길이로 재고 넘으면 띠 전체를 거부한다(2026-12-23 qa: 한글 227자, 원문 245자 · 부호화 2061자). ASCII 인쇄 글자는 늘려 재지 않는다(시험: papers.test.ts «길이 문턱»).
+//   REF: scripts/band_papers.py 의 judge 가 같은 길이로 잰다.
+export function linkHref(doc) {
+  if (typeof doc !== 'string') return null
+  try {
+    const href = doc.startsWith('https://') ? doc.replace(/[^\x00-\x7f]+/g, s => encodeURIComponent(s)) : doc.startsWith('/') ? 'file://' + doc.split('/').map(encodeURIComponent).join('/') : null
+    return href && href.length <= 2048 ? href : null
+  } catch {
+    return null
+  }
+}
+
+function textOf(el, TONE, s, wrap = {}) {
+  const href = s.link && s.text && el.Link ? linkHref(s.link) : null
+  return el.Text({ ...wrap, ...TONE[s.tone], children: [href ? el.Link({ href, children: [el.Text({ ...TONE[s.tone], underline: true, children: [s.text] })] }) : s.text] })
+}
+
 // NEVER: onPress 에 동작을 넣지 않는다. 눌림은 register.js 의 ui.press 훅이 처리한다(렌더 때 붙잡은 $ 는 훅이 끝나면 무효일 수 있고, 비워 두어 이중 토글을 막는다).
 function rowBox(el, TONE, row, r, side = '') {
   const { Box, Text, Button } = el
+  // WHY: 글자 없는 줄은 0줄로 접혀 아래 줄이 위로 붙으므로 공백 한 칸을 그린다(2026-12-23 사용자 화면: 두 열의 오른쪽에서 «피드백 검토» 와 «논문» 사이 빈 줄이 사라짐).
+  if (!row.some(s => s.text)) row = [{ text: ' ', tone: 'base' }]
   let last = -1
   row.forEach((s, i) => { if (!s.button && !s.act) last = i })
   const firstBtn = row.findIndex(s => s.button)
@@ -37,7 +58,7 @@ function rowBox(el, TONE, row, r, side = '') {
             children: [Text({ ...TONE.btn, children: [s.text] })] })] })]
       // NEVER: Text 에 key·flexShrink 를 넣지 않는다. Text 는 공식 요소 표의 prop(color·backgroundColor·bold·dimColor·wrap 등)만 받고, 어기면 엔진이 띠 전체를 거부하고 자기 그림을 그린다(2026-10-15 실측 «Text prop "flexShrink" is not allowed»). 배치 prop 은 Text 를 감싸는 Box 가 갖는다.
       : [Box({ key: side + r + '-' + i, flexShrink: i === last ? 1 : 0,
-        children: [Text(i === last ? { wrap: 'truncate-end', ...TONE[s.tone], children: [s.text] } : { ...TONE[s.tone], children: [s.text] })] })]),
+        children: [textOf(el, TONE, s, i === last ? { wrap: 'truncate-end' } : {})] })]),
   })
 }
 

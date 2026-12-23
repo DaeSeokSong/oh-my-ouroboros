@@ -2,7 +2,7 @@
 
 - 상태: 초안 | 교정됨 | 승인(커밋 SHA: ) | 폐기
 - 발안자: <이름> · 작성일: YYYY-MM-DD · 트리거: 사용자 아이디어 | 티켓 | 운영 경보 | 실험 결과
-- 연결: plan.md → `docs/superpowers/plans/YYYY-MM-DD-<slug>.md` · spec.md → (설계가 갈릴 때만) · Jira → <키> · 관련 intent → <경로>
+- 연결: plan.md → `docs/superpowers/plans/YYYY-MM-DD-<slug>.md` · spec.md → (화면 작업은 필수 · 그 밖은 설계가 갈릴 때) · Jira → <키> · 관련 intent → <경로>
 
 ## 1. 문제
 지금 무엇이 안 되고 누가 어디서 겪는가. 사용자 원문 인용 1개 이상.
