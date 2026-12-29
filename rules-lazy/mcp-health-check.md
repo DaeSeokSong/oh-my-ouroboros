@@ -38,7 +38,7 @@ ToolSearch(query="select:mcp__<server>__<tool>", max_results=1)
 
 | 결과 | 의미 | 다음 단계 |
 |------|------|---------|
-| 도구 정의 정상 반환 | 연결 OK | 호출 진행 |
+| 도구 정의 정상 반환 | Step 3 의 끊김 신호가 없으면 연결 OK | 호출 진행 |
 | "no longer available" 메시지 | DISCONNECTED | Step 3 경고 |
 | 빈 결과 / 미매칭 | 서버 미연결 또는 비등록 | Step 3 경고 |
 
@@ -69,6 +69,8 @@ ToolSearch(query="select:mcp__<server>__<tool>", max_results=1)
 어떤 옵션으로 진행할까요?
 ```
 
+고르게 하는 것이므로 결정 팝업이 우선이다(CLAUDE.md 원칙 7.5).
+
 ### 대체 도구 매핑 (옵션 2 안내용)
 
 | 끊긴 MCP | 대체 |
@@ -92,7 +94,7 @@ ToolSearch(query="select:mcp__<server>__<tool>", max_results=1)
 
 ToolSearch 호출 1회 = 토큰 ~200~500 (작음). 매 MCP 호출 직전 1회 추가 — 사용자 경험 향상 효과가 비용을 크게 상회.
 
-세션당 동일 MCP 첫 호출 시만 점검, 이후는 캐싱 (직전 점검에서 OK 받은 MCP는 같은 세션 내 재점검 생략).
+앞 점검에서 OK 받은 MCP 도 호출 직전마다 ToolSearch 결과와 그 사이 들어온 system-reminder 의 끊김 신호(Step 3)를 함께 본다. 끊긴 서버의 캐시된 도구 정의가 ToolSearch 로 돌아올 수 있어 정의 반환만으로는 연결을 확인하지 못하기 때문이다.
 
 ---
 

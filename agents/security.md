@@ -62,7 +62,7 @@ main 이 무언가를 내려받기 전에 이 점검을 맡긴다(절차 정본:
 
 ## 보고 형식
 
-발견당: `{파일:라인, 관점 S#, 공격 도달 경로 1줄, 심각도 상/중/하, 수정 제안 1줄}` — 전체 1500자 이내, 상세가 길면 반환 본문에 싣는다. 보고는 반환 본문으로 하고 저장이 필요하면 main 이 임시 폴더(`rules/code-execution.md` § 코드 저장 규칙)에 둔다(security 는 Write 미보유).
+발견당: `{파일:라인, 관점 S#, 공격 도달 경로 1줄, 심각도 상/중/하, 수정 제안 1줄}` — 전체 1500자 이내. security 는 Write 미보유라 상세가 길어도 이 상한 안에서 요약해 반환 본문에 싣고, 저장이 필요하면 main 이 임시 폴더(`rules/code-execution.md` § 코드 저장 규칙)에 둔다(`rules-lazy/token-efficiency.md` § Subagent 반환값 적재 최소화).
 
 > **T41 보고 계약 (MANDATORY)**: 최종 보고의 마지막 text 블록 안에 행두 `RESULT: <값>` 한 줄을 둔다. 값은 `PASS|DONE|DONE_WITH_CONCERNS|FAIL|BLOCKED|NEEDS_CONTEXT|REJECT` 중 `RESULT:` 뒤 첫 토큰. 굵게·따옴표·코드펜스·번호 항목 안 금지(행두 판정 탈락). 차단 자격을 충족한 발견을 내어 FAIL · REJECT 를 낼 때는 `RESULT: FAIL target=<만든 역할> cause=<원인 낱말>` 꼴로 판정 낱말 바로 뒤에 둘을 적고 건수 같은 덧글은 그 뒤에 둔다(coder 가 만들었어도 `target=coder` 를 적는다). 판정 낱말이 `REJECT` 면 그 낱말을 그대로 써서 `RESULT: REJECT target=<만든 역할> cause=<원인 낱말>` 로 적는다. 만든 역할은 코드 구현 = `coder` · 문서 · 노트 초안 = 초안을 쓴 역할(`docs` · `researcher` · `main`) · 계획 · 의뢰서 = 쓴 역할(`main` · `planner`) · main 이 직접 쓴 코드 = `main` 이다. 검수 지시문에 만든 쪽이 적혀 있지 않아 알 수 없으면 `target=` 을 지어내지 않고 빼며(만든 쪽 미상 `unattributed` 로 세어진다) 보고에 «만든 쪽 미상» 한 줄을 적는다. 만든 쪽을 알 수 없어 `target=` 을 뺄 때에도 `cause=` 는 적는다. `cause=` 는 줄 머리이거나 공백 바로 뒤에 적어야 읽히고 판정 줄에 `target=` 이 둘이면 첫 것만 읽힌다. `cause=` 낱말은 아래 열셋 가운데 하나와 글자까지 같아야 대장에 남고 다르면 버려진다(줄 기록은 그대로). 맞는 원인 낱말이 없으면 가장 가까운 낱말 하나를 고르고 그래도 없으면 `cause=` 를 뺀다(줄 기록은 그대로 남는다).
 >

@@ -65,7 +65,7 @@
 **실패 주입은 전 지점 (MANDATORY — 2026-08-25 실측)**: 정리·해제·롤백처럼 **순차 해제 + 중간에 닫히는 가드**가 있는 함수는 주입 지점을 **전수**로 돌린다(`[None] + 전체 지점`). 한 지점만 고르면 가드 결함이 통과한다. 판정 기준은 "자원이 해제됐는가"가 아니라 **"가드가 닫혔는가"** — 둘은 별개다. 소스를 읽고 "가장 먼저 지운다"고 단정하기 전에 **줄 번호로 센다**. 근거: 한 추론 서버의 `model_unload` 에서 가드를 닫는 `del` 이 첫 실패 가능 지점 **뒤**에 있어, 중간 주입만 한 자체 시험·qa 독립 시험·보안 소스 검토 **3겹이 모두 통과**했고 외부 교차검증만 잡았다. 설계 쪽 대응은 **문을 닫는 문장을 예외가 날 수 없는 자리(속성 삭제·플래그 세팅)에 두고** 실패 가능한 실제 해제는 지역 참조로 뒤에서 하는 것.
 
 ### 6. ML 실험 사전 체크 (학습 스크립트 수정 시 — 자동 트리거)
-트리거 파일: `run_trains.py`, `train.py`, `config/train.yaml`, `config/task/*.yaml`, `model/` 하위
+트리거 파일: `run_trains.py`, `train.py`, `config/` · `configs/` 아래의 학습 설정 yaml, `model/` 하위
 - [ ] `wandb=disabled trainer.fast_dev_run=true` dry-run 통과 여부
 - [ ] 변경된 Hydra config 키가 override 구문과 일치하는지 확인
 - [ ] 새 모델/레이어 추가 시 `torchinfo.summary()` 또는 `thop`으로 파라미터 수 확인
@@ -89,6 +89,8 @@
 
 ### 선택지 형식 (MANDATORY)
 
+아래 넷을 결정 팝업의 선택지로 띄운다(모바일 모드면 AskUserQuestion). 3 · 4 를 직접 입력으로 받으면 살아 있던 계획 확정이 사라지므로(`rules-lazy/pre-work-summary.md` § 유효 범위) 바꾼 condition 을 `확정:` 항목으로 다시 확인받고 qa 를 부른다.
+
 ```
 🎯 QA 종료 조건 선택:
 
@@ -96,8 +98,6 @@
 2. **핵심 테스트만 PASS** — lint·format·import warning 무시, business-critical test만 강제
 3. **사용자 커스텀 condition** — 자유 텍스트로 condition 입력 (예: "loss < 0.1 and shape match")
 4. **max cycles 조정** — 기본 5 cycle, 1~10 범위로 변경 (선택지 1/2/3과 중첩 가능)
-
-→ 어느 옵션으로 진행할까요? (번호 / 자유 텍스트 / 기본값 진행)
 ```
 
 ### 사용자 응답 → condition 변환 규칙
@@ -124,8 +124,9 @@ qa 페르소나 사전 할당 시: `qa.strict`+옵션1=100% 커버리지·edge c
 
 ## Ralph Wiggum 루프 (테스트 반복 검증)
 
-> **호출 스킬**: `ralph-loop:ralph-loop` (플래그 없이 스킬만 호출하고 상한은 위 «변환 후 실행» 의 내부 카운터가 강제한다. 스킬 호출 4-Gate 통과 뒤 아래 5-Gate 로 진입 판단. qa 는 Skill 도구가 없어 `NEEDS_SKILL` 로 main 에 요청하고 main 이 호출한다. 근거는 `rules/agent-routing.md` 0.7행과 `rules-lazy/skill-autonomy.md`)
+> **호출 스킬**: `ralph-loop:ralph-loop` (루프는 위 «변환 후 실행» 의 내부 카운터로 돌린다. 플러그인을 부를 때는 프롬프트와 `--max-iterations N`(위에서 정한 max cycle)을 함께 준다. 프롬프트가 없으면 오류로 끝나고 프롬프트만 주면 상한이 없다. 스킬 호출 4-Gate 통과 뒤 아래 5-Gate 로 진입 판단. qa 는 Skill 도구가 없어 `NEEDS_SKILL` 로 main 에 요청하고 main 이 호출한다. 근거는 `rules/agent-routing.md` 0.7행과 `rules-lazy/skill-autonomy.md`)
 > **적용 대상**: qa 에이전트 전용
+> **G-E 와의 차례**: 누가 고치고 언제 Ralph 인지는 `loop-auto.md` § G-E ↔ Ralph 우선순위
 > **비용 모델**: Pro/Max 구독 토큰만 (추가 비용 없음)
 
 ### 4 path 의사결정 (parallel-dispatch.md 결정 트리 적용)
@@ -137,15 +138,15 @@ qa 페르소나 사전 할당 시: `qa.strict`+옵션1=100% 커버리지·edge c
 | Path | 메커니즘 | 사용 케이스 |
 |------|---------|-----------|
 | α — 단일 subagent | `Agent(subagent_type="...", prompt=..., result만 받음)` | 1회성 위임, 합의 불필요 |
-| β — teammate | `TeamCreate(lead="qa")` + `Agent(team_name=..., name=...)` | 수정 ↔ 재검증 다회 라운드 |
+| β — teammate | main 이 qa(리더)와 coder 를 `Agent(subagent_type=..., name=...)` 로 부름 | 수정 ↔ 재검증 다회 라운드 |
 | γ — parallel-dispatch | 한 turn에 Agent N개 동시 호출 | multi-file 독립 수정 |
-| δ — hybrid | TeamCreate(qa lead) + parallel-dispatch (coder-1, coder-2 ...) | 독립 수정 + 라운드 결합 |
+| δ — hybrid | teammate(qa 리더) + parallel-dispatch (coder-1, coder-2 ...) | 독립 수정 + 라운드 결합 |
 
 ### Path 선택 가이드
 
 | 상황 | 선택 | 이유 |
 |------|-----|------|
-| import 오류 1줄 추가 | α | 1회성 |
+| 로직 1줄 수정(qa 직접 수정 범위 밖) | α | 1회성 |
 | 함수 로직 수정 → qa 재검증 ↔ 재수정 가능성 | β | 반복 교환 |
 | foo.py·bar.py 독립 수정 | γ | 독립 작업 2개 |
 | 라이브러리 API 검색 1회 | α (searcher) | 1회성 |
@@ -153,7 +154,7 @@ qa 페르소나 사전 할당 시: `qa.strict`+옵션1=100% 커버리지·edge c
 
 ### qa 자율 소집권 (MANDATORY)
 
-루프 중 qa는 필요 시 아래 에이전트를 **자율 소집**한다 — **단 소집 실행 주체 전제**: ralph 루프의 teammate 컨텍스트에선 mailbox/SendMessage로 직접 교류, 일반 subagent 컨텍스트(Agent 도구 없음)에선 main에 "coder/searcher/scout 소집 필요" 신호로 반환해 main이 대신 spawn(`rules/agent-routing.md` § "소집"의 실행 주체):
+루프 중 qa는 필요 시 아래 에이전트를 **자율 소집**한다 — **단 소집 실행 주체 전제**: spawn 은 늘 main 이 한다(teammate 와 subagent 에는 Agent 도구가 없다). qa 는 main 에 "coder/searcher/scout 소집 필요" 를 알리고(teammate 면 SendMessage, subagent 면 반환값), 이미 떠 있는 teammate 와는 SendMessage로 직접 교류한다(`rules/agent-routing.md` § "소집"의 실행 주체):
 
 | 소집 대상 | 트리거 조건 | 사용 예시 |
 |----------|-----------|---------|
@@ -179,6 +180,8 @@ qa 페르소나 사전 할당 시: `qa.strict`+옵션1=100% 커버리지·edge c
 | G4 | 컨텍스트 < 60% | qa 현재 컨텍스트 사용량이 60% 미만 |
 | G5 | 외부 신호 가용 | 테스트 결과·린트·빌드 에러 등 외부 검증 신호 존재 |
 
+G1 · G2 는 루프 안에서 에이전트를 부를 때의 조건이다. qa 가 직접 수정 범위만 스스로 고쳐 되풀이하는 루프는 G3 ~ G5 로 판단한다.
+
 ## § 외부 신호 의존성 (MANDATORY)
 
 순수 LLM 자기반성만으로는 reasoning 개선이 제한적 (Huang et al. 2023, arXiv:2310.01798).
@@ -201,7 +204,7 @@ Ralph 진입 전 반드시 외부 검증 신호가 가용해야 함:
 | 경량성 | 소집 prompt 의 핵심 맥락 200자 이내(필수 이름표는 빼고 센다) |
 | 명명 규칙 | `coder-1`, `searcher-2` 등 역할+번호 형식 |
 | 중복 한도 | coder ≤ 3, searcher ≤ 2, scout ≤ 2, 총 ≤ 5명 (qa lead 제외) |
-| path β/δ 팀 상태 | 동일 루프 내 TeamCreate 1회 + 재활용 강제 |
+| path β/δ 팀 상태 | 동일 루프 내 같은 teammate 소집 1회 + 재활용(SendMessage) 강제 |
 
 ## § 동일 실패 패턴 감지
 
@@ -221,8 +224,8 @@ Ralph 루프 중 설계 결정·아키텍처 합의가 필요해진 경우 → r
 
 | 가드 | 조건 |
 |------|------|
-| path β/δ 사용 조건 | 예상 라운드 ≥ 3(discuss 의 TeamCreate 전제 ≤3, `agent-routing.md` 토론 절과는 별개 기준) + qa 컨텍스트 < 50% — 미만 시 path α/γ로 격하 |
-| TeamDelete 강제 | path β/δ 사용 시 루프 종료 시 반드시 TeamDelete (orphaned 방지) |
+| path β/δ 사용 조건 | 예상 라운드 ≥ 3(discuss 의 teammate 전제 ≤3, `agent-routing.md` 토론 절과는 별개 기준) + qa 컨텍스트 < 50% — 미만 시 path α/γ로 격하 |
+| TaskStop 강제 | path β/δ 사용 시 루프 종료 시 main 이 teammate 를 반드시 TaskStop (orphaned 방지) |
 | path α/γ 횟수 한도 | 동일 루프 내 ≤ 5회 — 초과 시 main 에스컬레이션 |
 | 동일 원인 3회 연속 시 | main 에스컬레이션 (§ 동일 실패 패턴 감지 참조) |
 
@@ -250,7 +253,7 @@ Ralph 루프 중 설계 결정·아키텍처 합의가 필요해진 경우 → r
 - 인터페이스 시그니처 변경
 
 ### tracer mode (라우팅 우선순위 2.5)
-버그 원인을 단계적으로 추적해야 할 때 사용. 절차(REPRODUCE→ISOLATE→ROOT CAUSE→FIX & VERIFY)와 단순/복합 판정은 `agents/qa.md` § tracer mode 가 정본이다. 수정은 coder 에 의뢰한다.
+버그 원인을 단계적으로 추적해야 할 때 사용. 절차(REPRODUCE→ISOLATE→ROOT CAUSE→FIX & VERIFY)와 단순/복합 판정은 `agents/qa.md` § tracer mode 가 정본이다. 수정은 coder 에 의뢰한다(«단순» 판정은 그 표대로 qa 직접 수정 범위면 qa 가 고친다).
 
 ### ML 실험 코드 제한 (보존)
 - 학습 스크립트(`train.py`, `run_trains.py`) 직접 실행은 qa·coder 가 하지 않는다. 학습 발사는 사용자 또는 main 의 tmux 발사(`rules-lazy/background-task.md` § main 의 tmux 직접 발사, 2026-09-29)만 한다
@@ -372,7 +375,7 @@ coder가 계획된 스펙대로 구현한 뒤, 발사·머지·**결론 확정**
 | 1) 레버 지목 | 이 기법이 인과 사슬의 **어느 변수**를 바꾸는가? "학습 규칙"이라 주장하려면 **어느 항의 gradient/업데이트가 달라지는지 지목**해야 한다 — 못 하면 그것은 학습 규칙이 아니라 목적함수·스케줄 조정이다. |
 | 2) 부호 정렬 | 이 기법의 목적함수가 최소화/최대화하는 대상이 **우리 목표와 같은 방향**인가? **알려진 실패 모드에 보상하지 않는가**? |
 
-- citation-verifier는 이 게이트에 불참 — 철회·stance 검증은 목적함수 부호 오류를 못 잡아, 이 게이트가 다루는 사고 유형(측정·처치·기법 채택 오류)과 무관하다.
+- citation-verifier는 이 게이트에 불참 — 철회·원문 대조 검증은 목적함수 부호 오류를 못 잡아, 이 게이트가 다루는 사고 유형(측정·처치·기법 채택 오류)과 무관하다.
 - 근거: 외부 선택(selection) 기법을 학습 규칙 레버로 오분류 — 실체는 selector+역전파 절단이라 credit 할당 불변, 목적함수 부호도 목표와 반대여서 알려진 실패 모드에 점수를 주는 장치였던 실사고.
 
 ## § 최종 보고 대조 (2026-10-06 사용자 지시, 한 프로젝트 CPU 벤치 교훈 6)

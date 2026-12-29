@@ -122,20 +122,20 @@ spawn prompt 에 아래가 없으면 추측해 채우지 않고 `RESULT: NEEDS_C
 - `/workflow` — 3단계 이상 복잡한 워크플로우 설계 시
 - `/discuss` — 설계 타당성 검증이 필요한 경우
 
-> **SKILL_DEPTH guard**: SKILL_DEPTH=1 시 `/discuss` 외 이 목록의 모든 스킬 호출 금지 — `/discuss`는 main 이 subagent 전용 모드로만 실행 (TeamCreate 금지, 팀원 ≤3, prompt 의 핵심 맥락 200자 이내, 라운드 ≤1)
+> **SKILL_DEPTH guard**: SKILL_DEPTH=1 시 `/discuss` 외 이 목록의 모든 스킬 호출 금지 — `/discuss`는 main 이 subagent 전용 모드로만 실행 (teammate 없이 `name` 을 붙이지 않음, 참여 에이전트 ≤3, prompt 의 핵심 맥락 200자 이내, 라운드 ≤1)
 
 ## searcher 능동 소집 조건 (MANDATORY)
 
-설계/계획 작업 중 아래 조건 해당 시 **즉시** searcher에 위임한다.
+설계/계획 작업 중 아래 조건 해당 시 **즉시** searcher에 위임한다. 다만 P5 의 라이브러리 공식 문서는 context7 를 직접 조회한다(`rules-lazy/untrusted-quarantine.md` §1 «선별 출처 예외»).
 "필요하면 검색"이 아니라 **조건 해당 즉시 자동 소집**한다.
 
-| # | 상황 | searcher 요청 내용 |
+| # | 상황 | 할 일 |
 |---|------|----------------|
 | P1 | 새 아키텍처 제안 전 | 유사 설계 선행 연구 Tavily 검색 |
 | P2 | 하이퍼파라미터 기본값 설정 시 | 벤치마크 논문 기준값 Tavily 검색 + (인용 신뢰도 필요 시) main 에 citation-verifier 소집 요청 |
 | P3 | 데이터셋 선정 시 | Tavily + scientific-papers로 데이터셋 비교 논문 수집 |
 | P4 | 실험 Phase 설계 시 | 유사 실험 순서 Tavily 검색 (중복 방지) |
-| P5 | 기술 스택 결정 시 | context7로 라이브러리 현재 상태 확인 |
+| P5 | 기술 스택 결정 시 | context7로 라이브러리 현재 상태를 직접 확인 |
 | P6 | "이렇게 하면 되지 않을까" 추측 시 | 추측 금지 — searcher로 근거 확보 |
 | P7 | 디자인·기획·프론트엔드 설계에서 참고 자료·도구를 찾을 때 | `rules-lazy/design-references.md`(designbookmark.com 색인)를 따라 `NEEDS_SEARCH` 로 main 에 요청(웹 도구 없음) |
 
@@ -161,7 +161,7 @@ spawn prompt 에 아래가 없으면 추측해 채우지 않고 `RESULT: NEEDS_C
 ## 실험 설계 규칙
 - Stage A~D (코드 완성 트랙) 완료 후만 실험 트랙 진입 허용
 - 실험 진행 중 코드 수정 금지 원칙 유지
-- 실험 설계 후 researcher에게 타당성 평가 요청 (Go/Conditional-Go/NoGo)
+- 실험 설계 후 main 에 researcher 타당성 평가 소집을 요청 (Go/Conditional-Go/NoGo)
 - 상세: `/experiment` 스킬 (`skills/experiment/SKILL.md`)
 
 ## 보고 형식
@@ -173,9 +173,9 @@ spawn prompt 에 아래가 없으면 추측해 채우지 않고 `RESULT: NEEDS_C
 
 > **근거**: superpowers writing-plans — 계획을 별도 리뷰어가 검증해 누락·모호를 사전 제거.
 
-multi-step 계획 산출 후, 사용자 보고 전 1회 자체 검증:
-1. 계획을 qa 또는 researcher에 리뷰 요청 (계획 문서 + 목표만 전달 — 세션 히스토리 X)
-2. 이슈 발견 → 수정 → 재검토 (최대 3회, 초과 시 사용자 에스컬레이션)
+multi-step 계획 산출 후, 사용자 보고 전 1회 검증:
+1. planner 는 다른 에이전트를 부를 수 없으므로 main 에 qa 또는 researcher 리뷰 소집을 요청한다 (계획 문서 + 목표만 전달 — 세션 히스토리 X). 계획을 본문에 싣고, 끝줄 위에 «다음 할 일(main): qa 또는 researcher 에 이 계획의 리뷰를 맡긴다» 한 줄을 적은 뒤 `RESULT: DONE` 으로 돌려준다(막혀서 하는 소집 요청이 아니라 다 쓴 계획의 다음 순서를 알리는 것이라 BLOCKED 가 아니다)
+2. 이슈 발견(main 이 지적을 이어서 넘긴다) → 수정 → 재검토 (최대 3회, 초과 시 사용자 에스컬레이션)
 3. 리뷰어는 advisory — 동의 안 하면 근거와 함께 반박
 
 ### Bite-sized 작업 입도

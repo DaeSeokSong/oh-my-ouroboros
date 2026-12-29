@@ -55,8 +55,8 @@ bash bootstrap.sh --skip-plugins   # 플러그인 안내 건너뜀
 | 키 | 값 | 영향 |
 |----|-----|------|
 | `CONFLUENCE_MCP` | `true`/`false` | `false` 시 커밋 스킬에서 Jira 이슈 연결 질문 생략 |
-| `BIO_PLAUSIBILITY` | `true`/`false` | `false` 시 생물학적 타당성 검증 규칙 비활성화 |
-| `DEFAULT_MODEL` | `sonnet`/`opus` (별칭 — 특정 버전 하드코딩 금지) | settings.json의 기본 모델 설정 |
+| `BIO_PLAUSIBILITY` | `true`/`false` | 기록만 함(지금 이 값을 읽는 규칙·스크립트는 없음) |
+| `DEFAULT_MODEL` | `sonnet`/`opus` (별칭 — 특정 버전 하드코딩 금지) | bootstrap 이 `settings.local.json`(gitignored)의 `model` 값으로도 적음 |
 
 수동으로 변경하려면 파일을 직접 편집하세요:
 ```bash
@@ -74,8 +74,8 @@ vi ~/.claude/env-config
 | **2. 저장소 동기화** | SSH 클론 시도 → 실패 시 HTTPS 자동 폴백 (또는 `git pull`) |
 | **3. 디렉토리 초기화** | `projects/` 디렉토리 생성 (`.gitignore` 제외 항목) |
 | **4. MCP 설치** | context7, sentry, playwright 자동 설치 / Atlassian·Notion STEP 0 선택분 설치 |
-| **5. 플러그인 확인** | settings.json의 플러그인 목록 안내(안내문은 7개까지 적혀 있고 `claude-security` 는 아래 표 참고) |
-| **6. ntfy 안내** | 알림 주제 설정 안내. 주제는 `config/env-config` 의 `USER_NTFY_TOPIC` 에 직접 적는 방식이 정본이며, bootstrap 출력의 `claude-notify.sh` 편집 안내는 낡았습니다(아래 «ntfy 알림 설정») |
+| **5. 플러그인 확인** | settings.json 에서 켜 둔 플러그인 목록 안내 |
+| **6. ntfy 안내** | 알림 주제 설정 안내. 주제는 `config/env-config` 의 `USER_NTFY_TOPIC` 에 직접 적습니다(아래 «ntfy 알림 설정») |
 
 ---
 
@@ -95,9 +95,9 @@ vi ~/.claude/env-config
 
 ## Confluence MCP 설정
 
-bootstrap.sh 실행 중 confluence 설정 여부를 묻습니다. `y` 입력 시 API 키를 대화형으로 입력받아 즉시 등록합니다.
+먼저 claude.ai 의 Atlassian 커넥터를 권합니다. [claude.ai/customize/connectors](https://claude.ai/customize/connectors) 에서 연결하고 같은 claude.ai 계정으로 Claude Code 에 로그인하면 자동으로 잡힙니다(`/mcp` 로 확인). 게시 전 검사(문체 · 골격) 훅은 이 커넥터의 도구만 봅니다. `mcp-atlassian` 으로 게시하면 이 검사가 돌지 않습니다.
 
-나중에 수동으로 등록하려면:
+그래도 `mcp-atlassian` 을 쓰려면 bootstrap.sh STEP 0 에서 Atlassian 을 고릅니다. STEP 4 에서 값을 대화형으로 입력받아 등록합니다. 나중에 수동으로 등록하려면:
 
 ```bash
 claude mcp add confluence \
@@ -111,6 +111,8 @@ claude mcp add confluence \
 ```
 
 API 토큰 발급: https://id.atlassian.com/manage-profile/security/api-tokens
+
+커넥터를 쓰면 bootstrap 뒤 `~/.claude/env-config` 의 `CONFLUENCE_MCP` 를 `true` 로 고칩니다(`false` 면 커밋 스킬이 Jira 이슈 물음을 건너뜁니다). bootstrap 을 다시 돌리면 다시 고칩니다.
 
 ---
 
@@ -132,7 +134,7 @@ API 키 발급: https://www.notion.so/profile/integrations (새 통합 → 내�
 
 ## Claude Code 플러그인
 
-`settings.json`의 `enabledPlugins`에 8개 플러그인이 등록되어 있고(`example-skills` 는 `false` 로 꺼 둠) 나머지 7개는 **git 저장소에 포함**되어 Claude Code 첫 실행 시 자동 활성화됩니다.
+`settings.json`의 `enabledPlugins`에 7개 플러그인이 등록되어 있고(`example-skills` 는 `false` 로 꺼 둠) 나머지 6개는 `scripts/setup-harness.sh` 섹션 2 가 `claude plugin install` 로 설치합니다. 저장소에 담긴 플러그인은 `plugins/ouroboros-budget` 하나이며 아래 목록에는 없습니다.
 
 | 플러그인 | 용도 |
 |---------|------|
@@ -144,7 +146,7 @@ API 키 발급: https://www.notion.so/profile/integrations (새 통합 → 내�
 | `claudenews@claudenews` | 개발 뉴스 statusline (coralline 체인) |
 | `claude-security@claude-plugins-official` | 보안 스캔 (사용 전 깊이 게이트, `rules-lazy/security-scan-gate.md`) |
 
-네트워크 없는 환경에서 수동 설치:
+손으로 하나씩 설치하려면:
 ```bash
 claude plugin install example-skills@anthropic-agent-skills
 claude plugin install superpowers@superpowers-marketplace
@@ -205,15 +207,14 @@ claude mcp add --scope user tavily -- ~/.claude/scripts/launch-tavily.sh
 
 ## long-term 메모리 경로 설정
 
-`memory-write.md`의 long-term 메모리는 `LONG_TERM_ROOT` 경로(기본값은 memory-write.md 내 명시된 canonical 경로)를 사용합니다.
-새 서버에서 경로가 다를 경우 아래 중 하나를 선택하세요:
+long-term 메모리 뿌리는 환경변수 `LONG_TERM_ROOT`, 없으면 서버 등록부 `config/hosts/<호스트 이름>.json` 의 `paths.long_term_root` 입니다.
+새 서버에서는 아래처럼 등록하세요(⚠️ `~/.claude/long-term` 은 gitignore 대상이라 만들지 않습니다):
 
 ```bash
-# A. memory-write.md에 명시된 canonical 경로 확인 후 디렉토리 생성
-grep 'LONG_TERM_ROOT' ~/.claude/rules-lazy/memory-write.md
-
-# B. 다른 경로 사용 시 — memory-write.md의 LONG_TERM_ROOT 기본값 직접 수정
-#    (⚠️ ~/.claude/long-term 은 gitignore 처리 — 생성 금지)
+hostname                     # 이 이름으로 ~/.claude/config/hosts/<이름>.json 을 만든다
+mkdir -p ~/.claude/config/hosts
+# 파일 내용: {"paths": {"long_term_root": "<장기기억을 둘 절대 경로>"}}
+mkdir -p <그 절대 경로>
 ```
 
 ---
@@ -224,7 +225,7 @@ grep 'LONG_TERM_ROOT' ~/.claude/rules-lazy/memory-write.md
 claude mcp list              # MCP 서버 목록
 cat ~/.claude/settings.json  # 전역 설정
 ls ~/.claude/skills/         # 스킬 목록 (스킬이 /name 슬래시 진입점 제공)
-ls ~/.claude/commands/       # command 전용 슬래시 (goal/loop/parallel-dispatch/ralph-loop)
+ls ~/.claude/commands/       # command 전용 슬래시 (goal/loop/parallel-dispatch/ralph-loop). 비공개 저장소에만 있고 공개 미러에는 없음
 ls ~/.claude/agents/         # 에이전트 목록
 ls ~/.claude/rules/          # 규칙 목록
 ```

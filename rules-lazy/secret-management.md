@@ -113,7 +113,7 @@ git diff --cached | grep -iE \
    위치: {줄 번호}
    조치 필요:
      1. {파일명}을 .gitignore에 추가
-     2. 값을 환경 변수 또는 env-config로 분리
+     2. 값을 환경 변수로 분리 (MCP 키는 mcp-secrets.env, 그 밖은 env-config: §5)
      3. git 이력에 이미 포함된 경우 → git filter-repo 사용 필요
 
 3. 사용자 조치 완료 후에만 commit 재시도 허용
@@ -128,9 +128,9 @@ git diff --cached | grep -iE \
 1. commit 중단
 2. 사용자에게 즉시 보고 (파일·줄·키 종류 — 값 자체는 출력 금지). settings.json 에서 키 제거와 키 회전은 사용자가 직접 한다
    `git log -S` 로 이력에 들어갔는지 읽기로만 점검하고, 이력에 있으면 같은 파일 §6 이미 커밋된 비밀 정보 처리(키 무효화 → 이력 정리 · force push, 모두 사용자 직접)로 이어 간다
-3. ~/.claude/env-config 파일에 환경 변수로 분리:
+3. 환경 변수로 분리한다. MCP 서버 키면 ~/.claude/mcp-secrets.env, 그 밖의 키면 ~/.claude/env-config (§5):
    export {KEY_NAME}="{값}" (← 사용자가 직접 입력)
-4. 사용자에게 env-config에 직접 값 기입 요청
+4. 사용자에게 그 파일에 직접 값 기입 요청
 ```
 
 ---
@@ -176,9 +176,7 @@ auth.json
 ### env-config 구조 (`~/.claude/env-config`)
 
 ```bash
-# Claude 에이전트 시스템 환경 변수
-export MEM0_API_KEY=""
-export TAVILY_API_KEY=""
+# Claude 에이전트 시스템 환경 변수 (MCP 키는 여기가 아니라 mcp-secrets.env)
 export ANTHROPIC_API_KEY=""
 # 프로젝트별 키는 아래에 추가
 ```

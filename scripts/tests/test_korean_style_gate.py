@@ -67,8 +67,8 @@ for name, tool_name, body, want_denied in CASES:
 
 rc, out, _ = run(CONFLUENCE_TOOL, "<p>이 문장은 — 중간에 대시가 있다.</p>")
 is_denied, reason = denied(out)
-reason_ok = is_denied and reason.startswith("★한국어 문체 3규칙 위반 — 게시 중단.")
-print(f"{'OK ' if reason_ok else 'FAIL'} REASON 문구 계약(★한국어 문체 3규칙 위반으로 시작): {reason[:40]!r}")
+reason_ok = is_denied and reason.startswith("★한국어 문체 규칙 위반 — 게시 중단.")
+print(f"{'OK ' if reason_ok else 'FAIL'} REASON 문구 계약(★한국어 문체 규칙 위반으로 시작): {reason[:40]!r}")
 fail += 0 if reason_ok else 1
 
 MD_BAD = "# 제목\n\n이 문장은 — 중간에 대시가 있다.\n"

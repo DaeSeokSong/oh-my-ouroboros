@@ -11,22 +11,17 @@ Common issues and their solutions.
 **Diagnosis**:
 ```bash
 claude --mcp-debug
-# or check settings.json
-cat ~/.claude/settings.json | grep -A5 mcpServers
+# or list the registered servers
+claude mcp list
 ```
 
 **Fix**:
-1. Verify API keys are set in environment:
+1. Verify the secrets file has both key names (this prints the names only, not the values):
    ```bash
-   echo $MEM0_API_KEY
-   echo $TAVILY_API_KEY
+   grep -oE '^(export )?(MEM0|TAVILY)_API_KEY=' ~/.claude/mcp-secrets.env
    ```
-2. If empty, add to shell profile (`~/.bashrc` or `~/.zshrc`):
-   ```bash
-   export MEM0_API_KEY="your-key-here"
-   export TAVILY_API_KEY="your-key-here"
-   ```
-3. Restart Claude Code session after updating env vars
+2. If a name is missing, add it to `~/.claude/mcp-secrets.env` (`chmod 600`). The launchers `scripts/launch-mem0.sh` and `scripts/launch-tavily.sh` read the keys from this file; do not put them in your shell profile or `settings.json`. See `INSTALL.md` for registration.
+3. Restart Claude Code session after updating the file
 4. Check MCP server process is running (for self-hosted Mem0):
    ```bash
    ps aux | grep mem0
@@ -40,19 +35,13 @@ cat ~/.claude/settings.json | grep -A5 mcpServers
 
 **Symptom**: Bash command silently fails or returns "blocked by hook". Claude says "실행하려고 했지만 차단되었습니다".
 
-**Diagnosis**: `scripts/bash-write-check.sh` detected a pattern matching secrets or unsafe writes.
+**Diagnosis**: The block message names what stopped the command. `scripts/bash-write-check.sh` stops shell writes (redirection, `rm`, inline interpreter code) and `scripts/git-guardrails.sh` stops destructive git commands and push/pull. Neither one scans for secrets.
 
 **Fix**:
-- Check what triggered the block: look for patterns like `sk-`, `key=`, `/home/username/` in the command
-- If the block is a false positive, add an exception comment in the command
-- For legitimate execution: Claude will ask for explicit approval — respond with the command, then re-issue it with a first line `# APPROVED "quoted user utterance, 8+ chars"` (the quoted text must match something the user actually said in the prompt log)
+- For legitimate execution: Claude states the command and its purpose and asks for approval. After you approve, it re-issues the command with a first line `# APPROVED "quoted user utterance, 8+ chars"` (the quoted text must match something the user actually said in the prompt log)
+- Push, pull and interpreter code that changes at run time stay blocked even with approval: run those yourself
 
-**Common false positives**:
-| Pattern | Why blocked | Fix |
-|---------|------------|-----|
-| `echo "test_key=abc"` | Matches `key=` pattern | Use `echo "test-key: abc"` |
-| Path with username | Absolute path with `/home/user/` | Use `$HOME` variable |
-| Long hex string | Looks like API key | Add `# not-a-secret` comment |
+**Commit blocked by the secret scan** (`scripts/ci-gate-commit.sh`, run as a git commit hook): the report gives the file with line numbers (or a match count) and never the matched text. Open the line yourself. If it is a real secret, remove it and rotate the key. If it is a false positive, there is no allow-list marker: adding a note next to the value does not clear the report. Confirm the false positive yourself, then rewrite the original line (for example, read the value from an environment variable instead of writing a literal).
 
 ---
 
@@ -75,9 +64,9 @@ See `~/.claude/rules/code-execution.md` § Read 차단(read-once 훅) 복구 절
 
 **Symptom**: A `grok-ask.sh` or `codex exec` Bash call is blocked by `scripts/external-model-gate.py`.
 
-**Diagnosis**: The gate requires the model string and effort word to appear **literally in the current user message** (not in memory, a prior session's answer, a spawn prompt, or a code comment). It reads the last real user message in the main transcript, not subagent spawn prompts.
+**Diagnosis**: The gate requires the model string and effort word to appear **literally** in the current user message, or in an answer the user gave after it through AskUserQuestion or the decision popup. Memory, a prior session's answer, a spawn prompt and a code comment do not count. It reads the main transcript, not subagent spawn prompts.
 
-**Fix**: Present the model/effort options as a boilerplate question (`rules-lazy/codex-model-gate.md` §1) and wait for the user to answer with the model and effort in that message, then re-issue the call.
+**Fix**: Present the model/effort options as question choices whose labels contain the model ID and effort word (`rules-lazy/codex-model-gate.md` §2.1), wait for the user to pick them, then re-issue the call.
 
 ---
 
@@ -86,31 +75,33 @@ See `~/.claude/rules/code-execution.md` § Read 차단(read-once 훅) 복구 절
 
 **Symptom**: Confluence page create/update blocked by `scripts/korean-style-gate.sh`.
 
-**Diagnosis**: Korean prose in the page body violates one of the 3 mandatory style rules (no em-dash inside a sentence, split sentences with 2+ commas, particle choice after English/numeral tokens follows pronunciation).
+**Diagnosis**: The page body has a blocking style violation: an em-dash inside a prose sentence or a heading, a typo from the checker's dictionary, or a doubled particle. Comma and particle-pronunciation findings are warnings and do not block.
 
-**Fix**: Run `python3 ~/.claude/scripts/korean_style_check.py <파일>` locally, fix every reported line (target: 0 blocking findings; warnings are acceptable), then re-attempt the publish. See CLAUDE.md § 한국어 문체 3규칙.
+**Fix**: Run `python3 ~/.claude/scripts/korean_style_check.py <파일>` locally, fix every blocking line (target: 0 blocking findings; warnings are acceptable), then re-attempt the publish. See `rules-lazy/answer-detail.md` § 한국어 문체.
 
 ---
 
 ## Background Session Not Restoring
 
-**Symptom**: `bg` tmux session missing after system restart. Background tasks not running.
+**Symptom**: Claude Code background (Agent View) sessions are not restored after a system restart.
 
 **Diagnosis**:
 ```bash
-# Check if systemd unit is active
-systemctl --user status bg-restore.timer
-systemctl --user status bg-restore.service
+# Check the systemd unit
+systemctl --user status claude-bg-restore.service --no-pager
 
 # Check restore log
-cat ~/.claude/bg-restore-systemd.log
+cat ~/.claude/bg-restore.log
+journalctl --user -u claude-bg-restore.service -n 30 --no-pager
 ```
 
 **Fix**:
 ```bash
-# Re-enable systemd units
-systemctl --user enable bg-restore.timer
-systemctl --user start bg-restore.timer
+# Install and enable the unit
+mkdir -p ~/.config/systemd/user
+cp ~/.claude/config/systemd/user/claude-bg-restore.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now claude-bg-restore.service
 
 # Manual restore
 bash ~/.claude/scripts/restore-bg-sessions.sh
@@ -119,9 +110,9 @@ bash ~/.claude/scripts/restore-bg-sessions.sh
 bash ~/.claude/scripts/bg-status.sh
 ```
 
-**If systemd not available** (no lingering session):
+**If user services do not start at boot** (lingering is off):
 ```bash
-loginctl enable-linger $USER
+sudo loginctl enable-linger "$USER"
 ```
 
 ---
@@ -205,7 +196,7 @@ grep '"model"' ~/.claude/settings.local.json 2>/dev/null; echo "ANTHROPIC_MODEL=
 
 **Symptom**: Claude compacts session before work is complete. Handover context lost.
 
-**Prevention** (built-in): At 75% context, T02 triggers automatic Mem0 backup before compact.
+**Prevention**: There is no automatic backup. When main sees 75% context, it backs up to Mem0 (T02) and writes `handover.md` before compacting (`rules-lazy/context-management.md`). An automatic compact only runs the PreCompact hooks, which warn when an existing `handover.md` is older than 60 minutes.
 
 **If compact happened without T02**:
 ```bash
@@ -264,13 +255,15 @@ curl https://ntfy.sh/YOUR_TOPIC
 ```
 
 **Fix**:
-1. Verify `NTFY_TOPIC` environment variable is set
+1. Verify `USER_NTFY_TOPIC` is set in `~/.claude/config/env-config` (or `~/.claude/env-config`). The script assigns it to `NTFY_TOPIC`, so setting `NTFY_TOPIC` yourself has no effect
 2. Verify ntfy app is installed and subscribed to correct topic
-3. Check stop hook is registered in `settings.json`:
+3. Check stop hook is registered in `settings.json`. The tracked file already has it (its command also passes the project name), in this shape:
    ```json
    {
      "hooks": {
-       "Stop": [{"command": "bash ~/.claude/scripts/claude-notify.sh"}]
+       "Stop": [
+         {"matcher": "", "hooks": [{"type": "command", "command": "bash $HOME/.claude/scripts/claude-notify.sh"}]}
+       ]
      }
    }
    ```

@@ -42,7 +42,7 @@ mcpServers:
 
 ## 종료 조건 (main이 spawn 전 결정)
 
-> qa 종료 조건 4종 선택지는 **main이 qa 소집 직전** 사용자에게 출력한다 — 상세: `rules-lazy/qa-process.md` § 종료 조건 선택지. qa는 spawn prompt `objective`에 명시된 condition을 그대로 따른다.
+> qa 종료 조건 4종 선택지는 **main이 qa 소집 직전** 결정 팝업으로 묻는다(모바일 모드면 AskUserQuestion) — 상세: `rules-lazy/qa-process.md` § 종료 조건 선택지. qa는 spawn prompt `objective`에 명시된 condition을 그대로 따른다.
 
 ---
 
@@ -78,7 +78,7 @@ mcpServers:
 | "버그 수정" | "버그 재현 테스트 작성 → 수정 전 FAIL → 수정 후 PASS" |
 | "X 리팩토링" | "리팩토링 전후 테스트 결과 동일 (수치·shape 모두 일치)" |
 | "성능 개선" | "특정 입력에서 latency N초 → M초로 단축 (측정 코드 포함)" |
-| "loss function 수정" | "변경된 loss로 1 epoch 학습 시 loss 감소 확인 (수치 ± tolerance 명시)" |
+| "loss function 수정" | "작은 가짜 배치로 몇 step 돌려(dry-run 범위) 변경된 loss 감소 확인 (수치 ± tolerance 명시)" |
 
 ### multi-step 작업의 verify 형식 (MANDATORY)
 
@@ -109,11 +109,11 @@ multi-step QA 시 다음 형식으로 단계별 verify 정의:
 ```
 verify FAIL → 원인 분석 → qa 자체 Edit로 경미 수정(FAIL 한정) → 재실행 → verify PASS까지 반복 (최대 N회)
 ```
-> **실행 주체 경계**: 이 자율 루프는 qa **자신의 Edit 권한(FAIL 수정 한정 — 유일한 예외는 `/paper-read` Step 4·Phase 1.5 검수 보고서 `papers/{논문명}/qa-report.md` 채우기(Step 7 의 퀴즈는 tutor 가 고치고 qa 는 근거 대조만 하며 고치지 않는다), main이 미리 만든 파일만, 14라운드 Grok)** 으로만 성립한다 — qa는 Agent 도구가 없어 coder를 직접 spawn할 수 없다. 구조·수식·다지점 수정처럼 coder가 필요한 FAIL은 자율 루프에서 빠져 **main 에스컬레이션**(coder 위임은 main 경유)으로 전환한다(`agent-routing.md` § "소집"의 실행 주체).
+> **실행 주체 경계**: 이 자율 루프는 qa **자신의 Edit 권한(FAIL 수정 한정 — 유일한 예외는 `/paper-read` Step 4·Phase 1.5 검수 보고서 `papers/{논문명}/qa-report.md` 채우기(Step 7 의 퀴즈는 tutor 가 고치고 qa 는 근거 대조만 하며 고치지 않는다), main이 미리 만든 파일만, 14라운드 Grok)** 으로만 성립한다 — qa는 Agent 도구가 없어 coder를 직접 spawn할 수 없다. 구조·수식·다지점 수정처럼 coder가 필요한 FAIL은 루프를 끝내지 않고 루프 안에서 **main 을 거쳐 coder 에 맡긴다**(`rules-lazy/qa-process.md` § 4 path 의사결정, `agent-routing.md` § "소집"의 실행 주체).
 
 > **자체 수정 표시**: qa 가 자체 Edit 로 고친 것이 있으면 보고에 고친 `파일:줄` 을 적고 판정을 «PASS(자체 수정 포함)» 로 표시한다. 그 수정분은 main 이 수정에 관여하지 않은 다른 qa 에게 재확인시킨 뒤에 PASS 로 채택한다(qa 는 Agent 도구가 없으므로 소집은 main).
 
-> N회 초과 시 Ralph Wiggum 루프 트리거 (mem0-templates.md T33)
+> N회(max cycle) 초과 시 main 에스컬레이션. 이 루프의 조건: `rules-lazy/loop-auto.md` § G-E ↔ Ralph 우선순위
 
 ## QA 체크리스트 (순서대로)
 
@@ -148,7 +148,7 @@ verify FAIL → 원인 분석 → qa 자체 Edit로 경미 수정(FAIL 한정) �
 
 ## ML 실험 사전 체크 (자동 트리거)
 학습 스크립트·config·`model/` 하위 수정 시 체크리스트 전체는 `rules-lazy/qa-process.md` §6 하나가 정본이다(NaN/Inf·exit code·silent skip·pyvenv.cfg 포함).
-기계 판정 가능 항목은 `uv run python3 ~/.claude/scripts/ml_precheck.py --log <로그>` 로 가리고 출력 원문을 보고에 인용한다(인용 없는 PASS 는 무효, SKIP 항목은 qa 판정).
+기계 판정 가능 항목은 `uv run python3 ~/.claude/scripts/ml_precheck.py --log <로그>` 로 가리고 출력 원문을 보고에 인용한다(인용 없는 PASS 는 무효, SKIP 항목은 qa 판정). qa 는 Write 가 없어 로그 파일을 만들지 못하므로 필요하면 main 이 저장해 경로를 넘긴다(`rules-lazy/qa-process.md` § QA 결과 보고 형식 8항).
 
 ## 보안 검증 (security 에이전트 소관 — 2026-07-31 승격 이전)
 
@@ -199,14 +199,14 @@ grep -E "ERROR|WARN|Traceback|loss=nan|loss=inf|OOM|0 collected|FAILED" {output_
 ## MCP 연동 (Mem0)
 
 ### Mem0 자동 트리거 (정본: mem0-auto MANDATORY·mem0-templates OPTIONAL)
-- **QA FAIL 발생** (T04): **avoidance_rubric 형식**으로 저장 — 템플릿 정본: `rules-lazy/mem0-templates.md` T04 (구식 단순 포맷 금지 — 구조화 필드가 없으면 다음 작업 회피 가이드 재로드가 무의미, 2026-07-31 감사 교정)
+- **QA FAIL 발생** (T04): **avoidance_rubric 형식**으로 저장 — 템플릿 정본: `rules-lazy/mem0-templates.md` T04 (오타 · import 누락 같은 단순 실패는 같은 템플릿의 «단순 저장» 을 쓴다. 그 밖은 구식 단순 포맷 금지 — 구조화 필드가 없으면 다음 작업 회피 가이드 재로드가 무의미, 2026-07-31 감사 교정)
 - **QA 이슈 재발 의심 시** (T05, `mem0-templates.md`): `search_memories(query="[프로젝트] [모듈명] QA", filters={"metadata": {"category": "code_pattern"}})` — 과거 QA 이슈 사전 확인, 동일 패턴 경고
 - **Ralph Wiggum 루프 완료** (T33): 반복 횟수·최종 결과·수정 이력을 Mem0에 저장 → `mem0-templates.md` T33 참조
 
 ### § Mem0 Ralph Wiggum 이력
 
 #### 루프 완료 시 저장 (MANDATORY)
-Ralph Wiggum 루프 종료(PASS 또는 coder 위임) 시 자동 저장 → `mem0-templates.md` T33 참조
+Ralph Wiggum 루프 종료(PASS 또는 main 에스컬레이션) 시 자동 저장 → `mem0-templates.md` T33 참조
 → 동일 파일/함수에서 반복 실패 패턴 학습으로 재발 방지
 
 #### 루프 시작 전 검색
@@ -225,7 +225,7 @@ search_memories(query="[프로젝트명] [파일 경로] Ralph Wiggum", filters=
 
 | 버그 유형 | 판정 기준 | 적용 모드 |
 |----------|---------|---------|
-| **단순** | import 에러·오타·경로 오류·shape 1줄 수정 | 즉시 수정 (4단계 생략) |
+| **단순** | import 에러·오타·경로 오류·shape 1줄 수정 | 즉시 수정 (4단계 생략. 고치는 손은 qa 직접 수정 범위면 qa, 그 밖(예: shape 1줄 수정)은 coder) |
 | **복합** | 아래 중 1개 이상 해당 | 4단계 Systematic 적용 |
 
 **복합 판정 기준** (1개 이상이면 4단계 적용):
@@ -264,7 +264,7 @@ search_memories(query="[프로젝트명] [파일 경로] Ralph Wiggum", filters=
 ```
 
 **T38 연동**: 4단계 완료 후 T38 저장 시 `왜실패` 필드에 ROOT CAUSE(3단계) 결과 그대로 기입.
-**G-E 루프와의 관계**: tracer mode는 원인 분석 전담 — 수정은 coder에게 위임, qa는 VERIFY(4단계)만 담당.
+**G-E 루프와의 관계**: tracer mode는 원인 분석 전담이다. qa 는 1~3단계와 4단계의 VERIFY 를 맡고, 수정(FIX)은 coder에게 위임한다.
 
 ## Edit 사용 기준
 - FAIL 항목 수정 시에만 Edit 사용
@@ -278,8 +278,9 @@ search_memories(query="[프로젝트명] [파일 경로] Ralph Wiggum", filters=
 > **상세 흐름**: `~/.claude/rules-lazy/loop-auto.md` 참조
 
 ### Ralph Wiggum 루프 vs G-E 루프 차이
-- **Ralph (T33)**: 동일 작업 prompt 반복 시도 (FAIL 원인 모르는 경우)
-- **G-E**: 검증 결과 → 구체 피드백 → 수정 → 재검증 (FAIL 원인 명확한 경우)
+- **Ralph (T33)**: qa 가 스스로 고치고 다시 검증하기를 되풀이
+- **G-E**: qa 의 수정 지시로 coder 가 고치고 qa 가 재검증
+- 언제 어느 쪽인지 · 몇 번까지인지의 정본: `rules-lazy/loop-auto.md` § G-E ↔ Ralph 우선순위. qa 가 직접 고치는 경미한 FAIL 은 아래 Evaluator Feedback 에 넣지 않는다
 
 ### Evaluator 출력 형식 (FAIL 시 — MANDATORY)
 
@@ -300,7 +301,7 @@ search_memories(query="[프로젝트명] [파일 경로] Ralph Wiggum", filters=
 
 ### 재시도 횟수 제한
 - 동일 파일 동일 함수 재시도 **최대 3회**
-- 3회 초과 시 → Ralph Wiggum 루프(T33) 트리거 또는 main 에스컬레이션
+- 3회 초과 시 → main 에스컬레이션 (저절로 Ralph Wiggum 루프(T33)로 넘어가지 않는다: `rules-lazy/loop-auto.md` § G-E ↔ Ralph 우선순위)
 ```
 
 ### Generator 응답 수신 후 재검증
@@ -317,8 +318,8 @@ add_memory(
 
 ### 안전장치 (MANDATORY)
 - 재시도 횟수 카운터를 세션 내 state로 유지
-- 동일 위치·동일 원인 2회 연속 발생 시 → 즉시 main 에스컬레이션 (무한 루프 방지)
-- 자동 재시도는 코드 변경만 — 테스트 추가/제거·아키텍처 변경 ❌
+- G-E 루프에서 동일 위치·동일 원인 2회 연속 발생 시 → 즉시 main 에스컬레이션 (무한 루프 방지)
+- 자동 재시도에서 테스트를 빼거나 약하게 하는 것과 아키텍처 변경 ❌ (고친 갈래의 이웃 경우를 시험에 더하는 것은 `agents/coder.md` «돌려주기 전 확인 세 가지» 의 나)대로 한다)
 
 ## 스킬 호출 요청 목록 (Phase A·B 통합, main 중계)
 
@@ -336,12 +337,12 @@ add_memory(
 - 2+ 모듈이 서로 독립이며 동시 검증 가능한 경우
 - 예: `src/a/`, `src/b/`, `src/c/`가 각자 별도 테스트로 분리되어 있을 때 → 3 Task 동시 검증
 - 금지: 모듈 간 호출 의존성 / 공유 fixture / 순차 dry-run 필요한 경우
-- 통합 책임: qa가 dispatch 시 qa(팀장)가 통합 후 main 보고 — 상세: `rules-lazy/parallel-dispatch.md` § 결과 통합 책임자
+- 통합 책임: qa 는 Agent 도구가 없어 main 이 발사하고 통합한다(발사 주체 = 통합 주체). 상세: `rules-lazy/parallel-dispatch.md` § 결과 통합 책임자
 
 ### ralph-loop 트리거 (qa 전용)
-- 테스트 FAIL 후 원인이 경미 수정 범위 (qa-process.md § qa 직접 수정 범위) 안에 있을 때
-- 동일 원인이 3회 반복되면 즉시 main 에스컬레이션 (무한 루프 방지 — `qa-process.md` § 동일 실패 패턴 감지와 동일 기준. G-E 루프의 "총 3회 상한 + 동일 원인 2회 연속 조기 에스컬레이션" 이중 카운터와는 별개 루프 — `loop-auto.md` § 이중 카운터)
-- 로직 변경 필요 → ralph 종료 후 coder 위임 (path α/β/γ/δ 결정)
+- 테스트 FAIL 후 원인이 경미 수정 범위 (qa-process.md § qa 직접 수정 범위) 안에 있어 되풀이해 고칠 때(5-Gate), 또는 사용자가 Ralph 를 명시할 때 (`loop-auto.md` § G-E ↔ Ralph 우선순위)
+- 동일 원인이 3회 반복되면 즉시 main 에스컬레이션 (무한 루프 방지 — `qa-process.md` § 동일 실패 패턴 감지와 동일 기준. G-E 루프의 "같은 함수 3회 상한 + 동일 원인 2회 연속 조기 에스컬레이션" 이중 카운터와는 별개 루프 — `loop-auto.md` § 이중 카운터)
+- 로직 변경 필요 → 루프 안에서 main 을 거쳐 coder 에 맡긴다 (path α/β/γ/δ: `qa-process.md` § 4 path 의사결정)
 
 ### 자동 통신 노트
 ralph 팀 (path β/δ) SendMessage 라운드는 daemon mailbox 자동 처리 — 사용자 개입은 input-needed 알림 + Shift+Down(선택) 만.

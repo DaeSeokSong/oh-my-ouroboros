@@ -249,7 +249,7 @@
 - ❌ 모델 아키텍처 핵심 코드 (수식 구현 포함 파일)
 
 ### 사용 방법
-`/simplify` 스킬 또는 `code-simplifier@claude-plugins-official` 플러그인 (설치 완료)
+`/simplify` 스킬 또는 `code-simplifier@claude-plugins-official` 플러그인 (설치 완료). coder 는 직접 부르지 못하므로 main 에 위임을 요청하고 main 이 부른다(`agents/coder.md` § 허용 스킬 화이트리스트)
 
 ## § Mem0 코딩 규칙 이력
 

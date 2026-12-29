@@ -36,7 +36,7 @@ main 세션이 사용자에게 내는 응답에만 적용한다. subagent·teamm
 ### 범위
 
 - 무언가를 바꾸는 요청에 적용한다. 파일 수정 · 커밋 · 실행 · 전송 · 에이전트 소집이 여기에 든다.
-- 팀 만들기(TeamCreate) · 작업 트리 들어가기와 나오기(EnterWorktree · ExitWorktree) · 예약 지우기(CronDelete)도 바꾸는 호출이다.
+- 팀원(`name` 을 붙인 teammate) 소집 · 작업 트리 들어가기와 나오기(EnterWorktree · ExitWorktree) · 예약 지우기(CronDelete)도 바꾸는 호출이다.
 - Artifact 의 바꾸는 동작(게시 · 삭제 · 고정 · 고정 해제 등)도 바꾸는 호출이다. Artifact 는 동작을 적지 않으면 게시로 본다. Artifact 조회(list · read · open · quickstart)는 바로 한다.
 - 확정 전 Bash(와 Monitor 의 명령)는 정확 일치 목록과 기록용 명령만 통과한다. 정확 일치는 앞뒤 공백만 뗀 명령 글 전체가 설정 `bash_exact` 의 문장과 글자까지 같은 것이다. 이 목록에서 상태를 바꾸는 것은 매니저 세션의 온톨로지 커밋 명령 하나뿐이다(2026-12-28 사용자 확정, `rules-lazy/code-graph.md` §7.1 «상시 허락»). 그 밖의 조회는 Read · Grep · Glob 도구로 하거나 확정을 받는다. 잘못 막힌 조회는 잘못된 막힘 흐름으로 사용자에게 물은 뒤 목록에 더한다(2026-11-11 사용자 확정, 명령을 풀어 읽는 판정이 검수 세 번 연속 새 틈을 냈다).
 - 목록에 없는 새 도구는 바꾸는 호출로 본다.
@@ -76,7 +76,7 @@ main 세션이 사용자에게 내는 응답에만 적용한다. subagent·teamm
 
 - 쓰기 도구가 없는 에이전트(scout · searcher · planner · reviewer · security · citation-verifier)는 확정 전에도 소집한다.
 - 쓰는 에이전트(coder · qa · docs · gitops · researcher · tutor)는 확정 뒤에만 소집한다.
-- 조회용 에이전트가 부르는 바꾸는 도구는 main 과 같은 기준(main 흐름의 확정 상태)으로 판정한다. 확정 전에 조회용 에이전트를 시켜 바꾸는 길을 닫기 위해서다. 팀원(team_name)으로 소집하는 것은 종류와 상관없이 바꾸는 호출이다.
+- 조회용 에이전트가 부르는 바꾸는 도구는 main 과 같은 기준(main 흐름의 확정 상태)으로 판정한다. 확정 전에 조회용 에이전트를 시켜 바꾸는 길을 닫기 위해서다. 팀원(`name` 을 붙인 teammate)으로 소집하는 것은 종류와 상관없이 바꾸는 호출이다.
 
 ### 기록은 막지 않는다
 

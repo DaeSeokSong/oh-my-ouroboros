@@ -8,15 +8,15 @@
 
 ## subagent vs teammate 비교표
 
-| 항목 | parallel-dispatch (subagent × N) | teammate (TeamCreate) |
+| 항목 | parallel-dispatch (subagent × N) | teammate (`name` 을 붙인 Agent) |
 |------|----------------------------------|----------------------|
-| 호출 방식 | 한 응답에 `Agent(subagent_type=...)` N개 동시 호출 | `TeamCreate` → `Agent(team_name=..., name=...)` |
+| 호출 방식 | 한 응답에 `Agent(subagent_type=...)` N개 동시 호출 | `Agent(subagent_type=..., name=...)` |
 | 통신 | 없음 (단방향, 결과만 반환) | `SendMessage` 양방향 교환 가능 |
-| broadcast | 불가 | 가능 (daemon 자동 처리) |
+| broadcast | 불가 | 불가 (`SendMessage` 의 `to` 는 이름 하나라 이름마다 하나씩 보낸다) |
 | 토론·합의 | 불가 | 가능 (multi-round) |
 | 결과 통합 | main이 N개 결과 수신 후 통합 | 팀 내 자율 합의 후 리드가 보고 |
 | 적합 작업 | 독립 도메인 · 병렬 실행 · 1회성 | 반복 교환 · 합의 · 상호 검수 필요 |
-| 비용 | 낮음 (TeamCreate 오버헤드 없음) | 높음 (daemon worker 토큰 + 라운드) |
+| 비용 | 낮음 (라운드 없음) | 높음 (daemon worker 토큰 + 라운드) |
 | 명령서 형식 | 자체완결(self-contained) prompt | Spawn Prompt 템플릿 + SKILL_DEPTH 포함 |
 
 ---
@@ -39,11 +39,11 @@ Q1. 각 작업이 서로 독립적인가? (다른 작업의 결과 없이 실행
   └─ NO  → teammate (순차 의존성 → SendMessage 필요)
 
 Q2. 작업 간 의견 교환·합의가 필요한가?
-  ├─ YES → teammate (브로드캐스트·토론 필요)
+  ├─ YES → teammate (의견 교환·토론 필요)
   └─ NO  → Q3로
 
 Q3. 동일 에이전트가 반복(≥3회) 교환할 가능성이 있는가?
-  ├─ YES → teammate (G-E Loop / Ralph 루프 포함)
+  ├─ YES → teammate (단 G-E Loop 은 main 이 coder·qa 를 번갈아 부른다: loop-auto.md § G-E Loop 흐름도. Ralph 는 qa-process.md § 4 path)
   └─ NO  → Q4로
 
 Q4. 작업이 단일인가 복수인가?
@@ -59,7 +59,7 @@ Q4. 작업이 단일인가 복수인가?
 |---------|------|------|
 | foo.py, bar.py, baz.py 각자 독립 수정 | parallel-dispatch | 파일 간 의존성 없음, 동시 가능 |
 | 아키텍처 토론 (planner ↔ researcher) | teammate | 상호 의견 교환 필수 |
-| coder 수정 → qa 재검증 → coder 재수정 가능성 | teammate (G-E Loop) | 반복 교환 ≥3회 가능 |
+| coder 수정 → qa 재검증 → coder 재수정 가능성 | 단일 subagent 를 main 이 번갈아 부름 (G-E Loop) | 고침과 재검증을 main 이 중계 (`loop-auto.md`) |
 | scout 1회 파일 탐색 | 단일 subagent | 복수 작업 아님 |
 | foo.py, bar.py 독립 수정 + qa 1회 검증 | parallel-dispatch(coder×2) → qa | 수정은 독립, qa는 이후 단계 |
 | 검색 1회 (searcher) | 단일 subagent | 1회성, 합의 불필요 |
@@ -109,7 +109,7 @@ Q4. 작업이 단일인가 복수인가?
 | 작업 예상 시간 | ≥ 2분/작업 | overhead 손익 분기 — 30초 이하 작업은 직렬이 빠름 |
 | subagent 합산 컨텍스트 | ≤ 메인의 30% | 결과 통합 단계에서 메인 컨텍스트 폭증 방지 |
 
-상한 초과 시: 순차 배치 또는 ralph-loop으로 분할.
+상한 초과 시: 순차 배치로 분할.
 근거: Anthropic "Building Effective Agents" — Parallelization 패턴.
 
 > ⚠ LLM 제어 retry 금지 — 코드 제어 exponential backoff + cap (`error-handling.md` § Retry 정책 참조)
@@ -120,12 +120,9 @@ Q4. 작업이 단일인가 복수인가?
 
 ## § 결과 통합 책임자 (MANDATORY)
 
-호출 주체(spawn한 에이전트)가 통합 책임을 진다:
-- main이 dispatch → main이 통합
-- coder가 dispatch → coder가 통합 후 main 보고
-- qa가 dispatch (ralph) → qa(팀장)가 통합 후 main 보고
+호출 주체(spawn한 에이전트)가 통합 책임을 진다. 호출은 main 만 하므로 통합도 main 이 한다.
 
-> **전제 (소집 실행 주체)**: coder·qa가 "dispatch"하려면 Agent 도구가 있어야 한다 — 이는 **teammate·main 컨텍스트일 때만** 성립한다. 일반 subagent 컨텍스트(Agent 도구 없음)에선 coder·qa가 직접 dispatch 불가 → main에 "parallel-dispatch 적합" 신호로 반환하고 **main이 dispatch + 통합**한다(`rules/agent-routing.md` § "소집"의 실행 주체).
+> **전제 (소집 실행 주체)**: teammate 와 subagent 에는 Agent 도구가 없어 coder·qa가 직접 dispatch 불가 → main에 "parallel-dispatch 적합" 신호로 반환하고 **main이 dispatch + 통합**한다(`rules/agent-routing.md` § "소집"의 실행 주체).
 
 통합 후 보고 형식: "subagent N개 결과: {요약 3줄}, 충돌: {있음/없음}, 통합 결론: {1줄}"
 
@@ -219,10 +216,10 @@ N개 Agent 결과 수신 후 main이 통합하여 사용자에게 보고:
 
 ## 노트
 
-- teammate 간 SendMessage, broadcast, mailbox는 **daemon이 자동 처리** — 사용자 개입 불필요.
+- teammate 간 SendMessage 와 mailbox는 **daemon이 자동 처리** — 사용자 개입 불필요(여럿에게 보낼 때는 이름마다 하나씩 보낸다).
 - 사용자 개입이 필요할 때만 `inputNeededNotifEnabled=true` 알림 자동 발송.
 - Shift+Down은 선택적 확인용 — 필수 조작 아님.
-- parallel-dispatch는 TeamCreate 없이 즉시 실행 → teammate 오버헤드 없음.
+- parallel-dispatch는 `name` 없이 부른다 → teammate 오버헤드 없음.
 
 ## main 추천 패턴 (자율 dispatch 권한 없는 에이전트용)
 
@@ -247,6 +244,8 @@ main이 작업 분석 중 아래 패턴 감지 시 사용자에게 추천:
    진행할까요? (Y/N)
 ```
 
+고르게 하는 것이므로 결정 팝업이 우선이다(CLAUDE.md 원칙 7.5).
+
 → 사용자 Y → main이 직접 Agent N개 dispatch
 → 사용자 N → 순차 실행
 
@@ -265,8 +264,8 @@ parallel-dispatch는 단독 스킬이지만, 아래 다수 호출 기능과 결�
 
 | 기능 | parallel-dispatch 결합 방식 |
 |------|----------------------------|
-| `/discuss` | TeamCreate로 teammate 다수 소집 시, 동일 역할 N명이 독립 의견 작성 필요 → 라운드 시작 단계만 parallel (이후 SendMessage 라운드는 순차) |
-| `TeamCreate` | teammate 자체가 다수 소집 — 독립 작업 phase에서 parallel-dispatch 결합 가능 |
+| `/discuss` | teammate 다수 소집 시, 동일 역할 N명이 독립 의견 작성 필요 → 라운드 시작 단계만 parallel (이후 SendMessage 라운드는 순차) |
+| teammate 소집 | teammate 자체가 다수 소집 — 독립 작업 phase에서 parallel-dispatch 결합 가능 |
 | `workflow` | 워크플로우의 phase가 서로 독립이면 parallel-dispatch로 phase 동시 실행 |
 | `/paper-read` | 사용자가 N편 동시 요청 시 paper-read 본문이 N개 searcher Agent 동시 발사 |
 

@@ -814,6 +814,18 @@ bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/login-expiry-export.sh" >/de
 
 bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/audit-history-autocommit.sh" >/dev/null 2>&1 || true
 
+# WHY: 계보(scripts/lineage.py)는 끝난 날마다 한 번 만든다(intent/2026-10-19-subagent-contribution-lineage.md 개정 1). 어제 파일이 git 에 없을 때만
+# 뒤에서 만들고 커밋하므로, 만들기나 커밋이 실패한 날은 다음 세션이 이어받는다. 위 동기 커밋 뒤에 두어 그 잠금과 부딪히지 않게 한다.
+if [ -f "$CLAUDE_DIR/scripts/lineage.py" ] && [ -d "$USAGE_DIR/session-events" ] && command -v setsid >/dev/null 2>&1 \
+    && ! git -C "$CLAUDE_DIR" ls-files --error-unmatch -- "_audit/lineage/$(hostname -s)/$(date -d yesterday +%F).jsonl" >/dev/null 2>&1; then
+    LN_WRAP=()
+    command -v timeout >/dev/null 2>&1 && LN_WRAP+=(timeout 600)
+    command -v nice >/dev/null 2>&1 && LN_WRAP+=(nice -n 19)
+    # shellcheck disable=SC2016  # $1 은 bash -c 가 받는 인자다
+    setsid nohup ${LN_WRAP[@]+"${LN_WRAP[@]}"} bash -c 'python3 -I "$1/lineage.py" build && bash "$1/audit-history-autocommit.sh" lineage' \
+        lineage "$CLAUDE_DIR/scripts" >> "$MAINT_LOG" 2>&1 < /dev/null &
+fi
+
 [ "$ADDED_NS" -gt 0 ] && printf '%s added_ms=%s\n' "$(date -Is)" "$((ADDED_NS / 1000000))" >> "$MAINT_LOG" 2>/dev/null
 [ "$ISSUES" -eq 0 ] && echo "USAGE OK"
 exit 0

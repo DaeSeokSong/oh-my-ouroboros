@@ -117,7 +117,7 @@ Trust / Feedback / Self-improvement / Critic(근거+예시 역제안) / Self-Ver
 ## 스킬 자동 제안 (MANDATORY)
 직접 실행 금지 → 사용자 질문 먼저. 트리거-스킬 매핑: `rules/prompt-routing.md` Step 2
 - **예외 — `/solve` 자동 적용**: 의견 요청·공동 기획·판단 걸린 미지 질문은 제안 없이 적용(첫 줄 표시). 사실 질문·명확 지시 미적용, "?" 질문엔 사용 여부 1줄 제안, 실행 걸린 건은 § 메타프롬프트 모드 — `skills/solve/SKILL.md`. 하네스 반영을 묻는 링크의 `/link-review` 와 월간 피드백 보고에 잇는 `/harness-audit` 도 묻지 않고 쓴다
-- **자가진화**: T40 → 스킬 신설/편입/룰화, 에이전트 실패(T41)는 같은 원인 3회+ → 개선(산출물=모든 .md, 사용자 확정 뒤). 정본 `rules/mem0-auto.md` §2, 후보 기록 훅 표: README
+- **자가진화**: T40 → 검사·스킬·룰화, 에이전트 실패(T41)는 같은 원인 3회+ → 개선(산출물=모든 .md, 사용자 확정 뒤). 정본 `rules/mem0-auto.md` §2, 후보 기록 훅 표: README
 - **자가개선 가시화 (MANDATORY)**: 피드백 루프 이벤트(T12/T41/T04·T40·bench·감사·knowledge) 발생 턴 말미에 `🔄 [자가개선] <1줄>` 표시, 제안은 결정 항목화(수집형 훅 제외). 후보는 계열 3의 배수 물음 · 월간 보고만 묻는다(일간 보고 없음)
 
 ## 논문 서칭 및 읽기
@@ -127,7 +127,7 @@ Trust / Feedback / Self-improvement / Critic(근거+예시 역제안) / Self-Ver
 - Confluence=`/confluence` 스킬·docs / 연구 기록=`/confluence-research-record` 스킬
 - **프로젝트별 문서 양식 (MANDATORY)**: 문서 작성·수정 전 `~/.claude/doc-formats/<프로젝트>/` 확인 — 등록 양식 필수 준수, 미등록은 부트스트랩 — `rules-lazy/doc-format-registry.md`
   - **★골격 대조 게이트 (MANDATORY — 예외 없음)**: 등록 양식 있으면 페이지 신설·절 구조 변경 전 기계 대조 필수. 실행=main, 검사 출력 원문 인용 없이는 게시 금지 — 동 파일 게이트 6
-- **★Jira 댓글 (MANDATORY — 예외 없음)**: 댓글 작성·수정·그림 넣기(`--figures`)·이슈 파일 첨부(`attach`)는 `~/.claude/scripts/jira_comment.py` 로만 한다(MCP `addOrEditJiraIssueComment`(옛 `addCommentToJiraIssue`)·즉석 curl·python 직접 호출 금지). 순서는 1) 쓰기 직전 `preview` 를 돌려 출력된 형식 절대로 본문을 맞춘다 2) 미리보기를 사용자에게 보여 승인받는다 3) 그 뒤에만 `post`·`update`. compact 뒤 기억에 남은 형식이나 «요청받은 일»이라는 이유로 1)2)를 건너뛰지 않는다 — `skills/commit/SKILL.md` § Jira 댓글 자동 기록
+- **★Jira 댓글 (MANDATORY — 예외 없음)**: 댓글 작성·수정·그림 넣기(`--figures`)·이슈 파일 첨부(`attach`)는 `~/.claude/scripts/jira_comment.py` 로만 한다(회신만 /commit 6번. MCP `addOrEditJiraIssueComment`(옛 `addCommentToJiraIssue`)·즉석 curl·python 호출 금지). 순서는 1) 쓰기 직전 `preview` 를 돌려 나온 형식 절대로 본문을 맞춘다 2) 미리보기를 보여 승인받는다 3) 그 뒤에만 `post`·`update`·회신. compact 뒤 기억에 남은 형식이나 «요청받은 일»이란 이유로 1)2)를 건너뛰지 않는다 — `skills/commit/SKILL.md` § Jira 댓글 자동 기록
 
 ## 단축 명령어
 - **"!"**: 에러 중단 작업을 이전 맥락 그대로 계속

@@ -55,11 +55,10 @@ Subagent spawn은 parent context를 상속하지 않으나, **반환값은 main 
 
 | 반환 유형 | 규칙 (이 표가 단일 정본, 2026-10-17 `agent-routing-mcp.md` 사본을 여기로 합침) |
 |----------|------|
-| 100자 이하 요약 | main 직접 적재 허용 (권장 기본값, 1500자는 상한) |
-| 100자~1500자 | 임시 폴더(`rules/code-execution.md` § 코드 저장 규칙)에 `{agent}_{주제}.md` 저장 후 경로만 반환 |
-| 1500자 초과 | 위와 동일 + 반환 거부(재시도 요청) |
+| 1500자 이하 | 바로 돌려준다 (권장 기본값은 100자 이하 요약, 1500자는 상한). 상세 데이터는 아래 3줄대로 파일 |
+| 1500자 초과 | 임시 폴더(`rules/code-execution.md` § 코드 저장 규칙)에 `{agent}_{주제}.md` 저장 후 경로만 반환 + 반환 거부(재시도 요청) |
 | raw JSON / 로그 원문 | 복사 금지 — 핵심 수치·파일 경로·결론만 추출 |
-| Write 없는 에이전트 (`agents/*.md` 의 tools 에 Write 가 없는 것: qa·reviewer·security·scout·searcher·planner·gitops·citation-verifier) | «100자 초과는 파일 경유» 를 할 수 없으므로 본문 반환 상한(1500자) 안에서 요약해 돌려준다. 저장이 필요하면 main 이 수신 후 저장 |
+| Write 없는 에이전트 (`agents/*.md` 의 tools 에 Write 가 없는 것: qa·reviewer·security·scout·searcher·planner·gitops·citation-verifier) | «상세는 파일 경유» 를 할 수 없으므로 본문 반환 상한(1500자) 안에서 요약해 돌려준다. 저장이 필요하면 main 이 수신 후 저장 |
 
 qa 의 검증 증거 보고(`agents/qa.md` 보고 형식의 명령 원문 · exit code · 출력 발췌)는 이 반환 상한의 예외이고 요약을 맨 앞에 둔다. 증거를 파일로 남길 때는 main 이 수신 후 저장한다.
 
@@ -85,7 +84,7 @@ scout 가 실제로 연 경로가 필요하면 main 이 scout 완료 뒤 `python
 
 | 도구 | 기본 limit | 초과 허용 조건 |
 |------|---------|-------------|
-| `mcp__mem0__get_memories` | limit=10 + filter 필수 | 사용자 명시적 "전체 조회" 요청 |
+| `mcp__mem0__get_memories` | page_size=10 + filter 필수 | 사용자 명시적 "전체 조회" 요청 |
 | `mcp__mem0__search_memories` | limit=5 | 작업 유형별 프로파일(§1.4)이 limit≥5 권장하는 경우만 |
 | `mcp__tavily__tavily_search` | max_results=5 | V02/V05 SOTA·학술 검색 시 10까지 |
 | Bash 명령 출력 | `\| head -30` 파이프 기본 | 사용자가 전체 출력 요청 시 |
@@ -93,7 +92,7 @@ scout 가 실제로 연 경로가 필요하면 main 이 scout 완료 뒤 `python
 (2026-04-19 1M 가드레일 신설)
 
 ## config 파일 관리
-- Hydra config (train.yaml, task/*.yaml)는 세션 초반 **1회만 읽고** 내용 메모
+- Hydra config(`configs/` 또는 `config/` 의 학습 설정 yaml)는 세션 초반 **1회만 읽고** 내용 메모
 - 이후 config 참조 시 재읽기 금지, 메모 내용 활용
 - config 변경 발생 시에만 해당 파일 다시 읽기
 

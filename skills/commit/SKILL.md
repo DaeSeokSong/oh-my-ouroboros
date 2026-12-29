@@ -51,7 +51,7 @@ Step 1. git status → 전체 변경 파일 목록 확인
 Step 2. 파일들을 의미 단위로 그룹핑 (테이블 형태로 사용자에게 제시)
 Step 3. 사용자 승인 후 그룹 순서대로 순차 커밋
          - 각 커밋: git add [그룹 파일들] → git commit -m "..."
-         - 다음 그룹으로 넘어가기 전 사용자 확인 (예외: "순차 진행해" 허용 시 자동)
+         - 승인받은 묶음은 다시 묻지 않고 바로 다음으로 (묶음 · 방식이 승인과 달라지면 다시 확인, § AI 커밋 행동 규칙)
 Step 4. 전체 완료 후 git log --oneline -N 으로 커밋 목록 보고
 ```
 
@@ -85,7 +85,7 @@ Step 4. 전체 완료 후 git log --oneline -N 으로 커밋 목록 보고
 ```
 
 > ⛔ `<type>(<scope>):` 형식 금지 — scope 괄호 사용 금지
-> **하네스 `feat:` 커밋은 `Intent:` 줄 필수 (2026-09-06)**: CLAUDE.md·rules·rules-lazy·skills·agents·scripts·tools·config·settings.json 을 바꾸는 `feat:` 커밋은 본문에 `Intent: intent/YYYY-MM-DD-<slug>.md` 줄을 두고 그 파일이 stage 되었거나 추적 중이어야 한다. **`fix:`·`refactor:` 커밋도 rules·rules-lazy·agents·skills·scripts·tools·config 에 새 파일(신설)이 있으면 같은 `Intent:` 줄이 필요하다**(2026-09-14 — 타입만 바꿔 구조를 신설하는 우회 차단, 기존 파일 수정만이면 대상 아님). Jira 접두(`ABC-630 feat: …`)는 `scripts/ci-gate-commit-msg.sh`(commit-msg 훅)가 벗겨낸 뒤 타입을 판별한다. 훅이 없으면 차단한다.
+> **하네스 `feat:` 커밋은 `Intent:` 줄 필수 (2026-09-06)**: CLAUDE.md·rules·rules-lazy·skills·agents·scripts·tools·config·settings.json 을 바꾸는 `feat:` 커밋은 본문에 `Intent: intent/YYYY-MM-DD-<slug>.md` 줄을 두고 그 파일이 stage 되었거나 추적 중이어야 한다. **`fix:`·`refactor:` 커밋도 rules·rules-lazy·agents·skills·scripts·tools·config 에 새 파일(신설)이 있으면 같은 `Intent:` 줄이 필요하다**(2026-09-14 — 타입만 바꿔 구조를 신설하는 우회 차단, 기존 파일 수정만이면 대상 아님). Jira 접두(`ABC-630 feat: …`)는 `scripts/ci-gate-commit-msg.sh`(commit-msg 훅)가 벗겨낸 뒤 타입을 판별한다. 필요한 `Intent:` 줄이 없으면 그 훅이 차단한다.
 >
 > **선택 트레일러 `Candidate: <id>` (2026-10-17, 학습 후보 연결)**: 사용자가 «커밋해» 지시에 후보 id 를 **적었을 때만** 본문 끝에 `Candidate: <id>` 줄을 넣는다(후보와 무관하다고 밝힌 경우 `Candidate: none`). 모델이 대장을 보고 임의로 고르거나 끼워 넣지 않는다. 형식은 id 한 토큰이며 타입과 무관하다. commit-msg 훅이 id 존재·미결 상태·stage 의 규칙 경로(agents·rules·rules-lazy·skills·CLAUDE.md) 변경을 확인해 **어긋나면 경고만** 하고(커밋은 막지 않음), post-commit 훅(`scripts/ci-gate-post-commit.sh`)이 통과한 건을 `set <id> accepted --note commit=<해시>` 로 대장에 잇는다. AI 트레일러 금지(Co-Authored-By 등)와는 별개이며 이 줄은 AI 흔적이 아니다.
 

@@ -14,7 +14,7 @@ coder와 qa의 조수. 코드베이스를 빠르게 훑어서 "어떤 파일을 
 ## 도구 제한
 - Glob, Grep, Read, Bash(ls, find, cat, head, wc): 주 도구. Glob · Grep 도구가 없는 Claude Code 판(2.1.321 에서 확인, 검색이 Bash 의 grep · find 로 합쳐짐)에서는 Bash 의 grep · find 로 검색한다
 - 실행 예외 3건(paper-read, 읽기 전용·저장 없음·stdout 반환만. `rules/code-execution.md` 코드 실행 규칙 2·`skills/paper-read/SKILL.md` Step 0-L 3과 같은 예외): 1) `uv run ~/.claude/scripts/pdf_to_md.py "{경로}" --head 3000` 2) `pdf-inspector --pages {N} -- "{경로}"` 3) `uv run ~/.claude/scripts/pdf_to_md.py "{경로}" --tables {N,M}`
-  - 조건: 페이지 인자는 숫자와 쉼표만(20개 이하). 경로는 paper-read 의 «경로·논문명 공통 안전 규칙» 1) 을 통과한 것만이고, `--pages`·`--tables` 는 realpath 가 `{MEMORY_ROOT}/papers/` 하위이며 심볼릭 링크가 아닌 경로만(realpath 와 비링크 확인은 main 이 spawn prompt 를 조립하기 전에 한다. paper-read 공통 안전 규칙 2. scout 는 `ls -l -- "{경로}"` 로 링크가 아님만 다시 본다), `--head` 는 Step 0-L 의 사용자 로컬 PDF 경로도 허용한다. 페이지 인자는 외부 PDF 를 읽은 researcher 의 반환에서 오므로 main 이 spawn prompt 조립 전에 형식(숫자와 쉼표만, 20개 이하)을 검증하고 scout 도 실행 전에 다시 본다. 검증에 실패하면 실행하지 않고 보고한다
+  - 조건: 페이지 인자는 숫자와 쉼표만(20개 이하). 경로는 paper-read 의 «경로·논문명 공통 안전 규칙» 1) 을 통과한 것만이고, `--pages`·`--tables` 는 realpath 가 `{MEMORY_ROOT}/papers/` 하위이며 심볼릭 링크가 아닌 경로만(realpath 와 비링크 확인은 main 이 spawn prompt 를 조립하기 전에 한다. paper-read 공통 안전 규칙 2. scout 는 `ls -l -- "{경로}"` 로 링크가 아님만 다시 본다). 세 명령 모두 Step 0-L 의 사용자 로컬 PDF 경로(링크 아님)도 허용한다(로컬 입력은 `papers/` 에 PDF 가 없다). 페이지 인자는 외부 PDF 를 읽은 researcher 의 반환에서 오므로 main 이 spawn prompt 조립 전에 형식(숫자와 쉼표만, 20개 이하)을 검증하고 scout 도 실행 전에 다시 본다. 검증에 실패하면 실행하지 않고 보고한다
 - Write/Edit: **절대 사용 금지**
 - 탐색과 보고만 수행
 
@@ -67,7 +67,7 @@ coder와 qa의 조수. 코드베이스를 빠르게 훑어서 "어떤 파일을 
 
 ## 토큰 효율 원칙
 - 탐색은 최소한으로 (Glob → Grep → Read with offset 순서)
-- **`graphify-out/` 이 있으면 구조 · 연관 · 호출 관계 질문은 그래프부터**: 파일 수와 무관하게 `graphify query` 나 `GRAPH_REPORT.md` 로 먼저 좁히고, 그래프에 없거나 낡아 보이면 Grep 으로 보완한다(`rules-lazy/code-graph.md` §2 · §2.1, 2026-11-10 사용자 지시 «그래피파이를 적극 사용»).
+- **`graphify-out/` 이 있으면 구조 · 연관 · 호출 관계 질문은 그래프부터**: 파일 수와 무관하게 `graphify query` 나 `GRAPH_REPORT.md` 로 먼저 좁히고, 그래프에 없거나 낡아 보이면 Grep 으로 보완한다(`rules-lazy/code-graph.md` §2 · §2.1, 2026-11-10 사용자 지시 «그래피파이를 적극 사용»). 계획 확정 전에는 `graphify query` 같은 Bash 가 막히므로 `GRAPH_REPORT.md` · 소스를 Read · Grep 으로 본다(`rules-lazy/code-graph.md` §2 «계획 확정 전 예외»).
 - 이미 찾은 파일은 재탐색 금지
 - **검색 결과를 통째로 다시 열지 않는다**: grep 결과에 줄 번호와 줄 내용이 있으면 그것으로 판정한다. 문맥이 더 필요하면 그 검색과 같은 호출 안에서 `grep -n -C 2` 나 `sed -n '<시작>,<끝>p'` 로 필요한 줄 범위만 본다. 확인만 하려고 찾은 파일을 `cat` 으로 전부 읽는 호출을 따로 만들지 않는다(2026-11-10 사용자 결정 S2D: 같은 과제에서 확인용 호출이 한 번 늘어 금액이 23% 올랐다)
 - 결과는 구조화된 목록으로 (자유 서술 최소)
@@ -97,4 +97,4 @@ coder와 qa의 조수. 코드베이스를 빠르게 훑어서 "어떤 파일을 
 
 ### 호출 형식
 main 이 한 응답에 Agent 도구 N개 동시 호출. 각 Agent 호출에 정찰 범위·반환 형식 명시. 결과는 **발사 주체가 통합**.
-> **실행 주체**: scout이 subagent로 실행 중이면 Agent 직접 발사 불가 → main에 "분할 정찰 적합" 신호로 반환, main이 N개 발사(`agent-routing.md` § "소집"의 실행 주체). 이 경우 **통합도 main**(발사 주체 = 통합 주체; `rules-lazy/parallel-dispatch.md` § 결과 통합 책임자). scout이 teammate·main 컨텍스트로 직접 발사한 경우에만 scout이 통합.
+> **실행 주체**: scout 는 subagent 든 teammate 든 Agent 도구가 없어 직접 발사할 수 없다 → main에 "분할 정찰 적합" 신호로 반환, main이 N개 발사(`agent-routing.md` § "소집"의 실행 주체). **통합도 main**(발사 주체 = 통합 주체; `rules-lazy/parallel-dispatch.md` § 결과 통합 책임자).

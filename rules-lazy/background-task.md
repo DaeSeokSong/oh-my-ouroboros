@@ -5,6 +5,8 @@
 
 ## § 사전 foreground 검증 (MANDATORY)
 
+> 학습 · 대형 추론 발사는 이 절의 대상이 아니다. Bash background 로 올리지 않고 tmux 창의 `launch-set.sh launch` 로만 올린다(§ main 의 tmux 직접 발사 · § 대기 목록 자동 발사). 이 절은 긴 변환 · 색인처럼 학습이 아닌 명령에 쓴다.
+
 background 실행 전 반드시 동일 명령을 foreground로 먼저 검증한다:
 
 1. `timeout 10 {명령}` 으로 구문·경로·인자 오류 확인
@@ -13,11 +15,11 @@ background 실행 전 반드시 동일 명령을 foreground로 먼저 검증한�
 
 ```
 # ✅ 올바른 흐름
-timeout 10 python3 train.py --phase 1 --dry-run   # foreground 검증
+timeout 10 uv run python3 build_index.py --src <입력 폴더>   # foreground 검증
 → PASS → background 전환
 
 # ❌ 금지 패턴
-python3 train.py &   # 사전 검증 없이 바로 background
+uv run python3 build_index.py --src <입력 폴더> &   # 사전 검증 없이 바로 background
 ```
 
 ## § 1 논리 작업 = 1 Background Task
@@ -42,7 +44,7 @@ background task 생성 전 TaskList로 기존 task를 반드시 확인한다:
 
 > **적용 범위**: 이 절은 Bash 도구의 `run_in_background`·`&` 로 만드는 background task 에 적용한다. tmux 창에서 `launch-set.sh launch` 로 올리는 학습(§ main 의 tmux 직접 발사·§ 대기 목록 자동 발사)은 이 절이 아니라 해당 절의 조건(사용자 발사 지시·목표 표·발사 세트·verify 원문)이 적용되며, 그 경로에서는 범위 한정 인자 유무가 발사를 막지 않는다.
 
-> 관련: `~/.claude/rules/code-execution.md` § 코드 실행 규칙 — "코드 실행은 항상 사용자가 직접 수행"
+> 관련: `~/.claude/rules/code-execution.md` § 코드 실행 규칙. 본 실행은 사용자 직접이 원칙이고 AI 가 실행할 수 있는 것은 그 파일의 예외 목록뿐이다.
 
 ## § 학습 메모리 가드 (MANDATORY — 2026-08-18 사용자 지시)
 
@@ -59,7 +61,7 @@ bash ~/.claude/tools/mem-guard/memguard-run.sh [--high 40G] [--max 56G] [--swap-
 - 같은 검사가 사용자 서비스 cgroup 의 `memory.pressure` `full avg60` 이 `--pressure-max <퍼센트>`(기본 10, 0 이면 끔) 이상이면 거부한다(exit 75). 파일을 못 읽으면 경고만 내고 통과한다. 시험용으로는 환경변수 `MEMGUARD_TEST_ROOT` 하나만 쓰며 켜면 경고 줄이 나온다.
 - 압력은 매분 기록만 하고 알리지 않는다(2026-10-12 사용자 지시). 알림은 메모리로 발사가 거부됐을 때와 판이 강제 종료됐을 때만 온다. `mem-watch.sh` 는 매분 `Pressure=<avg10>/<avg60>%` 를 로그에 남기고 `full avg60` 이 `PRESSURE_LOG_PCT`(기본 15) 이상인 분에 scope 별 상위 5개를 로그에 남긴다. 거부 알림은 `memguard-run.sh` 가 실제 발사 거부(예산·압력) 때 🚫 로 한 번 보낸다(`--preflight-only` 점검은 알리지 않는다). 강제 종료 알림은 `oom-watch.py` 의 💀 과 와쳐의 비정상 종료 알림이다.
 - 와쳐 보고(`train-watcher.sh`): 완료 마커 없이 끝난 판의 보고서·알림에 직전 압력 표본(최근 10개)과 판정 한 줄을 붙인다. `full avg10 ≥ 25` 또는 `avg60 ≥ 15` 표본이 있으면 «메모리 압력 종료(systemd-oomd) 의심, 확정은 sudo journalctl -u systemd-oomd», 없으면 «종료 직전 메모리 압력 낮음», 표본이 없으면 «압력 표본 없음» 이다.
-- **판 수별 GPU 배치 기본값 (2026-10-01 사용자 결정 «결정1. 2) 단 주의 사항을 각 학습세션에 전파»)**: 같은 차수에 올릴 판 수가 GPU 수와 다르면 `tools/train-watcher/placement_table.json` 의 판 수별 배치(DDP 묶음·기종이 다른 카드의 비례 짝 등에 줄 세우기)를 기본으로 쓴다. 판 수가 GPU 수와 같으면 판당 1장이다. 단 아래 주의 사항을 모두 갖춘 프로젝트만 따르고, 못 갖춘 프로젝트는 아래 «빈 GPU 마다 한 판»을 유지한다.
+- **판 수별 GPU 배치 기본값 (2026-10-01 사용자 결정 «결정1. 2) 단 주의 사항을 각 학습세션에 전파»)**: 같은 차수에 올릴 판 수가 GPU 수보다 적으면 `tools/train-watcher/placement_table.json` 의 판 수별 배치(DDP 묶음·기종이 다른 카드의 비례 짝 등에 줄 세우기)를 기본으로 쓴다. 많으면 판당 1장으로 올리고 나머지는 § 대기 목록 자동 발사를 따른다. 판 수가 GPU 수와 같으면 판당 1장이다. 단 아래 주의 사항을 모두 갖춘 프로젝트만 따르고, 못 갖춘 프로젝트는 아래 «빈 GPU 마다 한 판»을 유지한다.
   1. **DDP 준비**: 학습 샘플러가 순위(rank)별로 데이터를 나눠야 한다(DistributedSampler 또는 동등). 준비 여부는 프로젝트마다 다르고 준비된 프로젝트만 `train.env` 의 `DDP_READY=1` 로 선언한다(프로젝트별 현황 경위는 위 경위 노트).
   2. **유효 배치·학습률**: DDP 는 유효 배치가 장치 수만큼 커진다. 학습률 조정(선형 스케일·워밍업)과 정확도를 짧은 판으로 먼저 확인한다. 벤치마크는 시간만 쟀다.
   3. **비교성**: 진행 중인 판은 바꾸지 않고, 한 판 안에서 배치 방식을 바꾸지 않는다. 방식이 바뀐 판과 이전 판을 비교할 때는 표에 경계를 적는다.
@@ -67,8 +69,8 @@ bash ~/.claude/tools/mem-guard/memguard-run.sh [--high 40G] [--max 56G] [--swap-
   5. **표의 가정**: 같은 길이의 판이 동시에 시작할 때의 값이다. 판 길이·도착 시각이 다르면 이득이 줄어든다. BatchNorm 이 있는 모델은 DDP 에서 SyncBN 여부가 결과를 바꿀 수 있다.
   6. **체크포인트·발사**: last.ckpt 매 에폭·top-K 규칙은 그대로다(저장은 순위 0). `launch-set.sh` 에 묶음의 GPU 전부를 `--gpu 3,4` 처럼 준다. 한 GPU 두 판·MPS 는 처리량 이득이 없어 판 > GPU 일 때도 줄 세우기를 쓴다. 줄은 미리 GPU 별로 나누지 않고, 승인된 대기 목록에서 와쳐가 먼저 비는 GPU 에 다음 판을 올린다(§ 대기 목록 자동 발사).
   7. **처리량 기법**: torch.compile·channels_last·fused AdamW 는 방식과 무관하게 약 20% 줄인다. 켤 수 있는 프로젝트는 켜고, 켜기 전후 판은 비교성 경계를 적는다.
-- **GPU 배치 (모든 학습, 2026-09-29 사용자 결정)**: 위 조건을 못 갖춘 프로젝트의 기본은 빈 GPU 마다 한 판이다. 이미 판이 도는 GPU 에 더 올리는 것은 `launch-set.sh` 의 GPU·CPU 사전검사(`gpu_preflight.py`)를 통과할 때만 허용한다. 통과 조건은 네 가지다. 새 판 크기(`--vram-gb`·`--cpu-cores`)를 주어야 하고, 빈 VRAM 이 새 판의 1.1배 이상이어야 하며, 대상 GPU 사용률 60초 평균이 70% 이하여야 하고, 빈 논리 코어가 새 판 코어 + 예비 8 이상이어야 한다. 미달이면 exit 76 으로 발사 전에 거부한다. GPU 번호는 `--gpu`, 없으면 명령의 `RUN_GPU=`·`CUDA_VISIBLE_DEVICES=` 에서 찾고(PCI 순 번호), 그래도 모르면 경고만 한다. 근거: GPU 가 이미 꽉 찬 판 옆에 겹치면 카드 총처리량은 그대로이고 판마다 절반 속도가 된다(09-23 실측 2.49→2.51 it/s). 사용률 문턱은 입출력 대기로 GPU 가 비는 판에만 겹치게 하려는 것이다. 최선 배치는 판 수에 따라 다르다(09-30 3차 벤치마크, 같은 길이 판 동시 시작 가정): 판 6개는 판당 1장 병렬과 DDP 묶음이 동률이고, 판 1~5개와 7개 이상은 DDP 묶음(기종별·기종이 다른 카드의 비례 짝 등)에 줄 세우는 쪽이 8~244% 빠르다. 한 GPU 두 판·MPS 는 GPU 6장 전부에 걸면 줄 세우기보다 느리다. 그래서 10-01 부터 위 «판 수별 GPU 배치 기본값»을 쓴다(조건을 갖춘 프로젝트만). 정본 `tools/train-watcher/placement_table.json`.
-- MemoryMax가 DataLoader **워커만** 죽이면 학습이 크래시 대신 큐 대기 hang이 될 수 있다(기본 timeout=0) — 와쳐의 `--timeout-h`가 이 경우의 안전망이므로 2종 세트를 반드시 함께 쓴다. 근본 완화는 학습 코드의 `DataLoader(timeout=...)` (2026-08-19 Grok 교차 소견, main 검증).
+- **GPU 배치 (모든 학습, 2026-09-29 사용자 결정)**: 위 조건을 못 갖춘 프로젝트의 기본은 빈 GPU 마다 한 판이다. 이미 판이 도는 GPU 에 더 올리는 것은 `launch-set.sh` 의 GPU·CPU 사전검사(`gpu_preflight.py`)를 통과할 때만 허용한다. 통과 조건은 네 가지다. 새 판 크기(`--vram-gb`·`--cpu-cores`)를 주어야 하고, 빈 VRAM 이 새 판의 1.1배 이상이어야 하며, 대상 GPU 사용률 60초 평균이 70% 이하여야 하고, 빈 논리 코어가 새 판 코어 + 예비 8 이상이어야 한다. 미달이면 exit 76 으로 발사 전에 거부한다. GPU 번호는 `--gpu`, 없으면 명령의 `RUN_GPU=`·`CUDA_VISIBLE_DEVICES=` 에서 찾고(PCI 순 번호), 그래도 모르면 경고만 한다. 근거: GPU 가 이미 꽉 찬 판 옆에 겹치면 카드 총처리량은 그대로이고 판마다 절반 속도가 된다(09-23 실측 2.49→2.51 it/s). 사용률 문턱은 입출력 대기로 GPU 가 비는 판에만 겹치게 하려는 것이다. 최선 배치는 판 수에 따라 다르다(09-30 3차 벤치마크, 같은 길이 판 동시 시작 가정): 판 6개는 판당 1장 병렬과 DDP 묶음이 동률이고, 판 1~5개와 7개 이상은 DDP 묶음(기종별·기종이 다른 카드의 비례 짝 등)에 줄 세우는 쪽이 8~244% 빠르다. 한 GPU 두 판·MPS 는 GPU 6장 전부에 걸면 줄 세우기보다 느리다. 그래서 10-01 부터 판 < GPU 일 때 위 «판 수별 GPU 배치 기본값»을 쓴다(조건을 갖춘 프로젝트만). 정본 `tools/train-watcher/placement_table.json`.
+- MemoryMax가 DataLoader **워커만** 죽이면 학습이 크래시 대신 큐 대기 hang이 될 수 있다(기본 timeout=0) — 와쳐의 `--timeout-h`가 이 경우의 안전망이므로 메모리 가드와 와쳐를 반드시 함께 쓴다. 근본 완화는 학습 코드의 `DataLoader(timeout=...)` (2026-08-19 Grok 교차 소견, main 검증).
 - preflight 거부(exit 75)가 나오면 임의로 예산을 올려 우회하지 말고 사용자에게 보고(무엇이 얼마나 부족한지 수치 포함).
 - user 위임이 없는 서버에서 exit 77이 나오면 관리자 조치(Delegate=memory) 안내가 출력된다 — 그대로 사용자에게 전달.
 - 스크립트 헤더가 인자·종료 코드의 정본. 검증: 2026-08-18 실측(강제 적용·거부 케이스 모두 확인).
@@ -154,7 +156,7 @@ bash ~/.claude/tools/mem-guard/memguard-run.sh [--high 40G] [--max 56G] [--swap-
 
 ## § 학습 목표 표 (HARD GATE — 2026-08-28 사용자 지시)
 
-학습·대형 추론 발사 명령서(`launch-set.sh launch` 기본형·pool 런처·개별 발사 전부)를 출력하기 **직전**에 아래 표를 먼저 쓴다. 표가 없는 발사 명령서는 미완성이라 출력하지 않는다(2종 세트와 같은 급).
+학습·대형 추론 발사 명령서(`launch-set.sh launch` 기본형·pool 런처·개별 발사 전부)를 출력하기 **직전**에 아래 표를 먼저 쓴다. 표가 없는 발사 명령서는 미완성이라 출력하지 않는다(메모리 가드와 와쳐와 같은 급).
 
 > **집행 주체는 main의 "명령서 출력 금지"다.** PreToolUse 훅 `train-launch-warn.sh`는 학습 발사 명령을 감지해도 경고만 출력하고 차단하지 않는다(2026-09-13 사용자 결정 «경고만» 유지. 훅으로 승격하는 안은 보류). 이 절의 HARD GATE는 그래서 훅이 아니라 main이 스스로 명령서를 내지 않는 것으로 성립한다. main 이 직접 발사할 때(§ main 의 tmux 직접 발사)도 같다. 표를 사용자에게 먼저 보이지 않았으면 발사하지 않는다.
 
@@ -175,7 +177,7 @@ bash ~/.claude/tools/mem-guard/memguard-run.sh [--high 40G] [--max 56G] [--swap-
 AI 모델 학습이 발사되면(사용자 직접 발사 포함) **와쳐를 부착**한다 — 템플릿: `~/.claude/tools/train-watcher/train-watcher.sh` (재사용 표준, 프로젝트 복제 금지·인자로 재사용).
 
 - 동작: 학습 PID 감시 → 종료 시 로그 완료 마커 확인 → **test eval 자동 실행** → 최종 보고(markdown 표 포함) 저장 + **ntfy로 사용자 알림**. 마커가 없으면(비정상 종료 의심) eval을 돌리지 않고 알림만 한다.
-- **2종 세트 표준 발사 시퀀스 (2026-08-19 실측 검증)** — memguard의 exec 체인 덕에 백그라운드 발사 직후 `$!`가 그대로 학습 프로세스 PID로 유지된다(nohup→memguard-run→systemd-run --scope 전부 fork 없는 exec, scope 검증 완료):
+- **메모리 가드와 와쳐의 표준 발사 시퀀스 (2026-08-19 실측 검증)** — memguard의 exec 체인 덕에 백그라운드 발사 직후 `$!`가 그대로 학습 프로세스 PID로 유지된다(nohup→memguard-run→systemd-run --scope 전부 fork 없는 exec, scope 검증 완료):
   ```bash
   # 기본형 (2026-08-25 — 증거 파일까지 한 번에):
   bash ~/.claude/tools/train-watcher/launch-set.sh launch --name {슬러그} --log train.log \
@@ -193,7 +195,12 @@ AI 모델 학습이 발사되면(사용자 직접 발사 포함) **와쳐를 부
 - 과거 실사고 3건(pipefail+grep -q SIGPIPE 오판·ps|grep self-match·크래시를 완료로 오판해 epoch3 eval)이 스크립트 설계 제약 1~4로 인코딩돼 있다 — 수정 전 헤더 필독.
 - **부착 증거 게이트 (HARD GATE — 2026-08-25 승격, 같은 날 구조화)**: 세션이 와쳐 부착을 잊는 사고가 반복돼 두 지점에서 차단한다. Codex·Grok 교차감사(2026-08-25)가 "채팅에 적은 PID는 위조·오판 가능(살아있는 무관 PID·`kill -0 $$`·옛 로그, 표준 시퀀스에 WATCHER_PID 캡처도 없음)"을 지적해 증거를 **스크립트 산출물**로 바꿨다.
   1. **명령서 작성 시점**: 학습·대형 추론 발사 명령서의 기본형은 `~/.claude/tools/train-watcher/launch-set.sh launch --name … --log … --done-regex … --eval-cmd … --title … -- {학습 명령}`(memguard+와쳐 동시 기동 + `<뿌리>/.scratch/launch/launch-state-{슬러그}.json`에 nonce·PID·/proc argv 기록). 손으로 풀어 쓴 nohup 시퀀스 명령서는 허용하지 않는다(미완성이라 출력하지 않는다). 러너 스크립트(`scripts/runners/LAUNCH_*.md` 관례 포함) 신설·수정 시 동일.
-  2. **발사 보고 시점**: "발사 완료" 보고에는 `bash ~/.claude/tools/train-watcher/launch-set.sh verify <state 경로>`(기본 `<뿌리>/.scratch/launch/launch-state-{슬러그}.json`)의 **출력 원문**(state 권한·host·boot_id·학습 PID 생존·starttime·exe·memguard scope·expect 패턴·와쳐 PID 생존·starttime·argv·감시 대상·로그 nonce, **판정 항목(chk) 전부 ✅** — `⚠` 로 찍히는 참고 항목(**학습(train) argv sha·expect 토큰**만 — setproctitle 로 바뀔 수 있어 판정 제외)은 그대로 첨부하되 PASS 조건이 아니다. **와쳐 argv sha256·와쳐 스크립트 실경로·와쳐 exe는 `chk` 항목**이라 ❌면 FAIL이다(8라운드 렌즈3: "argv sha는 참고"를 와쳐까지 확대 해석하는 오판 차단). 항목 목록의 정본은 스크립트 `cmd_verify`)을 첨부한다. 발사 명령서에는 `--expect '{학습 스크립트 패턴}'`이 필수다(더미 명령으로 PASS 받는 경로 차단). 채팅에 적은 PID 숫자·`kill -0` 결과·watcher.log 첫 줄 인용은 증거로 인정하지 않는다. VERIFY FAIL이면 완료 선언 금지(완료 게이트 원칙 6의 학습 특수화). 사용자가 직접 발사한 경우도 세션이 verify를 돌려 확인하고, state 파일이 없으면 와쳐 재부착 명령서를 낸다(학습 프로세스는 건드리지 않음). **증거의 한계(4라운드 검수 정직 표기)**: `--expect`는 argv **토큰 전체** 일치이며 호출자가 패턴과 더미 명령을 함께 정하면 통과할 수 있고, verify는 자기 state의 사후 재확인이라 손으로 쓴 state를 판별하지 못한다. 그래서 정본은 **사용자 터미널의 launch 출력 원문(LAUNCHED + VERIFY 블록)**이고(main 이 발사했으면 그 tmux 창의 `tmux capture-pane -p` 원문), 세션의 verify 출력은 그 뒤 생존 재확인이다. 발사 보고에는 `--expect` 값과 argv(masked) 줄이 실제 학습 스크립트를 가리키는지 main이 눈으로 대조한 결과를 한 줄 적는다.
+  2. **발사 보고 시점**: "발사 완료" 보고에는 `bash ~/.claude/tools/train-watcher/launch-set.sh verify <state 경로>`(기본 `<뿌리>/.scratch/launch/launch-state-{슬러그}.json`)의 **출력 원문**(state 권한·host·boot_id·학습 PID 생존·starttime·exe·memguard scope·expect 패턴·와쳐 PID 생존·starttime·argv·감시 대상·로그 nonce, **판정 항목(chk) 전부 ✅** — `⚠` 로 찍히는 참고 항목(**학습(train) argv sha·expect 토큰**(setproctitle 로 바뀔 수 있어 판정 제외)과 **intent · design_review** 기록만)은 그대로 첨부하되 PASS 조건이 아니다. **와쳐 argv sha256·와쳐 스크립트 실경로·와쳐 exe는 `chk` 항목**이라 ❌면 FAIL이다(8라운드 렌즈3: "argv sha는 참고"를 와쳐까지 확대 해석하는 오판 차단). 항목 목록의 정본은 스크립트 `cmd_verify`)을 첨부한다. 발사 명령서에는 `--expect '{학습 스크립트 패턴}'`이 필수다(더미 명령으로 PASS 받는 경로 차단). 채팅에 적은 PID 숫자·`kill -0` 결과·watcher.log 첫 줄 인용은 증거로 인정하지 않는다. VERIFY FAIL이면 완료 선언 금지(완료 게이트 원칙 6의 학습 특수화). 사용자가 직접 발사한 경우도 세션이 verify를 돌려 확인한다. state 파일이 없으면 `reattach` 를 쓸 수 없으므로 아래 «수동 와쳐 부착» 명령을 낸다(학습 프로세스는 건드리지 않음). **증거의 한계(4라운드 검수 정직 표기)**: `--expect`는 argv **토큰 전체** 일치이며 호출자가 패턴과 더미 명령을 함께 정하면 통과할 수 있고, verify는 자기 state의 사후 재확인이라 손으로 쓴 state를 판별하지 못한다. 그래서 정본은 **사용자 터미널의 launch 출력 원문(LAUNCHED + VERIFY 블록)**이고(main 이 발사했으면 그 tmux 창의 `tmux capture-pane -p` 원문), 세션의 verify 출력은 그 뒤 생존 재확인이다. 발사 보고에는 `--expect` 값과 argv(masked) 줄이 실제 학습 스크립트를 가리키는지 main이 눈으로 대조한 결과를 한 줄 적는다.
+  - **수동 와쳐 부착** (state 파일이 없거나 `status=rejected` 라 `reattach` 가 거부되는 판): 발사 명령서가 아니라 도는 학습에 와쳐만 붙이는 명령이다. 그 판의 `<접두><GPU 번호>` 세션 창에서 실행한다. `--pid` · `--log` · `--done-regex` · `--eval-cmd` 가 필수이고 완료 마커가 다른 로그에 찍히면 `--done-log` 를 더한다.
+    ```
+    bash ~/.claude/tools/train-watcher/train-watcher.sh --pid <학습 PID> --log <학습 로그> --done-regex '<완료 마커>' --eval-cmd '<eval 명령>' --title <슬러그>
+    ```
+    이 길은 state 를 만들지 않아 `verify` 증거가 없다. 그래서 «발사 완료» 라고 하지 않고 «와쳐만 붙임(verify 증거 없음)» 이라고 적는다. 완료 마커가 남는 로그 파일이 없는 판은 와쳐가 완료를 판정하지 못하므로 붙이지 않고 사용자에게 알린다.
 
 ## § 학습 세션·체크포인트 배치 (HARD GATE — 2026-09-13 사용자 지시, 예외 없음)
 
@@ -255,8 +262,8 @@ AI 모델 학습이 발사되면(사용자 직접 발사 포함) **와쳐를 부
   tmux has-session -t <접두>N 2>/dev/null || tmux new-session -d -s <접두>N -c <프로젝트 루트>   # N = GPU 번호
   tmux send-keys -t <접두>N 'bash ~/.claude/tools/train-watcher/launch-set.sh launch --name … --log run.log [--done-log <프로젝트 로그 글롭>] … -- <학습 명령>' Enter
   ```
-  같은 GPU 의 둘째 판부터는 `tmux new-window -d -t <접두>N: -c <프로젝트 루트>` 로 창을 만들고 `-t <접두>N:<창 번호>` 로 보낸다(`tmux new-window` 가 권한 규칙에 막히면 다시 시도하지 않고 사용자에게 올린다). 이미 있는 세션을 쓸 때는 `tmux capture-pane -p -t <세션>` 으로 창이 유휴인지 먼저 본다. 도는 판 위에 키를 보내지 않는다. 완료 마커가 표준출력으로 찍히는 프로젝트는 `--done-log` 를 반드시 준다(§ 학습 세션 «launch-set.sh 의 창 발사 출력 배치»).
-- **발사 완료 증거**: 발사 뒤 `tmux capture-pane -p -t <접두>N` 으로 창의 LAUNCHED·VERIFY 블록 원문을 읽는다. 따로 `launch-set.sh verify <state>` 도 돌려 원문을 보고에 붙인다. 학습이 발사 확인보다 먼저 막대를 그리기 시작하면 창의 VERIFY 블록 사이에 막대 줄이 섞일 수 있으니, 이때는 따로 돌린 verify 원문이 정본이다. 창에 학습 로그가 실제로 흐르는지도 같은 방법으로 확인한다(화면 공백 금지). 셋 중 하나라도 없으면 «발사 완료»라고 말하지 않는다.
+  같은 GPU 의 둘째 판부터는 `tmux new-window -d -t <접두>N: -c <프로젝트 루트>` 로 창을 만들고 `-t <접두>N:<창 번호>` 로 보낸다(`tmux new-window` 가 권한 규칙에 막히면 다시 시도하지 않고 사용자에게 올린다). 이미 있는 세션을 쓸 때는 `tmux capture-pane -p -t <접두>N:<창 번호>` 로 보낼 창이 유휴인지 먼저 본다. 도는 판 위에 키를 보내지 않는다. 완료 마커가 표준출력으로 찍히는 프로젝트는 `--done-log` 를 반드시 준다(§ 학습 세션 «launch-set.sh 의 창 발사 출력 배치»).
+- **발사 완료 증거**: 발사 뒤 `tmux capture-pane -p -t <접두>N:<창 번호>` 로 보낸 그 창(창이 하나뿐이면 `<접두>N`)의 LAUNCHED·VERIFY 블록 원문을 읽는다. 따로 `launch-set.sh verify <state>` 도 돌려 원문을 보고에 붙인다. 학습이 발사 확인보다 먼저 막대를 그리기 시작하면 창의 VERIFY 블록 사이에 막대 줄이 섞일 수 있으니, 이때는 따로 돌린 verify 원문이 정본이다. 창에 학습 로그가 실제로 흐르는지도 같은 방법으로 확인한다(화면 공백 금지). 셋 중 하나라도 없으면 «발사 완료»라고 말하지 않는다.
 - **여전히 사용자 몫**: 도는 학습을 멈추거나 죽이는 일(사용자 지시가 있을 때만 main 이 한다. 발사 권한에 딸려 오지 않는다), 체크포인트 원격 이동·삭제, 데이터 변경·전처리, 환경 변경(`uv add` 등), 배포, push·pull.
 - **훅**: `scripts/train-launch-warn.sh` 는 계속 경고만 낸다. 허가는 Claude Code 권한 설정이 맡고 훅은 허가를 주지 않는다.
 - **전제 조건: 사용자가 넣는 권한 규칙 (2026-09-29 실측)**: 이 문서만으로는 발사가 안 된다. 자동 모드 분류기는 `tmux send-keys` 발사를 «[Auto-Mode Bypass]» 로 막고, 세션이 허용 규칙을 스스로 넣으려는 시도도 같은 사유로 막는다. 사용자가 `~/.claude/settings.json` 의 `permissions.allow` 에 tmux 발사 규칙을 직접 넣어야 통과한다. 막히면 main 은 다른 도구·분할·따옴표로 다시 시도하지 않는다. 사용자에게 넣을 규칙을 보여 주고 멈춘다. 2026-09-29 사용자가 넣은 규칙(넓은 쪽 선택): `Bash(tmux new-session *)` · `Bash(tmux send-keys *)` · `Bash(tmux capture-pane *)` · `Bash(bash ~/.claude/tools/train-watcher/launch-set.sh *)`. 같은 날 시험 창에서 새 창·키 보내기·화면 읽기·창 안 `launch-set.sh`·직접 `launch-set.sh` 다섯 경로가 모두 통과했다. 보내는 문장 안의 `$((…))` 같은 셸 전개는 하네스 쓰기 검사 훅이 따로 막으니 발사 문장은 평범하게 쓴다.

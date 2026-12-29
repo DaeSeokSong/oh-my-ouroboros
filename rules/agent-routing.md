@@ -36,18 +36,18 @@ sub-agent spawn 전 R(심문)·L(검증) 2-렌즈 통과 후 분해·라우팅 �
 | 조건 | 사용 도구 |
 |------|-----------|
 | 단독 작업, 결과만 반환(단방향) | `Agent(subagent_type=...)` |
-| 팀원 간 SendMessage 교환·토론·Cross-Watch | `TeamCreate` → `Agent(team_name=..., name=...)` (먼저 기존 팀 확인, /discuss 프로토콜 준수) |
+| 팀원 간 SendMessage 교환·토론·Cross-Watch | `Agent(subagent_type=..., name=...)` (기존 팀원 확인, /discuss 프로토콜 준수) |
 
-> ⚠️ **금지**: TeamCreate로 팀 생성 후 `Agent(subagent_type=..., team_name 없이)` 호출
-> → teammate가 아닌 독립 subagent 생성 → SendMessage 불가 → 교류 단절
+> ⚠️ **금지**: 토론 팀원을 `name` 없이 호출 → 독립 subagent 생성 → 팀원 간 교류 단절
+> 팀 생성·삭제는 없다(`team_name` 무시됨). 끝나면 main 이 TaskStop
 
-> **새 세션에 일 맡기기 금지 (사용자 지시)**: 세션은 일을 맡기려고 새 Claude 세션을 띄우지 않는다(`claude --bg` · `-p` · `run`, Agent `isolation: "remote"`, RemoteTrigger, Notion spawn-session, 빈 세션에 SendMessage 로 일 주기). 작업은 이 세션 안의 Agent(subagent) · TeamCreate(teammate) 로 한다. 이미 떠 있는 피어 세션에 SendMessage 로 연락하는 것은 종전대로다. 예외는 `agent-routing-mcp.md` § 새 세션 금지 실측·예외 범위에 열거된 것뿐이다(띄우기 전에 그 절과 대조).
+> **새 세션에 일 맡기기 금지 (사용자 지시)**: 세션은 일을 맡기려고 새 Claude 세션을 띄우지 않는다(`claude --bg` · `-p` · `run`, Agent `isolation: "remote"`, RemoteTrigger, Notion spawn-session, 빈 세션에 SendMessage 로 일 주기). 작업은 이 세션 안의 Agent(subagent · teammate) 로 한다. 이미 떠 있는 피어 세션에 SendMessage 로 연락하는 것은 종전대로다. 예외는 `agent-routing-mcp.md` § 새 세션 금지 실측·예외 범위에 열거된 것뿐이다(띄우기 전에 그 절과 대조).
 
 > **SendMessage 전 ListAgents 확인 (MANDATORY)**: teammate·subagent·타 세션으로 **main 세션 밖과 소통**할 때(SendMessage 호출 직전) `ListAgents`로 정확한 주소(name)를 확인한다 — 상세·경계: `rules-lazy/agent-routing-mcp.md` § SendMessage 전 ListAgents 확인.
 
 > **Codex 위임 게이트 (MANDATORY — 사용자 주권)**: 작업 사이클(사용자 프롬프트→최종 보고)당 1회 모델·effort 질문. 생략은 **이번 요청문의 글자**에 명시된 경우만. Grok 동일 — 정본 `rules-lazy/codex-model-gate.md` §2.1 의 «사이클당 1회 게이트» 소절
 
-> **"소집"의 실행 주체**: "searcher 소집" 류는 **main에 소집 요청**(BLOCKED/NEEDS_CONTEXT 반환)을 뜻하며, 직접 spawn은 teammate·main만 가능.
+> **"소집"의 실행 주체**: "searcher 소집" 류는 **main에 소집 요청**(BLOCKED/NEEDS_CONTEXT 반환)을 뜻하며, 직접 spawn은 main만 가능(teammate 도 불가).
 
 ## Spawn prompt 5요소 강제 (MANDATORY)
 
@@ -82,7 +82,7 @@ sub-agent spawn 전 R(심문)·L(검증) 2-렌즈 통과 후 분해·라우팅 �
 | 7 | Figure/다이어그램/TikZ/시각화 | **main 이 `/figure` 스킬로** (호출 전 그릴 주체와 그림 안 글자 언어(영어 · 한글)를 결정 팝업으로: figure 스킬 · Codex 이미지 생성 · Grok · 연결된 다른 에이전트, mod 가 막음. 수치 그래프·표는 글자 언어만 묻고 코드로) | researcher (내용 검수) |
 | 8 | Confluence/Jira/문서 | **docs** | — |
 | 8.5 | git commit/branch/diff/log/stash | **gitops** | — |
-| 9 | "토론", "검토", "타당성", "비교 분석" | **TeamCreate** → teammate spawn | /discuss 스킬 + Spawn Prompt 템플릿 준수 |
+| 9 | "토론", "검토", "타당성", "비교 분석" | **teammate** spawn(`name` 붙임) | /discuss 스킬 + Spawn Prompt 템플릿 준수 |
 | 10 | 단순 질문/대화/메모리 | **main 직접** | — |
 
 ## 라우팅 적용 방식
@@ -94,7 +94,7 @@ sub-agent spawn 전 R(심문)·L(검증) 2-렌즈 통과 후 분해·라우팅 �
 ## 토론(discuss) 방식 — teammate 소집
 
 소집 상세 기준: `/discuss` 스킬 참조
-TeamCreate 전 필수 조건: 컨텍스트 < 50%, 예상 라운드 ≤ 3, SKILL_DEPTH=0 — 미충족 시 전원 subagent 모드
+teammate 소집 전 필수 조건: 컨텍스트 < 50%, 예상 라운드 ≤ 3, SKILL_DEPTH=0 — 미충족 시 전원 subagent 모드
 
 ## 스킬 자율 호출 공통 규칙 (요약 — 상세: `rules-lazy/skill-autonomy.md`)
 
@@ -105,4 +105,4 @@ TeamCreate 전 필수 조건: 컨텍스트 < 50%, 예상 라운드 ≤ 3, SKILL_
 
 ## 구현 후 계획-대비 검수 게이트 (MANDATORY)
 
-계획된 스펙이 있는 **비자명 구현**은 머지·발사·**결론 확정 전** **독립 검수**(로스터: 3렌즈+수치반증 qa) 필수 — coder·main 자기선언 금지, 편차는 수정 후 재검수. **외부 기법은 채택 전 main 2문항**(레버·부호) 미답시 보류→검수. **검수 반박은 3줄+실패 예시·실증 경로가 있을 때만 차단**, 미달·과대주장=비차단. 로스터·2문항·반박 형식·생략 기준·6-Gate 관계: `rules-lazy/qa-process.md` § 계획-대비 검수.
+계획된 스펙이 있는 **비자명 구현**은 머지·발사·**결론 확정 전** **독립 검수**(3렌즈+해당 유형 행) 필수 — coder·main 자기선언 금지, 편차는 고쳐 재검. **외부 기법은 채택 전 main 2문항**(레버·부호) 미답시 보류→검수. **검수 반박은 3줄+실패 예시·실증 경로가 있을 때만 차단**, 미달·과대주장=비차단. 로스터·2문항·반박 형식·생략 기준·6-Gate 관계: `rules-lazy/qa-process.md` § 계획-대비 검수.

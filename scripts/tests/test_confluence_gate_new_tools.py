@@ -254,7 +254,7 @@ def test_review_skeleton_and_style_deny_without_consuming(e, tool):
     assert e.unused(*args)
     e.hook(tool, {**ti, "body": body(dash)})
     assert e.unused(*args)
-    assert "문체 3규칙 위반" in e.hook(tool, {**ti, "body": body(dash)}, "korean-style-gate.sh")
+    assert "문체 규칙 위반" in e.hook(tool, {**ti, "body": body(dash)}, "korean-style-gate.sh")
     assert e.hook(tool, ti) is None
 
 
@@ -266,7 +266,7 @@ def test_style_gate_denies_a_body_it_cannot_read(e, bad):
 def test_style_gate_reads_format_and_ignores_calls_without_body(e):
     assert e.hook(UPDATE, updated(body=...), "korean-style-gate.sh") is None
     md = "# 제목\n\n이 문장은 — 중간에 대시가 있다.\n"
-    assert "문체 3규칙 위반" in e.hook(UPDATE, updated(body=body(md, format="markdown")), "korean-style-gate.sh")
+    assert "문체 규칙 위반" in e.hook(UPDATE, updated(body=body(md, format="markdown")), "korean-style-gate.sh")
 
 
 @pytest.mark.parametrize("action", ["exit 5", "exit 0"])
@@ -370,7 +370,7 @@ def test_denials_with_a_very_long_reason_survive(e):
     long_word = "<p>이 문장은 — 대시가 있다.</p><p>한글 " + "A" * 200_000 + "는 값이다.</p>"
     for tool, ti in ((UPDATE, updated(body=body(long_word))), (OLD_UPDATE, {"pageId": "11", "contentFormat": "html", "body": long_word})):
         reason = e.hook(tool, ti, "korean-style-gate.sh")
-        assert reason and reason.startswith("★한국어 문체 3규칙 위반") and len(reason) > 200_000 and reason.endswith("같은 게이트).")
+        assert reason and reason.startswith("★한국어 문체 규칙 위반") and len(reason) > 200_000 and reason.endswith("같은 게이트).")
     e.approve("page=8000001 · 알림=notify · 버전 설명=«긴 형식»")
     reason = e.hook(OLD_UPDATE, {"pageId": "8000001", "versionMessage": "긴 형식", "contentFormat": "x" * 200_000, "body": BODY})
     assert reason and reason.startswith("[골격 게이트 차단] 본문 형식(contentFormat)이 «xxx")

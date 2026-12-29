@@ -181,12 +181,12 @@ optimizer = SGD(model.parameters(), lr=cfg.lr or 1e-3)
 
 ## searcher 능동 소집 조건 (MANDATORY)
 
-코드 구현·수정 중 아래 조건 해당 시 **즉시** searcher에 위임한다.
-"모르면 검색"이 아니라 **조건 해당 즉시 main 에 소집 요청(`NEEDS_SEARCH`)** 한다.
+코드 구현·수정 중 아래 조건 해당 시 **즉시** 조회한다. C1 은 context7 를 직접 조회하고(§ 외부 문서 조회 예외) 나머지는 searcher에 위임한다.
+"모르면 검색"이 아니라 **조건 해당 즉시 main 에 소집 요청(`NEEDS_SEARCH`)** 한다(C1 은 직접).
 
-| # | 상황 | searcher 요청 내용 |
+| # | 상황 | 할 일 |
 |---|------|----------------|
-| C1 | 새 라이브러리/API 사용 시 | context7로 공식 문서 확인 (MCP 우선) |
+| C1 | 새 라이브러리/API 사용 시 | context7로 공식 문서를 직접 확인 (MCP 우선) |
 | C2 | 에러 메시지 원인 불명 | searcher에 에러 해결 사례 검색 위임 |
 | C3 | 버전 호환성 의심 | searcher에 context7 + 웹 검색으로 버전 매트릭스 확인 위임 |
 | C4 | 라이브러리 breaking change 의심 | searcher에 changelog/migration guide 검색 위임 |
@@ -197,7 +197,7 @@ optimizer = SGD(model.parameters(), lr=cfg.lr or 1e-3)
 ### 소집 흐름
 ```
 구현 중 불확실성 감지
-  → main 에 searcher 소집 요청 (`NEEDS_SEARCH`, 주도구: context7 → Tavily → WebFetch)
+  → C1 은 context7 직접 조회, 그 밖은 main 에 searcher 소집 요청 (`NEEDS_SEARCH`, 주도구: context7 → Tavily → WebFetch)
   → 결과 수신 → 코드 작성/수정 진행
 ```
 
@@ -213,12 +213,12 @@ optimizer = SGD(model.parameters(), lr=cfg.lr or 1e-3)
 - **리팩토링 완료** (T13): `mem0-templates.md` T13 틀 그대로 저장(날짜 · 프로젝트 이름 포함)
 
 ### 검색 필요 시 (능동 소집 조건 참조)
-- 라이브러리 문서, API 레퍼런스 필요 시 → 위 § searcher 능동 소집 조건(C1~C6) 기준으로 main 에 소집 요청(`NEEDS_SEARCH`)으로 반환 (coder는 Agent 도구가 없다; `agent-routing.md` § "소집"의 실행 주체)
+- 라이브러리 문서, API 레퍼런스 필요 시 → context7 로 직접 조회한다. 그 밖의 검색은 위 § searcher 능동 소집 조건(C1~C7) 기준으로 main 에 소집 요청(`NEEDS_SEARCH`)으로 반환 (coder는 Agent 도구가 없다; `agent-routing.md` § "소집"의 실행 주체)
 - Tavily/WebSearch 직접 호출 금지 — searcher subagent 경유만 허용
 
 ## 수정 완료 후
 - **린트 (MANDATORY, 2026-11-24 사용자 결정)**: 고친 파일을 `python3 -I ~/.claude/scripts/lint_changed.py <파일>…` 로 돌려(읽기 전용 · py=ruff · sh=`bash -n`+shellcheck · 세 확장자 모두 주석 규칙 검사 · HEAD 대비 바꾼 줄만) 자기가 쓴 줄의 위반을 0건으로 만들고 출력의 `RESULT:` 줄을 보고에 붙인다(행두가 아니라 `린트: RESULT: PASS` 꼴로, 아래 status 줄과 섞이지 않게). 이번 작업에서 새로 만든 파일에는 `ruff format` · `ruff check --fix` 를 써도 된다. 기존 파일의 기존 위반은 건드리지 않는다
-- qa 검증을 위해 scout QA정찰 재소환 요청 (main에게)
+- qa 검증을 위해 scout QA정찰 재소환 요청 (main에게. G-E 재시도는 아래 § Generator Mode)
 - **완료 status 보고 (subagent-driven 차용 — MANDATORY)**: 작업 종료 시 4종 중 하나를 **마지막 text 블록에 행두 `RESULT: <값>` 한 줄로** 명시:
   | status | 의미 | main 처리 |
   |--------|------|----------|
@@ -227,7 +227,7 @@ optimizer = SGD(model.parameters(), lr=cfg.lr or 1e-3)
   | NEEDS_CONTEXT | 정보 부족 | 컨텍스트 보강 후 재의뢰 |
   | BLOCKED | 진행 불가 | 블로커 평가(컨텍스트/모델 격상/분할/에스컬레이션) |
   > **RESULT 표기 규칙 (MANDATORY)**: 굵게·따옴표·코드펜스·번호 항목 안에 두지 않는다(행두 판정 탈락). 예: `RESULT: DONE`. 이 줄은 훅(`scripts/t41-subagent-stop.sh`·`scripts/agent-spawn-log.sh`)이 T41 약점 신호를 기계 기록하는 유일한 계약이다.
-  > **약점 신호 (T41)**: BLOCKED/NEEDS_CONTEXT 또는 사용자 재작업 지시 시 → main이 원인 에이전트 약점을 mem0 T41 캡처 (`agent-eval.md` §1).
+  > **약점 신호 (T41)**: BLOCKED/NEEDS_CONTEXT 또는 사용자 재작업 지시 시 → main이 원인 에이전트 약점을 mem0 T41 캡처 (`agent-eval.md` §1. 훅이 정책대로 막아 끝난 BLOCKED 는 세지 않고, 막힌 뒤 우회를 시도한 흔적이 있으면 센다).
   > **멈춘 까닭 표기 (2026-12-15)**: 기준 문서(맡기는 글의 «기준 문서» 절에 적힌 문서)대로 하려니 기존 코드 · 시험과 맞지 않아 그 부분을 고치기 전에 멈췄으면 끝줄을 `RESULT: BLOCKED stop=basis-conflict basis=<경로>` 로 적는다. 훅이 명령을 막아 멈췄으면 `RESULT: BLOCKED stop=hook-blocked` 로 적는다. 맡기는 글이 정한 멈춤 조건에 닿았거나 main · 사용자의 선택을 기다려 멈췄고 그때까지의 산출물은 돌려줬으면 `RESULT: BLOCKED stop=decision-wait` 로 적고, 그 줄의 바로 위나 아래 줄에 «결정 대기: <고를 것>» 을 적는다(2026-12-22). 정보가 모자라 산출물을 못 낸 멈춤 · 훅 막힘 · 기준 문서 충돌에는 `decision-wait` 를 쓰지 않는다. `NEEDS_CONTEXT` 도 같은 꼴을 쓴다. `basis=` 에는 «기준 문서» 절에 적힌 경로를 글자 그대로(백틱 없이) 옮긴다. 표기는 판정 낱말 바로 뒤에 둔다(훅이 판정 줄을 80자로 자른다). 이 세 경우는 피드백 계열 횟수에 들어가지 않고 대장에 까닭 낱말만 남는다. 절에 없는 경로를 적으면 지금처럼 센다(`scripts/t41-basis-check.sh` · `scripts/t41-append.sh`).
 - 실행 명령서 출력 형식: `rules/code-execution.md` § 코드 실행 규칙 3번의 형식 그대로(사용자가 실행할 명령은 `scripts/user-run.sh` 로 감싼다, 2026-12-29)
 
@@ -245,7 +245,7 @@ qa로부터 "Evaluator Feedback" 섹션이 포함된 응답 수신 시:
    - "재시도 권장 여부" **O** → 자동 재시도 진행
    - **X** → main 에스컬레이션 (수정 시도 ❌)
 3. **수정 적용**: scout 재정찰 ❌ — Evaluator가 위치·지시 제공하므로 직접 Edit
-4. **qa 재검증 요청**: main 에 요청 (coder 는 Agent 도구가 없다). main 이 scout QA정찰 → qa Evaluator 를 재호출한다
+4. **qa 재검증 요청**: main 에 요청 (coder 는 Agent 도구가 없다). main 이 qa Evaluator 를 재호출한다(재시도에는 scout 정찰을 다시 두지 않는다: `rules-lazy/loop-auto.md` § G-E Loop 흐름도)
 
 ### 재시도 제한 (MANDATORY)
 - 동일 파일·동일 함수 **최대 3회**
@@ -261,9 +261,9 @@ G-E Loop Iteration N/3
 ```
 
 ### Ralph Wiggum 루프와의 차이
-- Ralph: 동일 작업 prompt 반복 (실패 원인 모르는 경우)
-- G-E: 구체 수정 지시 기반 정밀 수정 (실패 원인 명확한 경우)
-- G-E 3회 실패 → Ralph 트리거 또는 main 에스컬레이션 선택
+- Ralph: qa 가 스스로 고치고 다시 검증하기를 되풀이
+- G-E: qa 의 수정 지시로 coder 가 고치고 qa 가 재검증
+- 언제 어느 쪽인지 · 몇 번까지인지의 정본: `rules-lazy/loop-auto.md` § G-E ↔ Ralph 우선순위
 
 ## 스킬 호출 요청 목록 (Phase A·B 통합, main 중계)
 
@@ -283,7 +283,7 @@ G-E Loop Iteration N/3
 
 ### 호출 형식
 main 이 한 응답에 Agent 도구 N개 동시 호출. 각 prompt는 self-contained — 다른 Agent 결과 의존 ❌.
-> **실행 주체**: coder가 subagent로 실행 중이면 Agent 직접 발사 불가 → main에 "parallel-dispatch 적합 (2+ 독립 파일)" 신호로 반환, main이 N개 Agent 발사. 직접 발사는 coder가 teammate·main 컨텍스트일 때만(`agent-routing.md` § "소집"의 실행 주체).
+> **실행 주체**: coder 는 subagent 든 teammate 든 Agent 도구가 없어 직접 발사할 수 없다 → main에 "parallel-dispatch 적합 (2+ 독립 파일)" 신호로 반환, main이 N개 Agent 발사(`agent-routing.md` § "소집"의 실행 주체).
 
 ### 결과 통합 (발사 주체 = 통합 주체)
-N개 결과는 **발사한 주체가 통합**한다: coder가 직접 발사한 경우(teammate·main 컨텍스트) coder가 통합 보고, subagent 컨텍스트라 main이 대신 발사한 경우 **통합도 main**이 수행(`rules-lazy/parallel-dispatch.md` § 결과 통합 책임자). 어느 경우든 사용자 검토는 main이 받음.
+N개 결과는 **발사한 주체가 통합**한다: 발사하는 것이 main 이므로 **통합도 main**이 수행(`rules-lazy/parallel-dispatch.md` § 결과 통합 책임자). 사용자 검토는 main이 받음.

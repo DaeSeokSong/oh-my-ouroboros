@@ -10,8 +10,6 @@ allowed-tools:
   - Glob
   - Grep
   - Agent
-  - TeamCreate
-  - TeamDelete
   - SendMessage
   - AskUserQuestion
   - mcp__mem0__add_memory
@@ -35,15 +33,15 @@ allowed-tools:
 
 ## § 계층적 팀 구조 (MANDATORY)
 
-**팀장 (Leader)**: teammate로 소집. 담당 세분 항목 분석, 조수 소집, 의견 종합 후 main에 보고.
-**조수 (Assistant)**: 팀장이 직접 소집하는 하위 에이전트.
+**팀장 (Leader)**: teammate로 소집. 담당 세분 항목 분석, 조수 요청, 의견 종합 후 main에 보고.
+**조수 (Assistant)**: 팀장이 요청하고 main 이 소집하는 하위 에이전트. 팀장(teammate · subagent)에는 Agent 도구가 없다. 필요한 조수와 맡길 일을 main 에 알리면(teammate 면 SendMessage, subagent 면 반환값) main 이 불러 결과를 팀장에게 전한다.
 
-| 조수 유형 | 소집 도구 | 사용 조건 |
+| 조수 유형 | main 의 소집 도구 | 사용 조건 |
 |----------|----------|---------|
 | **subagent** | Agent(subagent_type=...) | 짧은 조사, 단방향 결과 반환 |
-| **teammate** | Agent(team_name=..., name=...) | 조수 간 상호 참조·반복 피드백 필요 시 |
+| **teammate** | Agent(subagent_type=..., name=...) | 조수 간 상호 참조·반복 피드백 필요 시 |
 
-**조수 모델 제한 (MANDATORY)**: 팀장이 **직접 소집하는 조수(assistant)**만 팀장보다 하위 모델. 이는 팀장 하위의 조수에만 적용되며, **동급 팀원(peer 팀원 — 예: 필수 researcher(opus))에는 적용되지 않는다** (팀원은 팀장의 조수가 아니라 병렬 참여자 — 2026-07-17 Codex C5 명확화). 즉 opus planner 팀장 + opus researcher 팀원은 모순이 아니다.
+**조수 모델 제한 (MANDATORY)**: 팀장이 **요청해 부르는 조수(assistant)**만 팀장보다 하위 모델. 이는 팀장 하위의 조수에만 적용되며, **동급 팀원(peer 팀원 — 예: 필수 researcher(opus))에는 적용되지 않는다** (팀원은 팀장의 조수가 아니라 병렬 참여자 — 2026-07-17 Codex C5 명확화). 즉 opus planner 팀장 + opus researcher 팀원은 모순이 아니다.
 
 | 팀장 모델 | 허용 조수 모델 |
 |----------|-------------|
@@ -75,7 +73,7 @@ researcher는 비판적 연구 검토자이지만, 본 discuss에서는 **비판
 | 200자 이하 | SendMessage 직접 전달 |
 | 200자 초과 | `_workspace/{팀원명}_{주제}.md` 저장 후 경로만 전달 |
 
-> 200자 기준은 **teammate 간 SendMessage** 전용 — subagent→main 반환은 100자 기준 별도 적용 (`rules-lazy/token-efficiency.md` § Subagent 반환값 적재 최소화).
+> 200자 기준은 **teammate 간 SendMessage** 전용 — subagent→main 반환은 1500자 상한을 따로 적용 (`rules-lazy/token-efficiency.md` § Subagent 반환값 적재 최소화).
 
 **경로 규칙**(`<long_term_root>` = 환경변수 `LONG_TERM_ROOT`, 없으면 서버 등록부 `paths.long_term_root`. 등록부 값은 `python3 ~/.claude/scripts/harness_registry.py host paths.long_term_root` 로 얻는다):
 ```
@@ -170,7 +168,7 @@ researcher는 비판적 연구 검토자이지만, 본 discuss에서는 **비판
 ### 사전 조건 (전원 subagent 강제)
 
 ```
-조건 0. SKILL_DEPTH=1 → TeamCreate 금지 → 전원 subagent 강제
+조건 0. SKILL_DEPTH=1 → teammate 소집 금지 → 전원 subagent 강제
          (팀원 ≤3, 각 prompt 핵심 맥락 200자 이내, 라운드 ≤1)
 조건 1. 컨텍스트 < 50% 미충족 → 전원 subagent 강제 (50% 사전 게이트)
          70%+ 도달 시 런타임 자동 전환 — § Teammate 런타임 자동 전환 참조 (별도 런타임 게이트)
@@ -215,7 +213,7 @@ researcher는 비판적 연구 검토자이지만, 본 discuss에서는 **비판
 트리거:
   1. SendMessage 응답 없음 (2회 연속) → 해당 teammate를 subagent로 대체
      → discuss-state.md 내용을 subagent prompt에 전체 주입
-  2. TeamCreate / teammate spawn 실패 → 전원 subagent 전환
+  2. teammate spawn 실패 → 전원 subagent 전환
   3. 라운드 5회 초과 합의 미도달 → 쟁점 목록과 함께 main에 에스컬레이션
 
 전환 시 공통: discuss-state.md 저장 확인 → subagent Spawn Prompt 템플릿 사용 → 사용자 1줄 보고
@@ -234,9 +232,9 @@ Round 도중 compaction 발생 시 → discuss-state.md에 저장된 마지막 R
 1. 회의록 작성 (위 § 회의록 형식 그대로)
    1.5. Mem0 결과 저장 (MANDATORY): → mem0-auto.md T06 참조
         Fallback: 회의록 "## 최종 합의" 섹션 기록
-2. 팀원 해산: `ListAgents` 로 확인한 이름을 그대로 `to` 에 넣는다(`rules-lazy/agent-routing-mcp.md` § SendMessage 전 ListAgents 확인). in-process teammate 는 TaskStop(알림 턴 없음, `rules-lazy/notification-turn-reduction.md` 2항), tmux teammate 는 `SendMessage(to=<팀원 이름>, message="discuss 완료 — shutdown_request")`
+   1.7. 끝 표식: `<회의 폴더>/discuss-state.md` 끝에 «### 종료: 합의(YYYY-MM-DD)» 한 줄을 붙인다(사용자가 정했으면 «합의» 자리에 «사용자 결정»)
+2. 팀원 해산: `ListAgents` 로 확인한 이름을 그대로 쓴다(`rules-lazy/agent-routing-mcp.md` § SendMessage 전 ListAgents 확인). 이 세션이 부른 팀원만 해산한다. in-process teammate 는 TaskStop(알림 턴 없음, `rules-lazy/notification-turn-reduction.md` 2항), tmux teammate 는 `SendMessage(to=<팀원 이름>, message="discuss 완료 — shutdown_request")`
 3. tmux teammate 가 있었다면 `bash ~/.claude/scripts/tmux-panels.sh purge`
-4. TeamDelete 실행(이 세션이 만든 팀만)
 ```
 
 ---
@@ -251,19 +249,19 @@ Round 도중 compaction 발생 시 → discuss-state.md에 저장된 마지막 R
 - 세션 재개 시 마지막 append 지점부터 이어서 진행
 
 **Subagent 모드**: Agent 도구 + subagent_type. 이전 라운드 기록 전체를 prompt에 주입. 반환 후 즉시 종료.
-**Teammate 모드**: TeamCreate → Agent(team_name, name). 각 Round 완료 시 discuss-state.md 저장. `rules-lazy/agent-routing-mcp.md` § Teammate 중복 생성 방지 준수.
+**Teammate 모드**: Agent(subagent_type, name). `name` 을 붙인 것이 teammate 다(팀을 만들거나 지우는 단계는 없다). 각 Round 완료 시 discuss-state.md 저장. `rules-lazy/agent-routing-mcp.md` § Teammate 중복 생성 방지 준수.
 
 ---
 
 ## 실행 흐름
 
-$ARGUMENTS 파싱 후 순서대로:
+$ARGUMENTS 파싱 후 순서대로. 이 스킬에서 사용자에게 고르게 하는 물음은 결정 팝업으로 띄운다(모바일 모드면 AskUserQuestion). 토론을 시작하거나 이어 가는 선택지의 이름은 `확정:` 으로 시작한다. 확정 답이 없으면 researcher · coder · qa 소집과 회의 폴더 쓰기가 막힌다. `name` 을 붙인 소집은 planner 같은 조회용도 모두 막힌다(`rules-lazy/pre-work-summary.md` § 계획 확정).
 
-1. **기존 팀 확인 (MANDATORY)**: 활성 팀은 `ListAgents` 와 위 § 회의록 + _workspace 통합 경로의 `discuss-state.md` 로 확인 (옛 경로 `~/.claude/teams/` 는 쓰지 않는다)
-   - 동일 목적 팀 + state 있음 → 이어서 진행 여부 질문
-   - 동일 목적 팀 (state 없음) → 재활용 (TeamCreate 금지)
-   - 다른 목적 팀 → **이 세션이 만든 팀만** TeamDelete 후 새 팀 생성. 다른 세션이 만든 팀이거나 누가 만들었는지 확인되지 않으면 삭제하지 않고 사용자에게 확인
-   - 활성 팀 없음 → 2번 진행
+1. **기존 팀 확인 (MANDATORY)**: 떠 있는 teammate 는 `ListAgents` 로, 진행 중이던 토론은 위 § 회의록 + _workspace 통합 경로의 `discuss-state.md` 로 확인 (옛 경로 `~/.claude/teams/` 는 쓰지 않는다)
+   - 동일 목적의 state 있음(끝에 «### 종료:» 줄이 있는 것은 끝난 토론이라 없는 것으로 본다) → 이어서 진행 여부 질문. 이어 가면 떠 있는 teammate 에는 SendMessage 로 잇고, 없으면 § 세션 재개 시 복원 프로토콜대로 다시 부른다
+   - 동일 목적의 teammate (state 없음) → 재활용 (새로 부르지 않고 SendMessage)
+   - 다른 목적의 teammate → **이 세션이 부른 것만** TaskStop 후 새로 소집. 다른 세션이 불렀거나 누가 불렀는지 확인되지 않으면 멈추지 않고 사용자에게 확인
+   - 떠 있는 teammate 도 state 도 없음 → 다음 단계 진행
 
 1.5. **교차 검증 필요 여부 확인**: 논문·연구 근거 관련 시:
    ```
@@ -286,7 +284,7 @@ $ARGUMENTS 파싱 후 순서대로:
 6. `<회의 폴더>/discuss-state.md` 초기화
 7. 회의록 디렉토리 + `_workspace/` 생성
 8. **Round 1 실행** (§ 토론 프로세스 참조)
-9. 만장일치 → **§ 종료 순서 실행** / 데드락 → 사용자 에스컬레이션
+9. 만장일치 → **§ 종료 순서 실행** / 데드락 → 사용자 에스컬레이션(결정을 받으면 § 종료 순서 실행)
 
 ---
 
@@ -317,7 +315,8 @@ $ARGUMENTS 파싱 후 순서대로:
 
 > **목적**: Step 0.5 완료 직후, 추천안을 자동 생성·표시한 뒤 사용자가 "이대로 진행" 또는 "커스터마이즈" 분기 선택. 커스터마이즈 선택 시 에이전트 풀 → 팀 구성 → 페르소나 → 비판 모드 4단계 순차 진행.
 > **적용 시점**: Step 0.5(주제 세분화) 완료 직후, § 에이전트 배정 진입 직전. **단축 명령으로 생략 불가** — 항상 실행.
-> **단축 응답**: 사용자가 추천안을 본 후 "이대로" / "Y" / "추천대로" 응답 시 추천안 즉시 적용. 4단계 진입은 명시적 "커스터마이즈" 응답 시만.
+> **묻는 방법**: 이 절의 물음(Stage 0 · [1/4] ~ [4/4] · 통합 결과)은 결정 팝업으로 띄운다(모바일 모드면 AskUserQuestion). 아래 틀은 팝업에 담을 내용이고 `[사용자]` 줄은 팝업 답이다.
+> **단축 응답**: 사용자가 추천안을 본 후 `확정: 이대로 진행` 을 고르면 추천안 즉시 적용. 채팅으로 "이대로" / "Y" / "추천대로" 라고만 하면 확정이 아니므로 확정 항목 하나를 띄운다. 4단계 진입은 명시적 "커스터마이즈" 응답 시만.
 
 ---
 
@@ -346,16 +345,16 @@ Step 0.5 주제 세분화 결과를 기반으로 main이 추천안을 자동 생
 | main   | {팀원2}   | 팀원 | {persona_id}           | devil's-advocate  |
 
 이대로 진행할까요?
-  - **Y / "이대로" / "추천대로"** → 추천안 그대로 토론 시작
-  - **"커스터마이즈" / "수정"** → 4단계 순차 커스터마이즈 진입
-  - **특정 항목만 변경** (예: "researcher 페르소나만 변경") → 해당 단계만 분기 진입
+  - **확정: 이대로 진행** → 추천안 그대로 토론 시작
+  - **커스터마이즈** → 4단계 순차 커스터마이즈 진입
+  - **직접 입력으로 특정 항목만 변경** (예: "researcher 페르소나만 변경") → 해당 단계만 분기 진입
 ```
 
 #### 분기 처리
 
 | 사용자 응답 | 다음 단계 |
 |------------|---------|
-| `Y` / `이대로` / `추천대로` / `진행` | 추천안 그대로 적용 → 토론 시작 (§ 토론 프로세스로 이동, 4단계 건너뜀) |
+| `확정: 이대로 진행` | 추천안 그대로 적용 → 토론 시작 (§ 토론 프로세스로 이동, 4단계 건너뜀) |
 | `커스터마이즈` / `수정` / `변경` | [1/4]부터 순차 진행 |
 | `{에이전트} 페르소나 변경` | [3/4] 해당 에이전트 단계만 분기 진입 후 확정 |
 | `{에이전트} 비판 모드 변경` | [4/4] 해당 에이전트 단계만 분기 진입 후 확정 |
@@ -429,7 +428,7 @@ Step 0.5 주제 세분화 결과를 기반으로 main이 추천안을 자동 생
 → Team 1 ({팀명1}) 팀장 선택:
   1) {에이전트1}  2) {에이전트2}  ...  N) {에이전트N}
 [사용자] {번호} → 선택된 에이전트가 팀장
-→ Team 1 ({팀명1}) 팀원 선택 (multi-select, 남은 에이전트 중):
+→ Team 1 ({팀명1}) 팀원 선택 (남은 에이전트 중. 여럿을 고르려면 직접 입력 칸에 적는다):
   1) ...  2) ...
 [사용자] {번호 나열}
 
@@ -517,11 +516,11 @@ Step 0.5 주제 세분화 결과를 기반으로 main이 추천안을 자동 생
 | {팀2}  | {에이전트3}| 팀장 | {persona_id}         | {critique_mode}   |
 | ...    | ...        | ...  | ...                  | ...               |
 
-이대로 진행할까요? (Y / 특정 항목 변경)
+이대로 진행할까요? (확정: 이대로 진행 / 특정 항목 변경)
 ```
 
 변경 응답 처리:
-- "Y" → 토론 시작
+- `확정: 이대로 진행` → 토론 시작
 - "researcher 페르소나 변경" → [3/4]의 해당 에이전트 단계로 되돌아가 재선택
 - "qa 비판 모드 변경" → [4/4]의 해당 에이전트 단계로 되돌아가 재선택
 
@@ -542,7 +541,7 @@ A~F는 기본값. **필요한 것만 선택, 필요하면 추가**. D는 항상 
 | G | security | 취약점·공급망 위험 검토 (4관점) | 보안 함의 있는 설계/코드 논의 시 |
 
 **제외 규칙**: 코드 변경 없는 이론 토론 → B, E 제외 / 논문 근거 불필요 → F 제외 (D는 제외 불가)
-**모델 배정**: opus(비판적 검토·타당성·수식) / sonnet(설계·탐색·구현) / haiku(빠른 검증·단순 수정)
+**모델 배정**: 각 에이전트의 `agents/*.md` 머리에 적힌 `model` 값을 쓴다. 예외는 `rules/model-assignment.md` § 예외 표다(학술 문헌을 찾는 searcher 는 opus · high)
 
 ---
 
@@ -568,7 +567,7 @@ Round N:
 
 ```
 [SKILL_DEPTH: 1]
-[TEAM: {team_name}]
+[TEAM: {팀명}]
 [ROLE: {팀장|팀원}]
 [PERSONA: {persona_id}]
 페르소나 강령: {agent-personas.md에서 자동 복사}
@@ -578,7 +577,7 @@ Round N:
 [CRITIQUE_MODE: {cooperative|standard|critical|devil's-advocate}]
 {모드별 행동 강령 — agent-personas.md § 비판 모드 표 참조}
 
-목표(objective): 너는 {discuss_topic} 토론 {team_name}의 {name} ({팀장|팀원})이다. 담당 세분 항목의 Round {N} 의견을 낸다.
+목표(objective): 너는 {discuss_topic} 토론 {팀명}의 {name} ({팀장|팀원})이다. 담당 세분 항목의 Round {N} 의견을 낸다.
 팀원: {같은 팀 다른 에이전트 목록과 각자의 페르소나·비판 모드 요약}
 토론 주제: {주제}
 담당 세분 항목: {항목 목록}
@@ -606,6 +605,7 @@ researcher는 비판적 연구 검토자이지만, 본 discuss에서는 **비판
 출력 형식(output_format):
 - [Round N — {name}] / 의견: ... / 근거: ... / 합의 여부: 동의 또는 반대(쟁점 명시)
 - 200자 초과 데이터는 _workspace/{name}_{주제}.md 저장 후 경로만 반환. Write 가 없는 팀원(qa·reviewer·security·scout·searcher·planner·gitops·citation-verifier)은 저장 대신 1500자 안 요약으로 반환.
+- 마지막 text 블록 안에 행두 `RESULT: <값>` 한 줄(의견을 냈으면 합의 여부와 상관없이 `RESULT: DONE`).
 
 경계(task_boundary):
 - 코드 수정 금지. 분석·의견 제시만 한다. 다른 저장소는 읽기만, 수정 금지.
@@ -626,11 +626,9 @@ researcher는 비판적 연구 검토자이지만, 본 discuss에서는 **비판
 ### [Teammate 모드] Round 실행
 
 ```
-사전: TeamCreate({team_name}) 호출 → 팀 생성 확인
-
 Round N:
-  1. Agent(team_name, name, subagent_type)로 spawn. prompt 서두에 [SKILL_DEPTH: 1] 포함
-  2. 의견 제시 → SendMessage 상호 교류
+  1. 첫 라운드는 Agent(subagent_type, name)로 spawn. prompt 서두에 [SKILL_DEPTH: 1] 포함. 다음 라운드부터는 새로 부르지 않고 같은 이름에 SendMessage
+  2. 의견 제시 → SendMessage 상호 교류 (받는 쪽은 자기 턴이 끝난 뒤에 메시지를 본다)
      → 200자 이하: SendMessage 직접 / 200자 초과: _workspace 저장 후 경로 전달 (Write 가 없는 팀원 qa·reviewer·security·scout·searcher·planner·gitops·citation-verifier 는 저장 대신 1500자 안 요약 반환)
      → **SendMessage 1건 발송 직후 discuss-state.md에 즉시 append** (MANDATORY)
   3. Round 완료: `### Round N 종료` + 합의 여부 추가
@@ -644,7 +642,7 @@ Round N:
 ```
 Round N 결과
   → 전원 동의 → 합의 → 사용자 보고 → § 종료 순서 실행
-  → 불합의 → 불합의 쌍 특정 → Round N+1 (불합의 쌍만 spawn)
+  → 불합의 → 불합의 쌍 특정 → Round N+1 (불합의 쌍만. subagent 는 새로 spawn, teammate 는 SendMessage)
     prompt: § Subagent Spawn Prompt 템플릿의 이름표를 그대로 두고 각자 Round N 입장 + 상대방 입장 + "합의점 도출" 지시
     → 재합의 체크 → 남은 불합의 쌍 있으면 반복
     → 동일 쌍·동일 쟁점 5회 후에도 불합의 → 에스컬레이션
@@ -706,7 +704,7 @@ multi-agent debate에서 에이전트 한 명이 강한 설득 어조를 사용�
 `<회의 폴더>/discuss-state.md`:
 
 ```markdown
-# {team_name} 토론 상태
+# {팀명} 토론 상태
 
 ## 주제
 {주제}
@@ -741,11 +739,11 @@ multi-agent debate에서 에이전트 한 명이 강한 설득 어조를 사용�
 ## § 세션 재개 시 복원 프로토콜
 
 ```
-1. 회의록 폴더(`…/meetings/` 아래 오늘·최근 날짜)의 discuss-state.md 존재 확인
+1. 회의록 폴더(`…/meetings/` 아래 오늘·최근 날짜)의 discuss-state.md 존재 확인(끝에 «### 종료:» 줄이 있는 것은 끝난 토론이라 없는 것으로 본다)
 2. 존재 시 사용자 알림:
-   "이전 토론 중단: {team_name}, 마지막 진행: Round {N}, 불합의 쌍: {A} ↔ {B}. 이어서 진행할까요? (y/n)"
-3. y → 상태 파일 로드 → 사전 조건 체크 → teammate/subagent 재개
-4. n → 상태 파일 삭제 → 새 토론
+   "이전 토론 중단: {팀명}, 마지막 진행: Round {N}, 불합의 쌍: {A} ↔ {B}. 이어서 진행할까요?" (선택지 «확정: 이어서 진행» · «확정: 새 토론»)
+3. 이어서 진행 → 상태 파일 로드 → 사전 조건 체크 → teammate/subagent 재개
+4. 새 토론 → 옛 상태 파일은 지우지 않고(훅이 막는다) 끝에 «### 종료: 새 토론으로 대체(YYYY-MM-DD)» 한 줄을 붙인다 → 새 회의 폴더에서 새 토론
 ```
 
 ---
@@ -777,7 +775,7 @@ multi-agent debate에서 에이전트 한 명이 강한 설득 어조를 사용�
 
 ## § 재귀 호출 (SKILL_DEPTH=1 강제)
 
-/discuss 내에서 다시 /discuss 호출 가능 — 단, TeamCreate 금지(전원 subagent), ≤3명, 라운드 ≤1, prompt 의 핵심 맥락 ≤200자(이름표는 빼고 센다).
+/discuss 내에서 다시 /discuss 호출 가능 — 단, teammate 소집 금지(전원 subagent), ≤3명, 라운드 ≤1, prompt 의 핵심 맥락 ≤200자(이름표는 빼고 센다).
 상세: `rules-lazy/skill-autonomy.md` § 깊이 제한·/discuss 재귀 특례 (agent-routing.md § 스킬 자율 호출 공통 규칙이 이 파일로 위임)
 
 ---

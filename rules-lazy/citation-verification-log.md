@@ -107,7 +107,7 @@ search_memories(query="citation-verifier 검증 verdict", filters={"metadata": {
 - N → 종료
 - Y → Step 5 진행
 
-### Step 5 — 경로 수신 + 리포트 스크립트 생성
+### Step 5 — 경로 수신 + 리포트 실행 안내
 
 ```
 저장 경로를 알려주세요 (절대 경로).
@@ -115,7 +115,7 @@ search_memories(query="citation-verifier 검증 verdict", filters={"metadata": {
 ```
 
 사용자가 경로 입력 후:
-1. Python 스크립트 생성 (reportlab 기반) — 표준 위치: `~/.claude/scripts/gen_citation_report.py` 또는 프로젝트별 `docs/paper/scripts/gen_citation_report.py`
+1. 이미 있는 Python 스크립트를 쓴다(reportlab 기반). 표준 위치: `~/.claude/scripts/gen_citation_report.py` 또는 프로젝트별 `docs/paper/scripts/gen_citation_report.py`
 2. 실행 명령서를 사용자에게 보고:
    ```
    코드 준비 완료: [스크립트 경로]
@@ -160,7 +160,7 @@ search_memories(query="citation-verifier 검증 verdict", filters={"metadata": {
 - 실행 예: `uv run python ~/.claude/scripts/gen_citation_report.py --output /path/to/output.pdf`
 
 ### 인자
-- `--output`: 출력 PDF 절대 경로 (필수)
+- `--output`: 출력 PDF 또는 CSV 절대 경로 (필수). `.csv` 로 끝나면 CSV 를 만든다
 - `--project`: 특정 프로젝트만 추출 (선택, 기본값=전체)
 - `--since`: 시작 날짜 (선택, YYYY-MM-DD)
 
@@ -186,7 +186,7 @@ search_memories(query="citation-verifier 검증 verdict", filters={"metadata": {
 2. **데이터 없음** (Mem0 결과 0건) → `search_memories(query="citation-verifier 검증", filters={"metadata": {"category": "paper"}})` 직접 실행 후 수동 확인
 3. **인코딩 오류** (UTF-8 미지정) → 스크립트에서 `sys.stdout.reconfigure(encoding='utf-8')` 확인
 4. **경로 권한 오류** → 사용자 지정 경로 쓰기 권한 확인 (`ls -la {경로}`)
-5. **전부 실패** → CSV fallback (`gen_citation_report.py --output xxx.csv` 지원 추가)
+5. **전부 실패** → CSV fallback (`gen_citation_report.py --output xxx.csv`)
 
 각 항목은 1줄 진단 출력 + 수정 명령 제시. 체크리스트 5항목 초과 금지.
 

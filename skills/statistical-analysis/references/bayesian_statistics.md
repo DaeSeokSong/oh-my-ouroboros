@@ -205,7 +205,7 @@ import pingouin as pg
 result = pg.ttest(group1, group2, correction=False)
 bf10 = result['BF10'].values[0]
 
-# Rigorous Bayes Factors: BayesFactor (R), JASP, or PyMC model comparison (see pymc skill)
+# Rigorous Bayes Factors: BayesFactor (R), JASP, or PyMC model comparison
 ```
 
 ---
@@ -664,7 +664,7 @@ Install with uv (see SKILL.md). ArviZ requires Python >= 3.10. ArviZ 1.x is the 
 
 - **PyMC** (`pymc>=5`): Full Bayesian modeling framework
 - **ArviZ** (`arviz>=1.0`): Visualization and diagnostics ([docs](https://python.arviz.org))
-- **Bambi**: High-level interface for regression models (`uv pip install bambi`)
+- **Bambi**: High-level interface for regression models (`uv add bambi`)
 - **cmdstanpy**: Python interface to Stan (use instead of the discontinued PyStan)
 - **TensorFlow Probability**: Bayesian inference with TensorFlow
 

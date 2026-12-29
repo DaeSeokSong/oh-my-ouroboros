@@ -251,5 +251,5 @@
 | MCP 미연결 fallback | `~/.claude/rules-lazy/mcp-fallback.md` |
 | 비밀 정보 노출 위험 | `~/.claude/rules-lazy/secret-management.md` |
 | git 관련 에러 | `~/.claude/rules-lazy/rollback-procedure.md` |
-| QA 실패 반복 | `~/.claude/rules-lazy/qa-process.md` § Ralph Wiggum 루프 |
-| 에러 원인 불명 (검색) | `~/.claude/rules-lazy/tavily-auto.md` (C2 조건 — searcher 경유) |
+| QA 실패 반복 | `~/.claude/rules-lazy/loop-auto.md` § G-E ↔ Ralph 우선순위 |
+| 에러 원인 불명 (검색) | `~/.claude/agents/coder.md` § searcher 능동 소집 조건 C2 (도구·쿼리: `rules-lazy/tavily-auto.md`, searcher 경유) |

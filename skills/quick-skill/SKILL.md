@@ -16,7 +16,7 @@ model: sonnet
 | 생성된 스킬을 수치로 검증하고 싶을 때 | `/skill-creator` |
 | 하네스에 정식 등재 예정인 스킬 | `/skill-creator` → `/harness-bench`로 Before/After 측정 |
 
-**`/skill-creator` 설치** (미설치 시 1회 실행):
+**`/skill-creator` 설치** (미설치 시 1회 실행. 환경 변경 · 외부 내려받기라 사용자 확인 뒤에만, `rules-lazy/tool-dependency-gate.md` · `rules-lazy/code-execution-detail.md` § 내려받기 전 링크 점검):
 ```bash
 npx skills add anthropics/skills --skill skill-creator
 ```
@@ -35,7 +35,7 @@ npx skills add anthropics/skills --skill skill-creator
 
 ### Step 0 — 유형 결정
 
-`$ARGUMENTS`가 없으면:
+`$ARGUMENTS`가 없으면 아래 셋을 결정 팝업(모바일 모드면 AskUserQuestion)의 선택지로 묻는다:
 
 ```
 어떤 유형을 만들까요?
@@ -85,7 +85,7 @@ npx skills add anthropics/skills --skill skill-creator
 4. 핵심 도구: 이 에이전트가 주로 사용할 도구 목록
 5. 입력 형식: 이 에이전트에게 어떤 정보를 전달해야 하나요?
 6. 출력 형식: 어떤 결과물을 반환해야 하나요?
-7. 라우팅 테이블 위치: CLAUDE.md 라우팅 테이블 어느 우선순위에 추가할까요?
+7. 라우팅 테이블 위치: `rules/agent-routing.md` 라우팅 테이블 어느 우선순위에 추가할까요?
 ```
 
 ---
@@ -93,6 +93,8 @@ npx skills add anthropics/skills --skill skill-creator
 ### Step 2 — 초안 생성
 
 수집된 정보로 파일 초안 생성 (현행 구조 기준 — 구세대 `rules/`·`commands/` 직행 금지):
+
+`[Harness] Manager` 가 아닌 세션은 하네스 파일을 쓰지 못한다. 그때는 Step 2 · 3 의 내용을 매니저 세션에 요청한다(`rules-lazy/scope-gate.md` § 적용 표).
 
 > **작성 스타일 게이트 (2026-07-09, Fable 5 공식 가이드 이식)**: **원칙형 1줄 우선** — "무엇을 왜"를 담은 짧은 원칙으로 쓰고, 동작별 열거·금지 목록은 **실제 실패 사례가 있을 때만** 그 사례와 함께 추가한다. 열거가 3항목을 넘으면 "이걸 원칙 1줄로 못 줄이는 이유"를 자문할 것 — 최신 모델은 짧은 의도 지시를 더 잘 따르며, 과잉 열거는 출력 품질을 떨어뜨린다.
 
@@ -123,7 +125,7 @@ npx skills add anthropics/skills --skill skill-creator
 | skill | `rules/prompt-routing.md` Step 2 트리거 매핑(상세: prompt-routing-recommend.md) | `\| 감지 상황 \| /{name} \|` 행 추가 |
 | agent | `rules/agent-routing.md` 에이전트 목록·라우팅 테이블 + **파생 카탈로그 동기화**: AGENTS.md·RULES.md·CLAUDE.md 에이전트 수 | 행 추가 + 카운트 갱신 (감사 반복 결함 #2 방지) |
 
-사용자 승인 후 Edit 도구로 CLAUDE.md 수정.
+사용자 승인 후 Edit 도구로 위 표의 파일 수정.
 
 ---
 

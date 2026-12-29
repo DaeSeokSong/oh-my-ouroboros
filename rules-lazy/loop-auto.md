@@ -12,7 +12,7 @@
 |------|---------|--------|---------|---------|
 | **Interval `/loop`** | `/loop interval=5m` 등 | 고정 (5m / 30m / 1h) | wandb 학습 모니터링, PR 상태 babysit | 사용자 중단 또는 목표 달성 |
 | **Dynamic `/loop`** | `/loop dynamic` | 자가 페이싱 (이전 결과 기반 조정) | CI 대기, deploy 점검, 비동기 작업 완료 감지 | 조건 충족 시 자동 종료 |
-| **Ralph Wiggum** | `ralph-loop:ralph-loop` | 테스트 FAIL 시마다 | qa 테스트 자동 재시도, import/경로 오류 반복 수정 | PASS 또는 위임 한도 초과 |
+| **Ralph Wiggum** | `ralph-loop:ralph-loop` | qa 가 고칠 수 있는 경미한 FAIL 마다 | qa 테스트 자동 재시도, import/경로 오류 반복 수정 | PASS 또는 main 에스컬레이션 |
 | **G-E Loop** | (내장 — 스킬 없음) | coder ↔ qa 메시지 교환 라운드 | coder 수정 → qa 검증 → 재수정 자동화 (호출은 main 중계) | 3회 소진 → main 에스컬레이션 |
 
 ---
@@ -77,7 +77,7 @@
 
 ## G-E Loop 자동 진입 조건
 
-G-E 루프는 아래 조건 **모두** 충족 시 자동 진입한다:
+사용자가 Ralph 를 명시했거나 qa 직접 수정 범위의 경미한 FAIL 이면 G-E 대상이 아니다(§ G-E ↔ Ralph 우선순위 1 · 2번). 그 밖의 FAIL 은 아래 조건 **모두** 충족 시 G-E 루프에 자동 진입한다:
 
 | 조건 | 기준 |
 |------|------|
@@ -86,7 +86,8 @@ G-E 루프는 아래 조건 **모두** 충족 시 자동 진입한다:
 | 재시도 3회 미소진 | 동일 파일·함수 기준 |
 | 동일 원인 < 2회 연속 | 무한 루프 방지 |
 
-> **이중 카운터 (병행)**: 총 재시도 상한 3회(원인 불문) + 동일 원인 2회 연속 시 **조기** 에스컬레이션 — 후자는 상한이 아니라 조기 종료 조건. coder.md·qa.md의 동일 서술과 한 설계다. (Ralph 루프의 동일 원인 3회 기준과는 별개 루프)
+> **이중 카운터 (병행)**: 같은 함수 재시도 상한 3회(원인 불문) + 동일 원인 2회 연속 시 **조기** 에스컬레이션 — 후자는 상한이 아니라 조기 종료 조건. coder.md·qa.md의 동일 서술과 한 설계다. (Ralph 루프의 동일 원인 3회 기준과는 별개 루프)
+> **3회와 2회의 구분**: 3회는 이 절의 단일 지점 수정 반복이다. 결합도 높은 구현의 검수 반송은 두 번 뒤에도 FAIL 이면 사용자에게 보고한다(`rules/model-assignment.md` § 구현 갈래 «검수»).
 
 미충족 시 → main 에스컬레이션 (자동 재시도 ❌)
 
@@ -98,9 +99,14 @@ FAIL 발생 시 아래 순서로 판단:
 
 | 우선순위 | 조건 | 처리 |
 |--------|------|------|
-| 1 | G-E 자동 진입 조건 **모두** 충족 | G-E 루프 진행 |
-| 2 | G-E 조건 미충족 + 사용자가 Ralph 명시 | Ralph 루프 (`ralph-loop:ralph-loop`) |
-| 3 | 둘 다 부적합 | main 에스컬레이션 |
+| 1 | 사용자가 Ralph 명시 (사용자 최신 명시 지시) | Ralph 루프 (`ralph-loop:ralph-loop`) |
+| 2 | qa 직접 수정 범위의 경미한 FAIL (`qa-process.md` § 기존 qa 직접 수정 범위) | qa 가 스스로 고치고 다시 검증한다. 되풀이해 돌리는 것이 Ralph 이며 5-Gate(`qa-process.md` § Ralph Wiggum 루프)를 통과해야 한다. 통과하지 못하면 main 에스컬레이션 |
+| 3 | 그 밖이고 G-E 자동 진입 조건 **모두** 충족 (위치 · 원인이 분명한 단일 지점) | G-E 루프 (coder 가 고치고 qa 가 재검증) |
+| 4 | 그 밖 | main 에스컬레이션 |
+
+G-E 3회 실패 뒤에는 main 에스컬레이션이며 저절로 Ralph 로 넘어가지 않는다. main 의 보고를 받은 사용자가 Ralph 로 정하면 1번이다.
+
+**횟수**: max cycle(`qa-process.md` § 종료 조건 선택지, 기본 5)은 Ralph 를 포함한 검증 전체의 상한이다. 같은 함수 3회는 G-E 의 고침에만 걸린다. Ralph 에는 같은 함수 횟수를 걸지 않고 같은 원인 3회에서 멈춘다(`qa-process.md` § 동일 실패 패턴 감지). Ralph 루프 도중에 coder 에 맡긴 고침은 G-E 가 아니라 Ralph 로 센다.
 
 ---
 
@@ -114,10 +120,11 @@ FAIL 발생 시 아래 순서로 판단:
 /loop dynamic target="CI 완료 감지"
 
 # Ralph Wiggum 루프 (아래는 플러그인 스킬 이름이다. 사용자 입력은 /ralph-loop 래퍼 command, qa 자율 진입은 5-Gate 통과 후)
-ralph-loop:ralph-loop
+# 프롬프트가 없으면 오류로 끝나고 --max-iterations 가 없으면 상한이 없다
+ralph-loop:ralph-loop "<프롬프트>" --max-iterations N
 
 # G-E Loop (자동 진입 — 별도 명령 없음)
-# qa FAIL 보고를 받은 main 이 coder 를 다시 spawn 해 G-E Loop 진입
+# § G-E ↔ Ralph 우선순위 3번의 qa FAIL 보고를 받은 main 이 coder 를 다시 spawn 해 G-E Loop 진입
 # (subagent 는 Agent 도구가 없어 coder·qa 호출은 main 이 번갈아 중계한다)
 ```
 
@@ -136,7 +143,7 @@ ralph-loop:ralph-loop
   ↓
 [qa Evaluator] 검증
   ├─ PASS → main 보고 (루프 종료)
-  └─ FAIL → "Evaluator Feedback" 섹션 + 구체 수정 지시 출력
+  └─ FAIL → (경미한 FAIL 은 qa 가 직접 수정) 그 밖은 "Evaluator Feedback" 섹션 + 구체 수정 지시 출력
                 ↓
               [coder Generator] 재시도 (직접 Edit)
                 ↓
@@ -144,7 +151,7 @@ ralph-loop:ralph-loop
                 ↓
               ↑ 최대 3회 반복 ↑
                 ↓
-              3회 소진 → main 에스컬레이션 또는 Ralph Wiggum 트리거
+              3회 소진 → main 에스컬레이션 (저절로 Ralph Wiggum 으로 넘어가지 않는다)
 ```
 
 ---
@@ -158,7 +165,7 @@ G-E Loop 종료 시 (3회 소진 또는 조건 미충족):
 - 파일: {파일}:{함수}
 - 시도 횟수: N/3
 - 최종 FAIL 원인: {요약}
-- 권장 조치: {예: 아키텍처 변경, 사용자 결정 필요, Ralph Wiggum 트리거}
+- 권장 조치: {예: 아키텍처 변경, 사용자 결정 필요(Ralph Wiggum 전환 포함)}
 ```
 
 ---
@@ -178,10 +185,10 @@ G-E Loop 종료 시 (3회 소진 또는 조건 미충족):
 
 | 항목 | Ralph Wiggum | Generator-Evaluator |
 |------|-------------|---------------------|
-| 트리거 | 동일 작업 prompt 반복 (FAIL 원인 모름) | 검증 결과 + 구체 수정 지시 (FAIL 원인 명확) |
+| 트리거 | 사용자 명시, 또는 qa 직접 수정 범위의 경미한 FAIL 을 되풀이해 고침 (§ G-E ↔ Ralph 우선순위) | 검증 결과 + 구체 수정 지시 (위치 · 원인이 분명한 단일 지점) |
 | 정밀도 | 낮음 (시도 위주) | 높음 (피드백 기반) |
-| 횟수 제한 | N회 (사용자 설정) | 3회 (고정) |
+| 횟수 제한 | max cycle (사용자 설정), 같은 원인 3회에서 중단 | 같은 함수 3회, max cycle 안에서 (§ G-E ↔ Ralph 우선순위 «횟수») |
 | Mem0 source | `qa-ralph` | `generator-evaluator` |
 | 카테고리 | `code_pattern` | `code_pattern` |
 
-G-E 3회 실패 시 → Ralph Wiggum 트리거 또는 main 에스컬레이션 선택.
+G-E 3회 실패 시 → main 에스컬레이션. 저절로 Ralph Wiggum 으로 넘어가지 않는다(Ralph 를 쓰는 때: § G-E ↔ Ralph 우선순위).

@@ -50,7 +50,7 @@
 | 논문 철회/정정 확인 | **citation-verifier 철회게이트(Crossref+OpenAlex)** | — | — |
 
 > **context7 분리 규칙**: context7이 지원하는 라이브러리 범위에서는 Tavily 호출 금지. context7 실패/미지원 시만 Tavily fallback 허용. **단 공식 도큐먼트 탐색(권위 출처 발견·최신성 확인) 목적은 병행 허용(2026-07-04 시범)** — Tavily=공식 URL 발견·최신 확인, context7/WebFetch=본문 정독 (역할 분리).
-> **citation-verifier 분리 규칙**: 논문 인용 신뢰도·stance·철회 검증은 citation-verifier 에이전트(라우팅 3.6)로. searcher/Tavily는 논문 *발견*만 담당 — 신뢰도·stance·철회 판정 금지.
+> **citation-verifier 분리 규칙**: 논문 인용 신뢰도·원문 대조·철회 검증은 citation-verifier 에이전트(라우팅 3.6)로. searcher/Tavily는 논문 *발견*만 담당 — 신뢰도·원문 대조·철회 판정 금지.
 
 ### credit 관리
 - basic=1 credit, advanced=2 credits/search
@@ -97,9 +97,11 @@ Tavily로 논문을 발견한 후 인용하기 전에 citation-verifier 검증(�
 | 논문 URL/DOI 확보 → 단순 참고만 (인용 X) | OPTIONAL |
 | SOTA 수치 추출만 → 인용 안 함 | OPTIONAL |
 
-**citation-verifier 판정 테이블**:
-- supporting ≥ 3 + contrasting ≤ 1 + 철회 없음 → 인용 허용
-- contrasting ≥ supporting → 사용자에게 경고 후 인용 여부 재질문
+**citation-verifier 판정 테이블** (정본: `agents/citation-verifier.md` § 최종 판정 테이블):
+- (대조, 기본) 철회 없음 + 인용 항목 전부 일치 → 인용 허용
+- (대조) 불일치·원문에 없음 1건 이상 → 경고(인용문을 원문에 맞게 고치거나 사용자에게 재질문)
+- (디베이트) supporting ≥ 3 + contrasting ≤ 1 + 철회 없음 → 인용 허용
+- (디베이트) contrasting ≥ supporting → 사용자에게 경고 후 인용 여부 재질문
 - 철회·정정·EoC 존재 → 인용 금지
 
 상세: citation-verifier MANDATORY 트리거 조건은 `~/.claude/rules/mem0-auto.md` §2, T25~T28 저장 템플릿 본문은 `~/.claude/rules-lazy/mem0-templates.md`
@@ -109,7 +111,7 @@ Tavily로 논문을 발견한 후 인용하기 전에 citation-verifier 검증(�
 
 ## §2 자동 트리거 마스터 테이블
 
-### MANDATORY (V01~V08) — 반드시 실행
+### MANDATORY (V01~V09) — 반드시 실행
 
 searcher subagent가 아래 상황 감지 시 자동으로 Tavily를 호출한다. 다른 에이전트는 searcher를 소집하여 호출을 위임한다.
 
@@ -140,7 +142,8 @@ V01/V02 결과에 DOI/제목 포함 + 본문·실험 인용 예정인 경우 아
    NO  → 체인 종료, T22만 저장
 3. citation-verifier 판정:
    허용 → Mem0 T21 + T22 저장, 체인 완료
-   경고/금지 → 사용자 재확인 후 결정
+   경고 → 사용자 재확인 후 결정
+   금지 → 인용하지 않는다(사용자에게 알림)
 4. 실패 시 롤백 절차:
    citation-verifier 검증 불가 → T22만 저장 + "citation-verifier 검증 불가" 명시 후 체인 종료
    Mem0 저장 실패 → 다음 세션에서 T03 3축 검색으로 복구 (rules-lazy/mcp-fallback-mem0.md)
@@ -164,7 +167,7 @@ V01/V02 결과에 DOI/제목 포함 + 본문·실험 인용 예정인 경우 아
 - **'일반 기술 리서치' 판별**: 결과를 *근거로 인용하거나 사용자에게 종합 보고/의사결정 자료로 제출*하면 대상. 단순 사실확인·탐색성 1회 조회·코딩 실무는 비대상.
 - 교차검증 Tavily는 `search_depth="advanced"` 기본 (정확도 우선).
 - 결과는 Mem0 T22 저장 (category=decision, source=searcher) — **저장은 main이 수행** (searcher는 payload 반환만, 2026-07-15).
-- **citation-verifier와 분리**: (나)는 *검색 정확도·종합* 레이어, citation-verifier는 *철회·stance 검증* 레이어 — 서로 대체 아님.
+- **citation-verifier와 분리**: (나)는 *검색 정확도·종합* 레이어, citation-verifier는 *철회·원문 대조 검증* 레이어 — 서로 대체 아님.
 
 ### V16 — Tavily 미사용 근거/기술 검색 사후 보강 (적극 모드: 기본 자동 보강, opt-out)
 
@@ -212,8 +215,8 @@ V01/V02 결과에 DOI/제목 포함 + 본문·실험 인용 예정인 경우 아
 [심층 다출처 종합·사이트 구조]
   tavily-research / tavily-crawl / tavily-map (1순위, 강점 전용)
 
-[논문 인용 신뢰도·철회·stance 검증]
-  citation-verifier 에이전트(라우팅 3.6) — searcher의 일반 검색 도구 선택 대상 아님(citation-verifier가 자체 부여된 scientific-papers·tavily·WebSearch로 검증 수행, :231)
+[논문 인용 신뢰도·철회·원문 대조 검증]
+  citation-verifier 에이전트(라우팅 3.6) — searcher의 일반 검색 도구 선택 대상 아님(citation-verifier가 자체 부여된 scientific-papers·tavily·WebSearch로 검증 수행, 아래 § 호출 주체 규약)
 ```
 
 - **무료 트랙**(코딩·일반)은 context7·scientific-papers·WebSearch가 커버하면 Tavily 호출 금지 (credit 절약, 근거 트랙은 예외 — 병행) — 단 '부족 시 객관 게이트'(출처<3·1차출처 부재·수치충돌) 충족 시 Tavily 승격

@@ -22,7 +22,7 @@ model: sonnet
 2.5. cwd 가 git 저장소가 아니면 `scope-gate.sh` 가 Write·Edit 를 막는다(허용 목록 `config/scope-allow.txt` 밖). 생성 전에 사용자에게 `git init`(사용자 직접) 또는 허용 목록 등록을 안내한다
 3. 표준 폴더 트리 중 필요한 부분만 생성 (사용자 승인 후)
 4. 프로젝트 루트 CLAUDE.md 초안 생성 (디렉토리 구조 + 주요 config + 실행 명령어)
-5. **graphify 초기 코드 그래프 생성** (3과 동일 승인 범위 내) — 프로젝트 루트에서 `graphify .` 1회 실행해 `graphify-out/` 생성. 신규 프로젝트는 보통 코드 파일뿐이라 semantic(LLM) 추출 없이 AST만으로 끝남 — 비용 사실상 0. (`code-graph.md` §0의 100파일 게이트는 **신규 프로젝트에 한해 예외** — 2026-07-09 사용자 결정, 근거는 §0 예외 각주. 기존 프로젝트 도입은 게이트 유지.) 이후 코드 파일을 Write/Edit할 때마다 `scripts/graphify-autoindex.sh`(PostToolUse 훅, 이미 배선됨)가 백그라운드에서 자동 재인덱싱한다 — 별도 `--watch` 데몬 불필요, graphify-out/ 존재 여부만으로 훅이 활성화된다. 문서/논문(docs/paper/*.tex 등) 변경은 훅이 자동 포함하지 않음 — 필요 시 `/graphify --update` 수동 실행.
+5. **graphify 초기 코드 그래프 생성** (3과 동일 승인 범위 내) — 프로젝트 루트에서 `graphify update .` 1회 실행해 `graphify-out/` 생성. 코드 전용 명령이라 semantic(LLM) 추출 없이 AST만으로 끝남 — 비용 사실상 0. (`code-graph.md` §0의 100파일 게이트는 **신규 프로젝트에 한해 예외** — 2026-07-09 사용자 결정, 근거는 §0 예외 각주. 기존 프로젝트 도입은 게이트 유지.) 이후 코드 파일을 Write/Edit할 때마다 `scripts/graphify-autoindex.sh`(PostToolUse 훅, 이미 배선됨)가 백그라운드에서 자동 재인덱싱한다 — 별도 `--watch` 데몬 불필요, graphify-out/ 존재 여부만으로 훅이 활성화된다. 문서/논문(docs/paper/*.tex 등) 변경은 훅이 자동 포함하지 않음 — 필요 시 `/graphify --update` 수동 실행.
 
 6. **문서 양식 부트스트랩 확인** — `~/.claude/doc-formats/<프로젝트>/` 미존재 시(신규 프로젝트는 당연히 미등록) 문서 양식 등록 여부를 사용자에게 1회 질문. 규약·스키마: `rules-lazy/doc-format-registry.md` § 부트스트랩. 등록은 선택 — 문서 작업이 없는 프로젝트면 불요, 이후 첫 문서 작업 시 게이트가 다시 잡는다.
 
@@ -105,7 +105,7 @@ project_root/
 ### .claude/train.env (학습 세션·체크포인트 배치 — 정본 `rules-lazy/background-task.md` § 학습 세션·체크포인트 배치)
 
 ```
-TRAIN_TMUX_PREFIX=<프로젝트 슬러그>-mtl   # 학습 tmux 세션 이름 접두. 세션은 <접두>1, <접두>2 …
+TRAIN_TMUX_PREFIX=<사용자가 정한 접두>   # 사용자에게 묻고 지어 넣지 않는다. 세션은 <접두><GPU 번호> (GPU3 → <접두>3)
 CKPT_ROOT=/path/to/local-ssd/weights   # 로컬 SSD. NFS·NAS 경로 금지
 CKPT_REMOTE=/home/<user>/workspace/_mnt/<원격 저장소>/<user>/weights   # 선택. 학습 뒤 rsync 목적지
 ```
@@ -172,6 +172,6 @@ def build_{model}(config: DictConfig) -> nn.Module:
 
 - `utils/` 안에 모델 아키텍처 코드 혼입
 - 단일 거대 파일 (모든 클래스 하나에 몰기)
-- config/train.yaml에 신규 기능 키 직접 inline 추가 (별도 yaml로 분리)
+- `config/` · `configs/` 의 train.yaml 에 신규 기능 키 직접 inline 추가 (별도 yaml로 분리)
 - Figure를 `docs/paper/figures/images/` 외부에 저장
 - `src/` 없는 신규 프로젝트에서 모델 코드를 root에 직접 배치

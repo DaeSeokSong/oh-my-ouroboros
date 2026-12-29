@@ -83,7 +83,7 @@ $ARGUMENTS 를 파싱하여 아래 흐름으로 실행:
    - 의존 관계 파악 (A 완료 후 B 시작 등)
    - 병렬 가능 작업 식별
 2. **인자가 작업 설명** → 해당 작업에 대한 워크플로우 설계
-3. 설계 완료 후 사용자 승인 → 승인된 워크플로우를 plan.md(`docs/superpowers/plans/`, 머리에 intent 경로·SHA)로 남기고 그대로 실행
+3. 설계 완료 후 사용자 승인 → 승인된 워크플로우를 plan.md(`docs/superpowers/plans/`, 머리에 intent 경로·SHA)로 남기고 그대로 실행. 바꾸는 작업의 승인은 계획 확인 답이며 채팅의 «Y» · «진행해» 는 확정이 아니다(`rules-lazy/pre-work-summary.md` § 계획 확정). plan.md 쓰기도 그 답 뒤다
 
 ## 워크플로우 설계 시 필수 포함 요소
 
@@ -165,9 +165,9 @@ main이 해당 Phase의 평가 rubric을 **3-5개 항목**으로 자동 생성. 
 | 2 | {항목2} | {어떻게 PASS 확인} |
 | 3 | {항목3} | {어떻게 PASS 확인} |
 
-이 rubric으로 진행할까요?
-  - Y / 이대로 → Phase 시작
-  - 변경 → 항목 추가/제거/수정 후 재확인
+이 rubric으로 진행할까요? (결정 팝업, 모바일 모드면 AskUserQuestion)
+  - 확정: 이 rubric 으로 Phase 시작
+  - 항목 변경 → 추가/제거/수정 후 재확인
 ```
 
 #### Phase 종료 시 (Stage B: rubric 채점)
@@ -192,7 +192,7 @@ Phase 실행 완료 후 main이 각 rubric 항목 채점. 값은 **PASS · FAIL 
 | 3 | {항목3} | 확인 못 함 | {무엇이 없어서 확인하지 못했는지} |
 
 종합: 1/3 PASS — 1건 FAIL · 1건 확인 못 함.
-다음 단계 선택:
+다음 단계 선택 (결정 팝업, 모바일 모드면 AskUserQuestion):
   1. Phase {N} 재실행 (FAIL 항목 해결)
   2. 확인 수단을 마련해 «확인 못 함» 항목 재채점
   3. Phase {N} 결과 수용 + 다음 Phase 진행 (FAIL · 확인 못 함 명시 기록, 사용자가 수용한다고 답한 경우만)
@@ -228,7 +228,7 @@ Phase별 task가 독립적이면 **subagent-driven** 실행을 권장:
 - task별 fresh subagent(coder) + 2단계 리뷰(qa: spec 준수 → 코드 품질)
 - subagent는 세션 히스토리 상속 ❌ — main이 필요한 컨텍스트만 정밀 구성
 - spawn prompt 서두에 `[SKILL_DEPTH: 1]` 표기(discuss 와 같은 표기, `rules/agent-routing.md` § SKILL_DEPTH 전달)
-- 모델 선택: 기계적=haiku/sonnet, 설계·리뷰=opus. 통합·판단·결합도 높은 구현은 main 직접 또는 opus 구현 subagent 1개 (`rules/model-assignment.md` §1·«구현 갈래» 정렬)
+- 모델 선택: 기계적=haiku/sonnet, 설계·리뷰=opus. 통합·판단은 main 직접, 결합도 높은 구현은 opus 구현 subagent 1개 (`rules/model-assignment.md` §1·«구현 갈래» 정렬)
 - coder status 4종(DONE/CONCERNS/NEEDS_CONTEXT/BLOCKED) 핸들링
 > worktree 강제·자체 커밋 미적용 — 커밋은 `/commit`, push는 사용자 직접 (우리 git 규칙 우선).
 
@@ -261,11 +261,11 @@ Phase별 task가 독립적이면 **subagent-driven** 실행을 권장:
 | 이유 | {왜 discuss가 필요/불필요한지 1줄} |
 | 예상 참여자 | {에이전트 목록} (추천 시) |
 
-discuss를 먼저 진행할까요? (Y/N)
+discuss를 먼저 진행할까요? (결정 팝업, 모바일 모드면 AskUserQuestion: «먼저 토론» / «바로 실행»)
 ```
 
-- 사용자 Y → 이 스킬을 먼저 끝낸 뒤 순차로 `/discuss` 를 실행한다(스킬 안에서 다른 스킬을 부르고 돌아오지 않는다, 깊이 N=1). 합의 결과는 Phase 설계에 반영해 사용자 승인을 다시 받는다
-- 사용자 N → 바로 실행 진행
+- «먼저 토론» → 이 스킬을 먼저 끝낸 뒤 순차로 `/discuss` 를 실행한다(스킬 안에서 다른 스킬을 부르고 돌아오지 않는다, 깊이 N=1). 합의 결과는 Phase 설계에 반영해 사용자 승인을 다시 받는다
+- «바로 실행» → 실행 진행 (바꾸는 작업이면 위 § 실행 흐름 3 의 계획 확인 뒤)
 
 ## 생략 조건
 

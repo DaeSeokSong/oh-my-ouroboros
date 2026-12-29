@@ -1,4 +1,4 @@
-"""한국어 문체 3규칙 게이트 — 게시 전 기계 점검 (`rules-lazy/answer-detail.md` § 한국어 문체).
+"""한국어 문체 규칙 게이트 — 게시 전 기계 점검 (`rules-lazy/answer-detail.md` § 한국어 문체).
 
 게시 경로(confluence_patch_page.py)가 이 검사를 통과해야만 쓰기가 진행된다.
 
@@ -19,7 +19,7 @@
   (프로젝트별 doc-formats README § 절 제목 관례).
 
 ■ 마크다운 모드
-  입력이 .md 이면 코드펜스·표 행·HTML 줄을 뺀 제목·불릿·문단을 <h*>/<li>/<p> 블록으로 바꿔 같은 3규칙을 돌린다.
+  입력이 .md 이면 코드펜스·표 행·HTML 줄을 뺀 제목·불릿·문단을 <h*>/<li>/<p> 블록으로 바꿔 같은 검사를 돌린다.
   `**라벨** — 설명`·`코드` 는 <strong>/<code> 로 바꿔 기존 제외 규칙이 그대로 적용된다.
   하네스 룰/스킬/에이전트 .md(~/.claude/{CLAUDE.md,rules,rules-lazy,skills,agents})는 정본 § 한국어 문체가 제외 대상으로
   못 박았으므로 결과를 «참고»로만 찍고 항상 exit 0. README·계획서·메모리·연구 기록은 정식 판정(차단 시 exit 1).

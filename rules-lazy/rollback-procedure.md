@@ -190,6 +190,8 @@
 진행할까요? (Y/N)
 ```
 
+고르게 하는 것이므로 결정 팝업이 우선이다(CLAUDE.md 원칙 7.5).
+
 ### 즉시 실행 가능 (사용자 승인 불필요)
 
 - `git restore --staged {파일명}` (스테이징 취소 — 파일 내용 변경 없음)
@@ -249,7 +251,7 @@
 | 상황 | 참조 파일 |
 |------|---------|
 | git commit 전 비밀 정보 발견 | `~/.claude/rules-lazy/secret-management.md` |
-| QA FAIL 반복 (동일 위치 3회) | `~/.claude/rules-lazy/qa-process.md` § Ralph Wiggum 루프 |
+| QA FAIL 반복 (동일 위치 3회) | `~/.claude/rules-lazy/loop-auto.md` § G-E ↔ Ralph 우선순위 |
 | 에러 발생 시 에스컬레이션 | `~/.claude/rules-lazy/error-handling.md` § main 에스컬레이션 |
 | git 커밋·브랜치 전문 처리 | gitops 에이전트 (`agent-routing.md`) |
 | Mem0 update/delete 상세 | `~/.claude/rules/mem0-auto.md` §0 MCP 도구 레퍼런스 |

@@ -48,7 +48,7 @@ docs 는 AskUserQuestion 을 못 쓰므로 1)·2)·3) 값을 main 에 반환한�
 - 너비: 최대 (Full-width)
 - 밀도: 압축 밀도 (Compact) — UI에서 수동 설정 필요, 완료 후 사용자에게 안내
 - 출처 펼치기 + 관련 링크 펼치기: 최하단 고정
-- 게시 전 한국어 문체 점검 **실행 필수**(docs 는 Bash 가 없으므로 **main 이 실행**하고 출력 원문을 docs 에 전달한다, docs 는 실행을 주장하지 않는다): `python3 ~/.claude/scripts/korean_style_check.py <파일>` → 차단 0건 확인 후 게시 (삽입 대시·제목 대시=차단, 쉼표 2+·영문 뒤 조사=경고). 건너뛰어도 두 게시 경로(MCP PreToolUse hook·`confluence_patch_page.py` 내부 게이트)가 거부한다 — 정본: `rules-lazy/answer-detail.md` § 한국어 문체
+- 게시 전 한국어 문체 점검 **실행 필수**(docs 는 Bash 가 없으므로 **main 이 실행**하고 출력 원문을 docs 에 전달한다, docs 는 실행을 주장하지 않는다): `python3 ~/.claude/scripts/korean_style_check.py <파일>` → 차단 0건 확인 후 게시 (무엇이 차단이고 경고인지는 아래 정본). 건너뛰어도 두 게시 경로(MCP PreToolUse hook·`confluence_patch_page.py` 내부 게이트)가 거부한다 — 정본: `rules-lazy/answer-detail.md` § 한국어 문체
 - **분량은 최소로**: 글머리는 형식 규칙이고 내용의 기본값은 «없음»이다. 파트마다 결론·판단 근거를 채우지 않고 필수만 적는다. 정본은 `skills/confluence/SKILL.md` §1-3이다(2026-09-09 사용자 지시).
 - 상세: `/confluence` 스킬 참조
 - **따라 실행하는 명령**: 사용자가 따라 실행하는 절차의 명령은 단계마다 무엇을 · 왜 한 줄을 붙이고 명령만 든 코드블록을 두지 않는다(정본: `rules-lazy/answer-detail.md` § 코드 해설).
@@ -75,9 +75,7 @@ docs 는 AskUserQuestion 을 못 쓰므로 1)·2)·3) 값을 main 에 반환한�
 docs 는 메모리 연결이 없다. 작업 전 과거 이력 검색과 완료 기록(T01 · T29 · T30)은 main 이 한다. 이력이 필요하면 main 이 검색 결과 요약을 spawn prompt 로 준다. 검색이 필요하면 main 에게 searcher 소집을 요청한다(직접 검색 금지).
 
 ## 수식 표기 우선순위
-1. Atlassian LaTeX 매크로 (플러그인 설치 시)
-2. Unicode 수학 기호
-3. 코드 블록(monospace)
+정본: `skills/confluence-research-record/SKILL.md` § 수식 표현 규칙. 수식을 넣기 전에 그 절을 읽는다.
 
 ## Quarto Markdown (.qmd) 처리 (MANDATORY — 사용자가 .qmd 제공 시)
 

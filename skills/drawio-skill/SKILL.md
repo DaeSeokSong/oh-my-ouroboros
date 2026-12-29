@@ -66,9 +66,11 @@ commands are offline and stdlib-only.
 
 ## Creation workflow
 
-1. Infer the diagram type, audience, scope, output format, and location from the
-   request. Ask only when a missing choice materially changes the result;
-   default to PNG plus `.drawio` in the working directory.
+1. Infer the diagram type, audience, scope, and output format from the request.
+   Ask only when a missing choice materially changes the result; default to PNG
+   plus `.drawio`. Save to the folder the request names. If none is named, ask
+   for the target folder first (`rules/code-execution.md`, code storage rule);
+   drafts go to the temporary folder without asking.
 2. Select the authoring route from the table above. For a data-backed diagram,
    prefer Diagram IR and preserve provenance. For a large graph, use an importer
    or `autolayout.py`; do not hand-place more than roughly fifteen nodes.

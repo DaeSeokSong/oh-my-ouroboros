@@ -9,7 +9,7 @@ model: sonnet
 > **에이전트 구성**: searcher → **citation-verifier** → **main(다운로드·변환 실행)** → scout(선별 읽기) → **main(선별 카드)** → researcher×3 (병렬) → qa → docs → **tutor(이해도 퀴즈, main 경유)**
 > **모든 에이전트**: subagent 방식(에이전트끼리 직접 통신 없음). 단, main은 같은 subagent를 SendMessage로 이어 불러 라운드를 계속할 수 있다(Step 7 tutor가 이 방식 — `rules-lazy/agent-routing-mcp.md` § SendMessage)
 > **SKILL_DEPTH (MANDATORY)**: 이 스킬이 spawn 하는 모든 에이전트의 prompt 서두에 `[SKILL_DEPTH: 1]` 을 넣는다(`rules/agent-routing.md` § SKILL_DEPTH 전달, discuss 와 같은 표기). spawn 된 에이전트는 다른 스킬(특히 researcher 화이트리스트의 `/paper-read`)을 호출하지 않는다
-> **필수 3인 (MANDATORY — 모든 입력 경로, 2026-08-25 사용자 지시)**: **searcher·citation-verifier·researcher**는 로컬 PDF 입력·arXiv ID 직접 입력이어도 생략 금지. searcher=온라인 레코드(ID·DOI·발행처) 확인, citation-verifier=철회 게이트+stance, researcher=정독. 예외 세 가지뿐: 1) Step 2.7 선별에서 사용자가 "종료"를 고른 경우(정독 자체가 없으므로 researcher만 미소집) 2) 리뷰·notes가 이미 있는 논문의 Step 7 단독 재진입(재료가 이미 검증돼 있어 3인 재소집 불필요) 3) 로컬 PDF에 공개 식별자가 없어 사용자가 외부 조회를 거부한 경우(searcher·citation-verifier 미소집, "검증 불가(사용자 결정)" 표기 — Step 1-L 0)). Step -1 의 «링크 정리» 는 논문을 읽지 않으므로 이 규칙의 대상이 아니다.
+> **필수 3인 (MANDATORY — 모든 입력 경로, 2026-08-25 사용자 지시)**: **searcher·citation-verifier·researcher**는 로컬 PDF 입력·arXiv ID 직접 입력이어도 생략 금지. searcher=온라인 레코드(ID·DOI·발행처) 확인, citation-verifier=철회 게이트+원문 대조, researcher=정독. 예외 세 가지뿐: 1) Step 2.7 선별에서 사용자가 "종료"를 고른 경우(정독 자체가 없으므로 researcher만 미소집) 2) 리뷰·notes가 이미 있는 논문의 Step 7 단독 재진입(재료가 이미 검증돼 있어 3인 재소집 불필요) 3) 로컬 PDF에 공개 식별자가 없어 사용자가 외부 조회를 거부한 경우(searcher·citation-verifier 미소집, "검증 불가(사용자 결정)" 표기 — Step 1-L 0)). Step -1 의 «링크 정리» 는 논문을 읽지 않으므로 이 규칙의 대상이 아니다.
 > **searcher 모델 예외 (2026-11-12 사용자 지정)**: 이 스킬의 searcher 는 학술 문헌 탐색이므로 `model: opus` · `effort: high` 로 소집한다(작업명 접두사 `opus{버전}(high):`, `name` 인자는 붙이지 않는다). 정본: `rules/model-assignment.md` § 예외 표
 > **방법 출처 (2026-08-25 편입)**: Keshav, "How to Read a Paper"(SIGCOMM CCR 2007)의 3-Pass 중 하네스에 없던 조각(Pass1 선별·Pass3 숨은 가정 비판)과 Pandey(TDS, 2025-12-06)의 문제-아이디어-증거 분해를 에이전트 파이프라인에 맞게 이식. 성능 주장 인용 없음, 외부 도구 연동 없음(사용자 결정).
 
@@ -39,7 +39,7 @@ $ARGUMENTS를 수신한 즉시 아래 기준으로 유형을 판별한다.
 6. **Step 2·2.5(다운로드·변환)만 건너뜀**. **Step 1-L 메타·신뢰도 확인은 필수**(2026-08-25) — 아래 **순서 고정**:
    - **0) 로컬 사전 판별(외부 호출 0회, 검색보다 반드시 먼저)**: 입력은 **3에서 scout이 반환한** `{후보 식별자 목록, 제목, 저자, 연도}`다(서두 3,000자 한정, main은 변환본을 직접 열지 않는다 — 5라운드 Grok). 후보 식별자는 arXiv ID·DOI·학회 저작권 표기 등 **공개 식별자**다. **참고문헌·본문 인용에 나오는 남의 arXiv ID·DOI는 자기 식별자가 아니다**(4라운드 3자 공통 지적: 내부 문서가 공개 논문을 인용만 해도 게이트가 풀렸다). 서두에서 찾은 식별자도 **후보**일 뿐이다 — 아래 searcher는 먼저 **그 ID 하나만**(제목·저자 없이) 조회해 온라인 레코드의 제목·저자가 이 문서 첫 페이지와 일치하는지 확인하고, 일치할 때만 자기 식별자로 확정한다(ID 단독 조회는 문서 정보 유출이 없다). 불일치·레코드 없음이면 "공개 식별자 없음"으로 되돌려 아래 질문 절차를 탄다. **공개 식별자가 하나도 없으면 사유를 불문하고**(회사명·프로젝트명 신호가 없어도 — 익명 NDA 원고·투고본을 휴리스틱으로 못 거르므로, 3라운드 검수) 아래 searcher·citation-verifier를 **보류**하고 "제목·저자·연도를 외부 학술 API에 조회해도 되는가"를 사용자에게 먼저 묻는다(Step 1의 "생략 금지"보다 이 게이트가 우선 — 보안·격리가 사다리 2층). 거부 시 "검증 불가(사용자 결정)"로 기록하고 진행하며, 이 경우가 필수 3인 예외 3) 이다.
    - searcher: 3에서 뽑은 제목·저자·연도로 arXiv ID·DOI·발행처를 확인(9소스 중 Semantic Scholar·arXiv·OpenAlex·CrossRef면 충분). 온라인 레코드가 없으면 "미공개 원고 — 레코드 없음"으로 기록하고 진행. **PDF 본문·회사 자료는 외부로 보내지 않는다**(메타데이터만, untrusted-quarantine §6 전송 등급). 외부 조회 가부는 **0)에서 이미 결정**됐다(공개 식별자 없음 → 사유 불문 질문). 여기서 다시 묻지 않는다: 0)에서 후보 ID가 있으면 **ID 단독 조회 → 제목·저자 일치 확인**이 첫 호출이고 일치 후에만 제목·저자 조회로 넓힌다. 승인됐으면 조회, 거부됐으면 searcher·citation-verifier 모두 건너뛰고 "검증 불가(사용자 결정)" 표기
-   - citation-verifier: Step 1의 철회 게이트+stance 검증을 동일하게 실행(레코드 없으면 "검증 불가" 명시)
+   - citation-verifier: Step 1의 철회 게이트+원문 대조를 동일하게 실행(레코드 없으면 "검증 불가" 명시)
 7. → Step 2.7 (선별 카드)로 진입 — 정독 직행 금지, 이후 Step 2.7~7 동일 흐름 적용
 
 **Mem0 중복 확인**: Step 3 진입 전 T09 (paper-read 시작 전 검색) 동일하게 적용
@@ -50,7 +50,7 @@ $ARGUMENTS를 수신한 즉시 아래 기준으로 유형을 판별한다.
 
 - 위치: 추출 체인의 **1차 폴백** — markitdown 실패·저품질 시 사용, pdfplumber는 최후 폴백 유지
 - 사용: `pdf-inspector <file>` (전체) / `--pages 1,3` (선택) / `detect <file>` (텍스트형/스캔형 분류 + 신뢰도 — OCR 필요 여부 사전 판단)
-- 설치 확인: `command -v pdf-inspector` — 부재 시 `npm install -g @firecrawl/pdf-inspector` (pip 패키지는 CLI 미제공 — 2026-08-16 실측)
+- 설치 확인: `command -v pdf-inspector` — 부재 시 `rules-lazy/tool-dependency-gate.md` §2 의 3택을 먼저 묻는다(설치 명령 `npm install -g @firecrawl/pdf-inspector`, pip 패키지는 CLI 미제공 — 2026-08-16 실측)
 - **한계 (2026-08-16 Attention 논문 실측)**: 위첨자 소실(Training cost 10^19가 `10`으로 잘림) + 수식 LaTeX 미지원(이탤릭 근사) → **수치 지수·수식이 걸린 대목은 이 출력만 믿지 말고 Read 도구(PDF 페이지 렌더)로 원문 대조**. 본문·표 구조·다단 읽기 순서는 우수(페이지당 약 0.1초)
 
 ---
@@ -154,7 +154,7 @@ $ARGUMENTS를 수신한 즉시 아래 기준으로 유형을 판별한다.
 5. 반환된 verdict(허용/경고/금지)·retracted·claim_check·(디베이트 시) supporting/contrasting/mentioning·confidence 를 main 이 `{MEMORY_ROOT}/papers/{논문명}/citation-check.md` 에 기록한다(citation-verifier 는 쓰기 도구가 없어 반환만 한다). Step 5 docs 가 이 파일을 읽어 review.md 의 «신뢰도 검증» 절을 채운다
 ```
 
-> citation-verifier는 advisory·초기필터(ground truth 아님). Mem0 저장은 `rules-lazy/mem0-templates.md` 의 T25~T28 공통 템플릿(T21 형식)을 따른다: 이 단계의 철회 게이트·stance 결과는 T21 로, **리뷰 완료(T08 저장) 직후 정독 본문 기준 stance 재검증은 T26**(`fulltext_coverage` 포함)으로 저장한다.
+> citation-verifier는 advisory·초기필터(ground truth 아님). Mem0 저장은 `rules-lazy/mem0-templates.md` 의 T25~T28 공통 템플릿(T21 형식)을 따른다: 이 단계의 철회 게이트·대조 결과는 T21 로, **리뷰 완료(T08 저장) 직후 정독 본문 기준 재검증은 T26**(`fulltext_coverage` 포함)으로 저장한다.
 
 ### CrossRef DOI 검증 (MANDATORY — DOI 있을 경우)
 
@@ -254,7 +254,7 @@ PAPER_MEMORY_ROOT="{MEMORY_ROOT}" uv run ~/.claude/scripts/pdf_to_md.py "{MEMORY
 
 추출 대상: Experiments/Results/Ablation 전문, Table 전체(헤더+수치), Figure 캡션+수치, Baseline 비교, 하이퍼파라미터, 학습 세부사항(dataset/epoch/batch/optimizer)
 
-표 추출(**researcher 는 Bash 가 없다**. 아래 폴백 명령은 researcher 가 직접 실행하지 않는다. 표가 깨지면 해당 페이지를 `NEEDS_TABLE_FALLBACK {페이지}` 로 반환하고, main 이 scout(반환-only)에게 명령을 실행시켜 stdout 표를 verbatim 으로 받아 researcher 재호출 prompt 에 데이터로 싣는다. scout 의 인자 검증 조건은 `agents/scout.md`. 경로의 realpath · 비링크 확인은 main 이 조립 전에 한다. 페이지 인자는 외부 PDF 를 읽은 researcher 의 반환에서 오므로 main 이 spawn prompt 조립 전에 형식(숫자와 쉼표만, 20개 이하)을 검증하고 scout 도 실행 전에 다시 본다): markitdown 변환본 Markdown 테이블 우선 → 깨진 경우 1차 폴백 `pdf-inspector --pages {N} -- "{논문명}.pdf"`(옵션은 `--` 앞에 — 뒤에 두면 인자로 해석돼 무시된다, 5라운드 Codex; 공통 안전 규칙 통과 경로만, GFM 파이프 표 출력 — § pdf-inspector 폴백의 위첨자 한계 주의) → 그래도 깨지면 pdfplumber 폴백:
+표 추출(**researcher 는 Bash 가 없다**. 아래 폴백 명령은 researcher 가 직접 실행하지 않는다. 표가 깨지면 해당 페이지를 `NEEDS_TABLE_FALLBACK {페이지}` 로 반환하고, main 이 scout(반환-only)에게 명령을 실행시켜 stdout 표를 verbatim 으로 받아 researcher 재호출 prompt 에 데이터로 싣는다. scout 의 인자 검증 조건은 `agents/scout.md`. 경로의 realpath · 비링크 확인은 main 이 조립 전에 한다. 페이지 인자는 외부 PDF 를 읽은 researcher 의 반환에서 오므로 main 이 spawn prompt 조립 전에 형식(숫자와 쉼표만, 20개 이하)을 검증하고 scout 도 실행 전에 다시 본다): markitdown 변환본 Markdown 테이블 우선 → 깨진 경우 1차 폴백 `pdf-inspector --pages {N} -- "{논문명}.pdf"`(옵션은 `--` 앞에 — 뒤에 두면 인자로 해석돼 무시된다, 5라운드 Codex; 공통 안전 규칙 통과 경로만, GFM 파이프 표 출력 — § pdf-inspector 폴백의 위첨자 한계 주의. 로컬 PDF 입력(Step 0-L)은 `papers/` 에 PDF 가 없으므로 이 명령과 아래 명령의 PDF 자리에 0-L 1) 을 통과한 사용자 경로를 넣는다) → 그래도 깨지면 pdfplumber 폴백:
 ```bash
 uv run ~/.claude/scripts/pdf_to_md.py "{MEMORY_ROOT}/papers/{논문명}/{논문명}.pdf" --tables {N,M}
 ```

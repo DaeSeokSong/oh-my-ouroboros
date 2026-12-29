@@ -9,8 +9,8 @@ Rules are split into two tiers: **eager** (always loaded) and **lazy** (on-deman
 Context is finite. Loading every rule on every turn wastes ~30–50K tokens per session.
 
 ```
-rules/       ← 5 files, always loaded (CLAUDE.md + rules/*.md = 74,049B (2026-12-29 실측) — 예산 75,000B, 초과는 경고만)
-rules-lazy/  ← 56 files, loaded only when triggered
+rules/       ← 5 files, always loaded (CLAUDE.md + rules/*.md = 74,110B (2026-12-30 실측) — 예산 75,000B, 초과는 경고만)
+rules-lazy/  ← loaded only when triggered
 ```
 
 A lazy rule loads only when its trigger condition fires within the current turn. After loading, it applies for that turn and is not re-loaded unless triggered again.
@@ -28,7 +28,7 @@ A lazy rule loads only when its trigger condition fires within the current turn.
 Three principles sit above individual rule files and gate every turn. Their full text lives in `CLAUDE.md` (canonical, principles 3.5, 7.5, and 6), not duplicated here:
 
 - **Pre-work 3-line summary**: for task-type requests only (implies a tool call/file change/experiment/commit/external send) — factual questions and opinion-only talk are excluded — state 3 lines (what/how/why) under a single `[이해]` header. Turn ordering: `[cache detected]`, then the 3 lines, then any gate question, then the body.
-- **Decision sovereignty** (detail: `rules-lazy/decision-sovereignty.md`): no recommended options on user-owned decisions, only item plus one-line history plus one-line conclusion.
+- **Decision sovereignty** (detail: `rules-lazy/decision-sovereignty.md`): no recommended option and no steering on user-owned decisions; each item carries a one-line history, a one-line conclusion, 2 to 5 options with pros and cons, and a comparison table.
 - **Completion gate**: no "done/passed/fixed" claim without executed verification evidence, checked against the original request for omissions.
 
 ---
@@ -38,13 +38,13 @@ Three principles sit above individual rule files and gate every turn. Their full
 | File | Load Point | Core Principle | Key Sections |
 |------|-----------|----------------|--------------|
 | `agent-routing.md` | Always | Route first match from priority table | Agent table, routing priority, spawn guards |
-| `mem0-auto.md` | Always | Mem0 triggers are automatic — no user prompt needed | §1 metadata, §2 trigger table T01~T41, infer default (§1.1) |
+| `mem0-auto.md` | Always | Mem0 triggers are automatic — no user prompt needed | §1 metadata, §2 trigger table T01~T41 |
 | `model-assignment.md` | Always | Non-Opus work → subagent by default | §1 Opus conditions, §2 Sonnet, §3 Haiku, §4 delegation rules |
 | `prompt-routing.md` | Always | Clarify before execute | Step 0~3: CLAUDE.md check, ground truth, clarification, model dispatch |
 | `code-execution.md` | Always | Write to file; user runs | Execution prohibition, auto-allow (read-only), closed list of 8 AI-execution exceptions |
 
 ### `agent-routing.md`
-Defines all 12 agents, routing priority table (25 rows, 0.5–10), TeamCreate duplicate guard, SKILL_DEPTH propagation protocol, and `/discuss` recursion exception.
+Defines all 12 agents, routing priority table (25 rows, 0.5–10), subagent/teammate summoning choice, SKILL_DEPTH propagation protocol, and `/discuss` recursion exception.
 
 ### `mem0-auto.md`
 T01~T41 auto-triggers covering decision capture, compact backup, session restore, QA failures, experiment results, paper reviews, and user feedback. Includes 3-axis Smart Retrieval (History/Current/Future) and project-name isolation pattern.
@@ -71,17 +71,17 @@ Code → file → user runs. Read-only commands auto-allowed. AI-executable exce
 | `mem0-fields.md` | Mem0 category lookup | 7 category field catalogs + combination examples |
 | `answer-detail.md` | Technical explanation | 4-step param explanation; code/formula analogy section |
 | `experiment-result-explanation.md` | 실험 결과 보고·문서화 | 전체표→축별 분해(이상값 row)→열/행 해석→종합 순서 고정 (프로젝트 무관) |
-| `background-task.md` | Background execution | bg session + systemd auto-restore + 학습 발사 2종 세트(memguard cgroup 래퍼·train watcher) |
+| `background-task.md` | Background execution | bg session + systemd auto-restore + 학습 발사 세트(memguard cgroup 래퍼·train watcher·목표 표) |
 | `loop-auto.md` | Repeat pattern detected | /loop cost table, interval/dynamic modes |
 | `parallel-dispatch.md` | 2+ independent tasks | Parallel Task dispatch guard, shared-state check |
 | `tavily-auto.md` | Internet search | Tavily tool selection, credit budget, query format |
-| `token-efficiency.md` | Context > 50% | Search limit caps, lazy load priority order |
+| `token-efficiency.md` | 작업 시작 전 검색·읽기 전략 선택 시 | Search limit caps, main context protection, subagent return limits |
 | `mcp-fallback.md` | MCP disconnected | Fallback chain: Mem0 → file, Confluence → draft |
 | `mcp-fallback-mem0.md` | Mem0 MCP error | Mem0-specific fallback to `decisions.md` write |
 | `model-assignment-rules.md` | After model dispatch | Delegation guard, execution separation, tool limits |
 | `agent-routing-mcp.md` | Agent spawn | MCP preset per agent, ToolSearch mandatory |
 | `memory-write.md` | Decision reached | Short-term/long-term split write protocol |
-| `prompt-routing-recommend.md` | Step 2~3 | Agent/rule/skill recommendation table |
+| `prompt-routing-recommend.md` | Step 2~3 | Rule/skill recommendation table |
 | `secret-management.md` | Secret/credential detected | No hardcode; env var only; CI gate patterns |
 | `scope-gate.md` | Edit/Write 호출 직전 (ralph loop·G-E Loop) | PreToolUse hook scope gate — 상세: rules-lazy/scope-gate.md |
 | `tool-dependency-gate.md` | 작업이 전제하는 도구·설정 부재 감지 시 | 3택 게이트(설치 위임/직접/미사용) + mem0 재질문 방지 + 서드파티 스킬 격리 검토 특칙 |
@@ -109,12 +109,16 @@ Code → file → user runs. Read-only commands auto-allowed. AI-executable exce
 | `untrusted-quarantine.md` | 외부 콘텐츠 열람 후 고권한 행동 전 | 격리 → 구조화 반환 → main 실행 (Mem0 쓰기 금지 포함) |
 | `peer-session-messages.md` | 타 세션·서버 Claude 피어 메시지 수신 시 | 자기 권한 범위만·에스컬레이션 불가·permission laundering 거부+surface |
 | `before-after-report.md` | 적용 전후가 나뉘는 변경 보고 시 | 전·후 각각 무엇을·어떻게·왜 6줄 + 수치 예시 + 도해 |
-| `code-execution-detail.md` | 임시·최종 코드 저장 위치 결정·다른 저장소 관련 시·사용자에게 명령 2개+ 부탁 시 | code-execution.md 의 프로젝트 경계·코드 저장 규칙·명령 묶음 스크립트 정본 상세 |
+| `code-execution-detail.md` | 임시·최종 코드 저장 위치 결정·다른 저장소 관련 시·사용자가 직접 실행할 명령을 줄 때(1개도) | code-execution.md 의 프로젝트 경계·코드 저장 규칙·직접 실행 명령의 기록·명령 묶음 스크립트 정본 상세 |
 | `code-review-dfs.md` | 브랜치·모듈 전수 코드 리뷰 시작 시 | 한 함수씩 파고드는 DFS 리뷰 방법론(실행은 reviewer·main) |
 | `decision-sovereignty.md` | 사용자 결정 지점 발견·AskUserQuestion 직전 | 추천·유도 금지, 선택지는 장단점 표 |
 | `oversight-signature.md` | 비가역 게이트 결정 직후·서명 로그 집계 시 | 감시 품질 서명 기록(oversight-append.sh) |
 | `pre-work-summary.md` | 원칙 3.5 근거·적용 범위 확인 시 | 작업 전 3줄 요약 형식·실사고 근거 |
 | `uv-env.md` | 프로젝트 첫 작업·venv 오류·서버 이전 시 | uv 관리 파이썬 강제 |
+| `articles-watch.md` | 세션 시작 점검이 `ARTICLES_NEW`·`ARTICLES_WATCH_FAIL` 을 냈을 때·공식 글 점검을 다룰 때 | 공식 글 정기 점검(제목·본문은 읽지 않고 링크만) |
+| `design-references.md` | 디자인·기획·프론트엔드 작업에서 참고 자료나 도구를 찾을 때 | 디자인 참고 색인 |
+| `design-review-check.md` | 학습이 걸린 실험 설계 확정·논문용 실험 설계 시 | 학습 전 설계를 학회 심사 시각으로 점검 |
+| `harness-logs.md` | 하네스 사용 빈도·훅 오작동 점검, `HOOK_ERRORS_24H` 경보, 기록 칸 변경 시 | 하네스 사용 기록 다섯 가지 |
 
 ### Notable Rules
 
@@ -138,7 +142,7 @@ Handover preserves: active config, decisions, experiment results, in-progress di
 Key rule: **no refactoring during active experiments**. Bug injection risk during training runs outweighs code cleanliness.
 
 #### `secret-management.md` — CI Gate
-All commits pass `scripts/ci-gate-commit.sh`, which scans the staged content for secret-shaped patterns (API-key formats, generic `API_KEY=`/`TOKEN=`/`PASSWORD=` assignments, private-key headers). `bash-write-check.sh` only blocks shell write redirections; it does not scan content.
+All commits pass `scripts/ci-gate-commit.sh`, which scans the staged content for secret-shaped patterns (API-key formats, generic `API_KEY=`/`TOKEN=`/`PASSWORD=` assignments, private-key headers). `bash-write-check.sh` stops shell writes (redirection, `rm`, inline interpreter code); it does not scan content.
 
 ---
 

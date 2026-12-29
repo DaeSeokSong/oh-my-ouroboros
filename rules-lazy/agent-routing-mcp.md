@@ -8,7 +8,7 @@
 - **3.75 행 우선순위 경위**: 2026-09-02 Grok 검수 A6 — 한 행에 quiz 와 explain 이 같이 있어 «다시 설명해줘»가 quiz 로 새던 문제를 3.8보다 좁은 트리거로 분리해 막았다.
 - **0.5 행 논문 예외 근거**: 2026-08-25 결정 — 논문 검색·읽기·리뷰는 편수 무관 3.5로 고정해 필수 3인 검수·선별·퀴즈 우회를 방지한다.
 - **"표 적용 전 탈출" 실측**: 14일 58건 중 12%가 `general-purpose` 등 표 밖 타입으로 소집되어 있었다 — 표의 에이전트 이름만 쓰도록 재확인한 근거.
-- **"소집"의 실행 주체 근거 (2026-07-10)**: subagent 컨텍스트엔 Agent 도구가 없어 spawn이 물리적으로 불가능하다 — 그래서 "소집"은 main에 대한 요청(BLOCKED/NEEDS_CONTEXT)으로만 성립한다.
+- **"소집"의 실행 주체 근거 (2026-07-10)**: subagent 컨텍스트엔 Agent 도구가 없어 spawn이 물리적으로 불가능하다(2026-12-29 실측: teammate 에도 없다) — 그래서 "소집"은 main에 대한 요청(BLOCKED/NEEDS_CONTEXT)으로만 성립한다.
 - **검증 액면 수용 금지의 실측 사례**: `skills/harness-audit/SKILL.md` Step 7에서 subagent 지적이 옳아 보였지만 원 설계 의도를 확인하니 과잉 교정이었다. 이 사례는 `rules/agent-routing.md` 「검증(verify)의 기준」 문단의 근거다.
 - **4.85 선행 규칙(«어느 행이든 비자명 작업은 `/intent` 가 먼저», 병렬 발사 0.5 포함)**: 2026-10-02 사용자 결정(2026-11-10 상시 표 머리에서 날짜 이관).
 - **1.9 행 위치 경위**: 2행(코드 리뷰/검증)보다 좁은 트리거라 위에 둔다(2026-11-10 상시 칸에서 이관).
@@ -113,17 +113,17 @@ sub-agent를 spawn하기 전, main은 두 **사고 기능**으로 작업을 점�
 
 ## Teammate 중복 생성 방지 (agent-routing.md 이관)
 
-TeamCreate 호출 전 반드시 기존 팀을 확인한다(정본: `skills/discuss/SKILL.md` § 실행 흐름 1번):
+teammate 는 `Agent(subagent_type=..., name=...)` 로 부른다. `name` 을 붙인 것이 teammate 이고, 팀을 만들거나 지우는 단계는 없다(`team_name` 인자는 무시된다. 2026-12-29 실측: `name` 만 붙인 둘이 teammate 로 떠서 SendMessage 를 주고받았다). 부르기 전에 반드시 떠 있는 teammate 를 확인한다(정본: `skills/discuss/SKILL.md` § 실행 흐름 1번):
 
 ```
-TeamCreate 호출 전 체크리스트:
-1. ListAgents 와 회의 폴더의 discuss-state.md 로 활성 팀 확인(옛 경로 ~/.claude/teams/ 는 쓰지 않는다)
-2. 동일 목적의 활성 팀이 있는가?
-   YES → TeamCreate 금지. discuss-state.md 가 있으면 이어서 할지 사용자에게 묻고, 없으면 기존 팀 재활용 (SendMessage로 이어받기)
+teammate 소집 전 체크리스트:
+1. ListAgents 와 회의 폴더의 discuss-state.md 로 떠 있는 teammate 확인(옛 경로 ~/.claude/teams/ 는 쓰지 않는다. 끝에 «### 종료:» 줄이 있는 state 는 없는 것으로 본다)
+2. 동일 목적의 teammate 가 있는가?
+   YES → 새로 부르지 않는다. discuss-state.md 가 있으면 이어서 할지 사용자에게 묻고, 없으면 그대로 재활용 (SendMessage로 이어받기)
    NO  → Step 3 진행
-3. 다른 목적의 활성 팀이 존재하는가?
-   YES → 이 세션이 만든 팀이면 TeamDelete로 정리 후 새 팀 생성. 다른 세션이 만들었거나 확인되지 않으면 지우지 않고 사용자에게 확인
-   NO  → TeamCreate 진행
+3. 다른 목적의 teammate 가 떠 있는가?
+   YES → 이 세션이 부른 것이면 TaskStop 으로 멈춘 뒤 새로 부른다. 다른 세션이 불렀거나 확인되지 않으면 멈추지 않고 사용자에게 확인
+   NO  → 소집 진행
 ```
 
 ## SendMessage 전 ListAgents 확인 (MANDATORY — 2026-08-10 사용자 지시)
@@ -134,7 +134,7 @@ TeamCreate 호출 전 체크리스트:
 - **절차**: SendMessage 호출 직전 `ListAgents`로 현재 주소 가능한 이름 목록을 확인 → 정확한 `to` 값을 그 목록에서 그대로 복사해 사용한다(이름을 기억이나 추정으로 재구성하지 않는다).
 - **한 턴 내 중복 호출 방지**: 같은 턴에서 이미 ListAgents를 호출해 목록을 확보했으면(직전 spawn 직후 등) 재호출하지 않고 그 결과를 재사용한다.
 - **판단 근거**: SendMessage는 이름 문자열로 대상을 특정하는 도구라 이름이 조금이라도 어긋나면(리네임·중복 접미사·세션 재시작으로 실제 활성 이름이 바뀐 경우) 조용히 오발신되거나 실패한다. ListAgents 선행이 이 실패 모드를 원천 차단한다.
-- **연계**: 위 § Teammate 중복 생성 방지(TeamCreate 전 팀 확인)와 같은 계열의 "발신 전 실재 확인" 원칙 — 팀은 TeamCreate 전에, 개별 대상은 SendMessage 전에 확인한다.
+- **연계**: 위 § Teammate 중복 생성 방지(소집 전 확인)와 같은 계열의 "발신 전 실재 확인" 원칙 — 떠 있는 teammate 는 소집 전에, 개별 대상은 SendMessage 전에 확인한다.
 
 ## Spawn prompt 추가 지침 (Fable 5 공식 프롬프팅 가이드 이식, 2026-07-09: 5요소에 더해)
 

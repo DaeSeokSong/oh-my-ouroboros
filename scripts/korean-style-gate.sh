@@ -1,5 +1,5 @@
 #!/bin/bash
-# korean-style-gate.sh — Confluence MCP 쓰기 직전 한국어 문체 3규칙 게이트
+# korean-style-gate.sh — Confluence MCP 쓰기 직전 한국어 문체 규칙 게이트
 #   MCP 경로(updateConfluenceContent / createConfluenceContent, 옛 이름 updateConfluencePage / createConfluencePage)를 이 hook 이 막는다. 스크립트 경로(confluence_patch_page.py)는 그 안의 게이트가 막는다.
 #   새 이름은 본문이 body.value, 형식이 body.format 이다. 그 밖의 칸은 skeleton-gate.sh 가 판정하고 범용 실행 도구(execute 계열)는 여기서 보지 않는다.
 # 판정: 차단 위반(삽입 대시·제목 대시)이 있으면 deny. 경고(쉼표·조사)는 통과시킨다.
@@ -47,7 +47,7 @@ rm -f "$TMP"
 
 [ "$RC" -eq 0 ] && exit 0
 
-deny "★한국어 문체 3규칙 위반 — 게시 중단.
+deny "★한국어 문체 규칙 위반 — 게시 중단.
 
 $OUT
 

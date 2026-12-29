@@ -6,7 +6,7 @@
 ## 원칙
 
 - **인터프리터**: `~/.local/share/uv/python` 아래의 uv 관리 파이썬만 쓴다. 시스템 파이썬·anaconda·pyenv 파이썬을 venv 의 `home` 으로 삼지 않는다.
-- **패키지**: 프로젝트별 `.venv` 에만 설치한다. `conda`·`python -m venv`·`pip install` 직접 호출 금지(전부 `uv add`·`uv sync` 로). `uv pip install` 도 `pyproject.toml`·락 파일에 기록되지 않아 같은 이유로 프로젝트 의존성에는 쓰지 않는다(일부 스킬 문서의 `uv pip install` 예시는 임시 환경용 외부 원문이며 이 규칙과 어긋나므로 스킬 쪽 정리는 별도 항목이다).
+- **패키지**: 프로젝트별 `.venv` 에만 설치한다. `conda`·`python -m venv`·`pip install` 직접 호출 금지(전부 `uv add`·`uv sync` 로). `uv pip install` 도 `pyproject.toml`·락 파일에 기록되지 않아 같은 이유로 프로젝트 의존성에는 쓰지 않는다.
 - **왜 인터프리터까지 못 박는가**: uv 는 `python-preference` 기본값이 시스템 파이썬을 먼저 집는다. venv 의 `pyvenv.cfg` 에는 그 인터프리터의 **절대 경로**가 `home` 으로 박히므로 저장소를 다른 서버에 마운트하면 그 경로가 없어 venv 가 통째로 죽는다. uv 관리 파이썬은 서버마다 같은 상대 위치(`~/.local/share/uv/python/<버전>`)에 놓여 이 문제가 없다.
 
 ## 신규 프로젝트 필수 파일 (project-init 스캐폴드가 생성)

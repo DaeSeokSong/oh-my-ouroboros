@@ -59,6 +59,17 @@ def test_probe_backup_is_0600(tmp_path, monkeypatch, capsys):
     assert len(files) == 1 and stat.S_IMODE(files[0].stat().st_mode) == 0o600
 
 
+def test_default_backup_goes_under_scratch_of_the_run_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(cpp, "SITE", "https://a.atlassian.net")
+    monkeypatch.setattr(cpp, "get_page", lambda pid: ("T", 3, "<p>본문 하나</p>"))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["x", "--page", "9"])
+    cpp.main()
+    files = list((tmp_path / ".scratch/confluence").glob("confluence_backup_9_v3_*.storage.html"))
+    assert len(files) == 1 and stat.S_IMODE(files[0].stat().st_mode) == 0o600
+    assert not (tmp_path / "outputs").exists()
+
+
 @pytest.fixture
 def approval_env(tmp_path, monkeypatch):
     home = tmp_path / "home"

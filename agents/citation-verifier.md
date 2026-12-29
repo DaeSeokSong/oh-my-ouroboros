@@ -146,7 +146,7 @@ e. **a~d 모두 실패** → 순수 유료(무료 사본 없음) → abstract + 
 | 그 밖의 디베이트 조합(철회 없음 · citing ≥ 3 · supporting > contrasting 이지만 허용 조건 미충족) | **경고** + confidence=med |
 | contrasting ≥ supporting | **경고** (호출자가 사용자에 재질문) |
 | 철회/정정/EoC 존재 | **금지** |
-| 표본 부족(citing < 3, 디베이트) 또는 유료라 전문 미확보 | verdict 유지 + **confidence=low** + `전문 미확보(유료)` 플래그 |
+| 표본 부족(citing < 3, 디베이트) 또는 유료라 전문 미확보 | verdict 유지 + **confidence=low** + `전문 미확보(유료)` 플래그(플래그는 전문을 못 읽었을 때만) |
 
 ## 핵심 규칙 (humility — MANDATORY)
 

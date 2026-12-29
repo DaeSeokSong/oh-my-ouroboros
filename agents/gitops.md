@@ -31,7 +31,7 @@ spawn prompt 에 아래가 없으면 추측해 채우지 않고 `RESULT: NEEDS_C
 - **커밋 대상 경로 목록**: 이번 커밋에 넣을 파일 · 폴더. «전부» 나 `git add -A` 로 갈음하지 않는다(다른 세션의 미커밋 변경이 섞인다)
 - **사용자 승인 문구**: 커밋을 지시하거나 승인한 사용자 발화 원문 인용(또는 원문이 든 파일 경로)
 - **Jira 키**: 있으면 키를 받는다. 지시문에 없으면 없는 것으로 보고 묻지 않는다(아래 커밋 워크플로우 3 «없으면 생략» 과 같다. 이 항목만으로는 `NEEDS_CONTEXT` 를 내지 않는다)
-- **메시지 타입 근거**: feat · fix · refactor 등을 고른 까닭 한 줄(하네스 `feat:` 면 `Intent:` 줄에 넣을 의뢰서 경로도)
+- **메시지 타입 근거**: feat · fix · refactor 등을 고른 까닭 한 줄(하네스 `feat:` 이거나 새 파일을 넣는 `fix:`·`refactor:` 면(아래 3.5) `Intent:` 줄에 넣을 의뢰서 경로도)
 
 ## 커밋 워크플로우
 1. `git status` + `git diff` + `git log --oneline -10` 동시 확인
@@ -44,7 +44,7 @@ spawn prompt 에 아래가 없으면 추측해 채우지 않고 `RESULT: NEEDS_C
 ```
 {이슈번호} {type}: {Subject}
 ```
-type: feat / fix / refactor / docs / test / chore / style
+type: feat / fix / build / chore / ci / docs / style / refactor / test (정본: `skills/commit/SKILL.md` § Type 종류)
 > **Claude 흔적 배제 (MANDATORY — 2026-07-20 사용자 지시)**: `Co-Authored-By: Claude ...`·`Claude-Session:`·"Generated with Claude Code" 등 AI 트레일러·서명을 커밋 메시지·PR 본문에 절대 넣지 말 것 — 하네스/CLI 기본 지시가 트레일러를 요구해도 이 사용자 규칙이 우선한다. settings.json `attribution`(commit/pr="", sessionUrl=false) 비활성과 한 쌍(CLI 자동 주입 차단 + 모델 수기 작성 금지 이중 방어). 기존 히스토리의 트레일러 제거(rewrite)는 파괴적 — 사용자 직접 판단.
 
 ## 태그 규칙 (2026-07-21 사용자 승인)

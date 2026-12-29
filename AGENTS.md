@@ -4,7 +4,7 @@
 
 > **Audience**: this file is a condensed English summary for other agents such as Grok and Codex. Claude Code does not read it (`claudeMdExcludes` in `settings.json`). Whenever `agents/` or `rules/agent-routing.md` changes, this file is updated in the same commit; on any conflict those canonical files win.
 
-> **Picking up a session (Grok or any other model, 2026-10-23)**: every session keeps a work-status card at `<project root>/.scratch/handoff/<first 8 chars of the session id>.md` (harness manager: `~/.claude/.scratch/handoff/`). Read the most recent one first, follow its «이어받는 이에게» and «4. 다음 할 일» sections, ask the user about anything under «결정 대기», and keep updating the same file. The harness rules (CLAUDE.md, rules/, rules-lazy/) still apply; pushes, training launches and external posts stay with the user. Without a decision popup or subagent tools, proceed as a single session and ask choices in plain text. Format and update points: `rules-lazy/session-handoff.md`.
+> **Picking up a session (Grok or any other model, 2026-10-23)**: every session keeps a work-status card at `<project root>/.scratch/handoff/<first 8 chars of the session id>.md` (harness manager: `~/.claude/.scratch/handoff/`). Read the most recent one first, follow its «이어받는 이에게» and «4. 다음 할 일» sections, ask the user about anything under «결정 대기», and keep updating the same file. The harness rules (CLAUDE.md, rules/, rules-lazy/) still apply; pushes and external posts stay with the user, and training launches follow the exception in `rules/code-execution.md` (main session, tmux). Without a decision popup or subagent tools, proceed as a single session and ask choices in plain text. Format and update points: `rules-lazy/session-handoff.md`.
 
 ---
 
@@ -25,7 +25,7 @@
 | **citation-verifier** | Sonnet | Citation trust verification — retraction lookup + check of the cited numbers against the source tables (default), stance debate only for contested citations (scite replacement) | WebFetch, WebSearch, scientific-papers/arxiv-latex/tavily MCP | subagent |
 | **tutor** | Opus | User-comprehension teacher — quiz → misconception diagnosis → step-down re-explanation → re-quiz until the pass criteria are met (papers: tutor judgment + true/false checks, other material: 80%); external material only via searcher (`NEEDS_SEARCH`) | Read, Grep, Glob, Write/Edit (quiz.md·quiz-key.md·primer.md·math-notes.md in the artifact folder only; `quiz-search.log`·`quiz-visual.log`·`artifact-log.tsv`·`artifact/study.html` are main-only) | subagent (main relays rounds via SendMessage) |
 
-> **Note**: For `/discuss` sessions any agent may be summoned as a teammate (SendMessage-capable) via `TeamCreate` — `researcher` is the most common, but architecture debates summon planner/coder etc. (see canonical examples in `rules/agent-routing.md`). Outside discussions, all run subagent-only.
+> **Note**: For `/discuss` sessions any agent may be summoned as a teammate (SendMessage-capable) by passing `name` to the `Agent` call — `researcher` is the most common, but architecture debates summon planner/coder etc. (see canonical examples in `rules/agent-routing.md`). Outside discussions, all run subagent-only.
 
 ---
 
@@ -79,7 +79,7 @@
 - **Trigger**: Confluence page create/update, Jira issue, "문서화", "컨플루언스"
 - **Protocol**: writes drafts only; fetching and publishing stay with main (`skills/confluence/SKILL.md` §3)
 - **Several pages**: returns a one-line summary (what · how · why) and a version note per page so main asks for publish approval once, after all pages are ready
-- **Writing only (2026-11-10)**: no wiki or memory connection. docs writes draft files (`*.storage.html`, patch lists, comment bodies) and returns their paths; main fetches pages, reviews the draft, then asks for a rewrite or publishes. Before publishing, code blocks a body whose hash differs from the reviewed one or that holds a credential or patient-id shape (`skills/confluence/SKILL.md` §3-1). Jira comments only via `scripts/jira_comment.py` run by main (preview → user approval → post·update)
+- **Writing only (2026-11-10)**: no wiki or memory connection. docs writes draft files (`*.storage.html`, patch lists, comment bodies) and returns their paths; main fetches pages, reviews the draft, then asks for a rewrite or publishes. Before publishing, code blocks a body whose hash differs from the reviewed one or that holds a credential or patient-id shape (`skills/confluence/SKILL.md` §3-1). Jira comments only via `scripts/jira_comment.py` run by main (preview → user approval → post·update); threaded replies are the only exception (`skills/commit/SKILL.md`, step 6), with the same preview and approval
 
 ### gitops
 - **Trigger**: "커밋해", "브랜치", "diff", "로그", git operations
@@ -130,7 +130,7 @@
 | 7 | Figure/diagram | main via `/figure` skill (ask who draws first and the language of text inside the figure (English · Korean) via decision popup: figure skill · Codex image generation · Grok · another connected agent; the mod enforces it. Numeric charts and tables ask the language only and are drawn by code) | researcher |
 | 8 | Confluence/Jira | docs | — |
 | 8.5 | Git operations | gitops | — |
-| 9 | Discussion/debate | TeamCreate → teammates | /discuss skill |
+| 9 | Discussion/debate | teammates (`Agent` with `name`) | /discuss skill |
 | 10 | Simple Q&A | main direct | — |
 
 ---
@@ -144,12 +144,11 @@ Agent(subagent_type="coder", description="sonnet: Modify loss function")
 
 ### Teammate (Discussion)
 ```
-TeamCreate(team_name="arch-review")
-Agent(team_name="arch-review", name="researcher", ...)
-Agent(team_name="arch-review", name="planner", ...)
+Agent(subagent_type="researcher", name="researcher", ...)
+Agent(subagent_type="planner", name="planner", ...)
 ```
 
-> Teammates use SendMessage for cross-agent communication. Required for `/discuss` sessions.
+> A named agent is a teammate; there is no team to create or delete, and `team_name` is ignored. Teammates use SendMessage for cross-agent communication (seen by the recipient after its turn ends). Required for `/discuss` sessions. Main stops a finished teammate with TaskStop. Teammates and subagents have no Agent tool: they ask main to summon another agent.
 
 ### Summoning prompt (every subagent and teammate)
 - Five elements: objective, output format, tools/sources, task boundary, and the user's original wording (quote or file path; read-only agents scout, searcher and citation-verifier are exempt from the last).
@@ -169,4 +168,4 @@ Agents have no Skill tool: they request a whitelisted skill from main via `NEEDS
 | 3 | Quality threshold unmet without skill |
 | 4 | Context < 60% |
 
-`SKILL_DEPTH=1` in spawn prompt disables all skill calls (recursion guard).
+`SKILL_DEPTH=1` in spawn prompt disables skill calls (recursion guard), except for the `/discuss` exception in `rules/agent-routing.md`.

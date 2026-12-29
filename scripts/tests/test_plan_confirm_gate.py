@@ -411,6 +411,49 @@ def test_extra_readonly_subagent_judged_like_main(g):
     assert g.bash("touch x", agent_id="a1", agent_type="scout")[0] == "allow"
 
 
+@pytest.mark.parametrize("sub, extra, want", [
+    ("scout", {}, "allow"),
+    ("scout", {"name": ""}, "allow"),
+    ("scout", {"name": None}, "allow"),
+    ("scout", {"team_name": ""}, "allow"),
+    ("scout", {"name": "s"}, "deny"),
+    ("scout", {"team_name": "t"}, "deny"),
+    ("scout", {"name": "s", "team_name": ""}, "deny"),
+    ("scout", {"name": 0}, "deny"),
+    ("scout", {"name": []}, "deny"),
+    ("coder", {}, "deny"),
+])
+def test_named_lookup_agent_needs_confirmation(g, sub, extra, want):
+    # WHY: 2026-12-29 이 Claude Code 는 name 을 붙인 소집을 teammate 로 띄운다. teammate 는 agent_type 이 이름이라 조회용 판정을 피해 간다.
+    ti = {"subagent_type": sub, "prompt": "p", **extra}
+    for tool in ("Agent", "Task"):
+        assert g.run(tool, ti, entries=[human("정찰해 주세요")])[0] == want, tool
+    assert g.run("Agent", ti, entries=[GRANT])[0] == "allow"
+
+
+HINT = "인자를 빼고 부르면 확정 전에도 됩니다"
+
+
+@pytest.mark.parametrize("tool, ti, args", [
+    ("Agent", {"subagent_type": "scout", "name": "s"}, "«name»"),
+    ("Task", {"subagent_type": "planner", "name": 0}, "«name»"),
+    ("Agent", {"subagent_type": "scout", "team_name": "t"}, "«team_name»"),
+    ("Agent", {"subagent_type": "scout", "name": "s", "team_name": "t"}, "«name» · «team_name»"),
+    ("Agent", {"subagent_type": "coder", "name": "s"}, None),
+    ("Agent", {"subagent_type": "coder"}, None),
+    ("Agent", {"name": "s"}, None),
+    ("spawn_subagent", {"subagent_type": "scout", "name": "s", "resume_from": "a1"}, None),
+    ("Edit", {"subagent_type": "scout", "name": "s", "file_path": "a.py"}, None),
+])
+def test_named_lookup_agent_deny_says_how_to_call_without_grant(g, tool, ti, args):
+    verdict, reason, _ = g.run(tool, {**ti, "prompt": "p"}, entries=[human("정찰해 주세요")])
+    assert verdict == "deny"
+    if args is None:
+        assert HINT not in reason
+    else:
+        assert f"{args} {HINT}" in reason
+
+
 def test_extra_queued_human_text_counts(g):
     assert g.edit(entries=[GRANT, queued("잠깐 중단해 주세요")])[0] == "deny"
     assert g.edit(entries=[human("x"), queued("a.py 바로 해줘")])[0] == "allow"
@@ -677,6 +720,7 @@ def test_extra_nightly_extract_each_condition_required(nt):
     for sub in ("coder", "Explore", "General-Purpose"):
         assert nt.verdict("Agent", ge_agent(sub=sub)) == "deny", sub
     assert nt.verdict("Agent", ge_agent(team_name="t", name="x")) == "deny"
+    assert nt.verdict("Agent", ge_agent(name="x")) == "deny"
     assert nt.verdict("Agent", ge_agent(desc=5)) == "deny"
     assert nt.verdict("Write", {"file_path": str(nt.g.proj / "a.py"), "content": "x", "description": GE}) == "deny"
     assert nt.verdict("Bash", {"command": "touch x", "description": GE}) == "deny"

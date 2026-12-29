@@ -20,8 +20,8 @@ USER_NTFY_TOPIC=
 
 # ── Storage Paths ─────────────────────────────────────────────────────────────
 # Root for long-term memory files (architecture, experiments, datasets, etc.)
-# Default: $HOME/.claude/long-term
-# LONG_TERM_ROOT=$HOME/.claude/long-term
+# Default: paths.long_term_root in config/hosts/<hostname>.json. Never use ~/.claude/long-term.
+# LONG_TERM_ROOT=<절대 경로>
 
 # Claude home directory (default: $HOME/.claude)
 # CLAUDE_HOME=$HOME/.claude

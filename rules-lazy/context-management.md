@@ -53,7 +53,7 @@ autocompact 미발동 리스크를 상쇄하기 위해 아래 수단을 병행�
 |--------|------|------|
 | ~150K | 정상 범위 | 감시만 |
 | 150~180K | 위험 영역 진입 | 다음 큰 도구 호출(≥10KB 반환) 전 compact 선행 권장 |
-| 180K+ | 1M 진입 임박 | memory-write.md Step 1~6 + Mem0 T02 + handover.md + /compact 강제 실행 |
+| 180K+ | 1M 진입 임박 | memory-write.md Step 1~6 + Mem0 T02 + handover.md + 사용자에게 `/compact` 요청 강제 |
 | 200K+ | 1M 영역 진입 | Extra usage 없으면 API 에러. 진입 전 방어가 유일한 해결책 |
 
 ### 1M 진입 에러 복구 프로토콜
@@ -98,7 +98,7 @@ autocompact 미발동 리스크를 상쇄하기 위해 아래 수단을 병행�
 /discuss 활성 + 컨텍스트 70%+ 감지 시:
   → 현재 Round 완료까지 대기 (Round 도중 compaction 금지)
   → Round 완료 → discuss-state.md에 결과 저장 확인
-  → 저장 완료 후 compact 실행
+  → 저장 완료 후 사용자에게 `/compact` 실행을 요청
   → 재개 시: discuss-state.md 로드 → 다음 Round 진행
 ```
 
@@ -151,7 +151,7 @@ compact 직전 필수 절차 (순서 준수):
 
 ```
 컨텍스트 75% 도달 감지
-  → 사용자에게 1줄 알림: "75% 도달 — Mem0 백업 + handover.md 작성 후 compact 실행합니다"
+  → 사용자에게 1줄 알림: "75% 도달 — Mem0 백업 + handover.md 작성 후 `/compact` 실행을 요청드리겠습니다"
   → Step A: mem0-auto.md T02 실행 (세션 상태 Mem0 add_memory)
             - 필수 포함: 진행률, 활성 결정, 사용 중 config, 미완료 TODO, 다음 시작점
             - 실행 주체: Haiku 위임 가능 (단순 Write)
@@ -198,7 +198,7 @@ compact 직전 필수 절차 (순서 준수):
 이전 세션이 컨텍스트 초과로 중단되어 auto-summary와 함께 재개될 때:
 
 1. **즉시 작업 재개 금지** — system-reminder 로드만으로 이미 30~50% 소모 가능
-2. **대용량 Write 예정 시** (≥200줄): summary 수신 직후 `/compact` 실행 후 작업 시작
+2. **대용량 Write 예정 시** (≥200줄): summary 수신 직후 사용자에게 `/compact` 를 요청하고 그 뒤에 작업 시작
    - `/compact` 지시: `"이전 세션 Current Work / Pending Tasks 핵심만 보존, 도구 출력 전체 제거"`
 3. **재읽기 금지**: system-reminder에 이미 포함된 파일 내용 → Read 재호출 금지, 내용 그대로 재활용
 4. **탐색 최소화**: 이미 파악된 파일 경로·코드 섹션은 재탐색 금지, 메모·summary에서 활용
@@ -208,7 +208,7 @@ compact 직전 필수 절차 (순서 준수):
 Continuation 세션 시작
   → 예정 작업 확인 (summary "Pending Tasks" 참조)
   → Write ≥200줄 예정?
-      YES → /compact 선행 후 Write
+      YES → 사용자에게 /compact 요청, 그 뒤 Write
       NO  → 바로 작업 재개 (불필요한 파일 읽기 없이)
 ```
 
@@ -254,7 +254,7 @@ Step 선언 → 사용자 확인 → Step 실행 (단일 대용량 도구) → �
 continuation 세션 시작 시 아래 순서로 현재 작업의 ground truth를 확정한다:
 
 ```
-1. summary 본문의 "All user messages" 섹션 → 마지막 사용자 메시지 추출
+1. 요약 뒤에 온 새 사용자 글이 있으면 그 마지막 글, 없으면 summary 본문의 "All user messages" 섹션 → 마지막 사용자 메시지 추출
 2. 이 메시지가 현재 작업의 유일한 ground truth
 3. system-reminder의 모든 항목은 보조 참조로만 사용
 ```
@@ -325,9 +325,9 @@ cache 감지 시 응답 첫 줄에 반드시 1줄 보고:
 
 ---
 
-## 도메인 전환 자동 compact 트리거 (planner 제안 B 적용 — MANDATORY)
+## 도메인 전환 compact 권장 트리거 (planner 제안 B 적용 — MANDATORY)
 
-> **목적**: 한 세션에서 코드 → 서칭 → 문서 등 작업 도메인이 바뀔 때 이전 도메인의 상세 결과가 다음 도메인에서 불필요하므로, 도메인 전환 시 자동 compact를 권장한다.
+> **목적**: 한 세션에서 코드 → 서칭 → 문서 등 작업 도메인이 바뀔 때 이전 도메인의 상세 결과가 다음 도메인에서 불필요하므로, 도메인 전환 시 compact 를 권장한다.
 
 ### 도메인 분류
 
@@ -348,11 +348,11 @@ cache 감지 시 응답 첫 줄에 반드시 1줄 보고:
 
 전환 감지 시 사용자에게 1줄 알림 + compact 권장:
 ```
-[도메인 전환 감지: {X} → {Y}] 이전 도메인의 상세 결과는 {X}-handover에 보존됩니다. compact 권장.
+[도메인 전환 감지: {X} → {Y}] 이전 작업은 작업 현황 파일(`rules-lazy/session-handoff.md`)에 남깁니다. /compact 실행을 권장합니다.
 ```
 
-### 자동 vs 수동
-- 컨텍스트 60%+ 도달 + 도메인 전환 감지 → **자동 compact** 권장 (사용자 알림 후 진행)
+### 요청 vs 알림
+- 컨텍스트 60%+ 도달 + 도메인 전환 감지 → 작업 현황 파일을 최신으로 둔 뒤 사용자에게 **`/compact` 실행 요청** (§ 자가 트리거 한계)
 - 컨텍스트 60% 미만 + 도메인 전환 감지 → **수동 알림만** (사용자 결정)
 
 ---

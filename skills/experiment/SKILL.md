@@ -26,9 +26,9 @@ $ARGUMENTS 파싱 후 순서대로(아래 1~7 은 코드 완성 트랙의 준비
 
 0. intent 확인: `intent/YYYY-MM-DD-<slug>.md` 가 커밋돼 있어야 한다(§ 코드 완성 트랙 Stage 0, 없으면 `/intent` 선행)
 1. 실험 유형 확인: `ablation` / `new-feature` / `baseline` / `sweep` / `results`
-2. 현재 config (train.yaml, task/*.yaml) 읽기
+2. 프로젝트의 실제 config 폴더(`configs/` 또는 `config/`)의 현재 학습 설정 읽기
 3. 재현성 체크리스트 적용 (§ 재현성 참조)
-4. Hydra config 생성/수정 (config/task/ 하위)
+4. Hydra config 생성/수정 (진입점의 defaults 가 읽는 그룹에 둔다)
 5. wandb run name 규칙 적용: `{단계}-{모델}-{변수}-{MMDD}`
 6. dry-run: `wandb=disabled trainer.fast_dev_run=true`. 해당 Stage(A~D)의 완료 기준(§ 코드 완성 트랙 표, Stage B 는 TDD 선택지 포함)을 충족할 때까지 반복
 7. 실패 시 에러 분석. Stage D 통과 뒤에만 실행 명령서를 낸다: § Stage D 완료 시 필수(목표 표 선행)와 § 실험 트랙 진입 전 체크리스트를 거쳐 `launch-set.sh launch --intent <경로>` 발사 세트(가드·와쳐·목표 표)로 낸다
@@ -56,6 +56,8 @@ $ARGUMENTS 파싱 후 순서대로(아래 1~7 은 코드 완성 트랙의 준비
 자가진화 동결 마커 생성: `mkdir -p ~/.claude/_bench && touch ~/.claude/_bench/.experiment_active`
 (실험 중 preference-gated 자가진화 Tier-2/slow update 차단 — CLAUDE.md 규칙8 준수)
 
+쓰기 검사 훅이 `touch` · `rm` 을 막는다. 만들 때와 지울 때 모두 `rules/code-execution.md` § Hook 차단 시 처리 규칙의 승인 절차를 거치거나 사용자가 터미널에서 직접 실행한다.
+
 > **가드 컨벤션**: 자가진화 트리거(regression-blind/slow update)는 서두에서 `[ -f ~/.claude/_bench/.experiment_active ] && { echo '실험 활성 — 진화 보류'; exit 0; }` 로 체크한다.
 
 ## § Mem0 Prior 검색 (Stage A 시작 시 MANDATORY)
@@ -67,9 +69,9 @@ prior 결과 있으면: "이전 실험에서 {config}로 {metric}={값} 달성" 
 ### § Tavily SOTA 검색 + citation-verifier 베이스라인 검증 (Stage A 보강)
 
 → tavily-auto.md §1 SOTA 쿼리 참조 → "현재 SOTA: {모델}={값} ({출처})" 표시 (searcher가 SOTA 수치 발견)
-→ **citation-verifier 베이스라인 검증**: SOTA/베이스라인 논문에 대해 citation-verifier 소집으로 검증(철회게이트+stance)
+→ **citation-verifier 베이스라인 검증**: SOTA/베이스라인 논문에 대해 citation-verifier 소집으로 검증(철회게이트+원문 대조)
   - editorialNotices 확인 → 철회/정정 논문 기반 실험 방지
-  - supporting/contrasting 비율로 학계 합의 수준 확인
+  - 디베이트를 고른 때만 supporting/contrasting 비율로 학계 합의 수준 확인
   - 검증 결과 저장: → mem0-templates.md T21 참조
 
 ## § Mem0 결과 저장 (Phase 완료 시 MANDATORY)
@@ -150,13 +152,16 @@ Stage B(Ablation용 변형 구현) 시작 시 아래 선택지를 사용자에�
 **일반(1번) 선택**: 기존 흐름 그대로 진행. 응답 없음은 대기(자동 진행 금지).
 
 **Stage D 완료 시 필수**:
-1. dry-run 폴더 전체 삭제: `rm -rf {save_path}/*/train_run_*` (사용자 직접 또는 승인 후)
+1. 드라이런 산출물 정리: 그 드라이런이 남긴 경로만 하나씩 크기(`du -sh`)와 함께 적어 사용자 승인을 받고 지운다(`rules-lazy/background-task.md` § 학습 세션·체크포인트 배치의 «드라이런 체크포인트» 와 같은 행동). `*` 로 여러 폴더를 한꺼번에 지우지 않는다. 본 학습 폴더도 같은 `train_run_*` 꼴이라 앞선 본 판의 결과까지 지워진다. 어느 폴더가 그 드라이런의 것인지는 드라이런 출력에 찍힌 저장 경로로 확인하고 확인이 안 되는 폴더는 지우지 않는다. 승인받은 삭제는 사용자가 직접 하거나 main 이 `rules/code-execution.md` § Hook 차단 시 처리 규칙의 절차로 한다
 2. 최종 코드 커밋 + **push 명령 안내** (push는 사용자 직접 — `agents/gitops.md` 원칙)
 3. **코드 확정 태그 제안**: `code-freeze-{MMDD}` — 실험 재현 앵커 (`agents/gitops.md` § 태그 규칙, 승인 시 생성). Phase 완료 시에도 `phase{N}-complete` 동일 절차
-4. "코드 확정 완료, 실험 트랙 진입합니다" 사용자 보고
-5. 실험 트랙의 발사 명령서(및 드라이런 완료 보고)는 `rules-lazy/background-task.md` § 학습 목표 표(run별 목표 한 줄 + 총 건수, 통제 arm은 기준선 명시)를 **먼저** 출력한다 — HARD GATE, 표 없는 명령서는 미완성(2026-08-28)
+4. **학습 계획서**: 본 판의 드라이런을 돌리기 전에 매번 학습 계획서(HTML)를 보고하고 결정 팝업으로 확인받는다(정본 `rules-lazy/background-task.md` § 학습 계획서 보고 양식)
+5. "코드 확정 완료, 실험 트랙 진입합니다" 사용자 보고
+6. 실험 트랙의 발사 명령서(및 드라이런 완료 보고)는 `rules-lazy/background-task.md` § 학습 목표 표(run별 목표 한 줄 + 총 건수, 통제 arm은 기준선 명시)를 **먼저** 출력한다 — HARD GATE, 표 없는 명령서는 미완성(2026-08-28)
 
 ## § discuss 사전 추천 (실행 전 자동 체크)
+
+진행 여부는 결정 팝업으로 묻는다(모바일 모드면 AskUserQuestion, `rules-lazy/answer-detail.md` § 띄우는 도구).
 
 | 조건 | 추천 |
 |------|------|
@@ -171,7 +176,6 @@ Stage B(Ablation용 변형 구현) 시작 시 아래 선택지를 사용자에�
 ```
 📋 discuss 사전 추천:
 추천 여부: ✅/❌ | 근거: {조건} | 예상 참여자: {에이전트} (추천 시)
-discuss를 먼저 진행할까요? (Y/N)
 ```
 
 ### 실험 트랙 진입 전 체크리스트
@@ -179,7 +183,8 @@ discuss를 먼저 진행할까요? (Y/N)
 - [ ] intent.md 승인·커밋 완료(SHA) — 발사 명령서의 `launch-set.sh launch --intent <경로>`가 이 파일을 가리킨다
 - [ ] 점검 보고서 경로와 판정, 사용자 결정 기록 완료(`intent/<의뢰서 이름>.review.md`, 정본 `rules-lazy/design-review-check.md`). 면제: 승인된 설계의 재개·시드 추가·같은 설정 재발사. `launch-set.sh` 가 보고서 유무를 state 에 기록하고 없으면 경고한다(차단 아님)
 - [ ] Stage D 완료 (모든 dry-run PASS)
-- [ ] dry-run 폴더 삭제 완료
+- [ ] 드라이런 산출물 정리 확인(승인받은 경로를 지움 · 지울 것 없음 · 사용자가 남기기로 함 가운데 하나)
+- [ ] 학습 계획서(HTML) 보고·확인 완료(본 판 드라이런 전, `rules-lazy/background-task.md` § 학습 계획서 보고 양식)
 - [ ] 최종 코드 커밋 완료
 - [ ] `run_trains.py` 실험 목록 작성 완료
 - [ ] 재현성 체크리스트 통과
@@ -227,7 +232,7 @@ discuss를 먼저 진행할까요? (Y/N)
 
 **트리거**: `/experiment results` 또는 wandb URL + 실험 완료 알림 제공 시.
 
-자가진화 동결 해제: `rm -f ~/.claude/_bench/.experiment_active`
+자가진화 동결 해제: `rm -f ~/.claude/_bench/.experiment_active` (만들 때와 같은 승인 절차, § 자가진화 동결 마커)
 
 **사용자 제공 항목**:
 - wandb URL: `https://wandb.ai/{entity}/{project}/runs/{run_id}`
@@ -250,7 +255,7 @@ LoRA              0.XXXX     0.XXXX    0.XXXX±0.XXXX
 ```
 
 > **보고 양식 (MANDATORY, 2026-11-10)**: 결과 보고와 학습 현황 보고는 `rules-lazy/answer-detail.md` § 결과·분석 보고 필수 구조 하나를 따른다. 판마다 네 항목(무엇을 하는 판 · 관련 판 대비 차이 · 기대 · 이뤄졌는가)을 적고 넷째 항목은 의뢰서에 미리 정한 판정 규칙(paired bootstrap · 문턱 등)을 보고 전에 계산해 PASS/FAIL 로 적는다.
-> **설명 형식 (MANDATORY)**: 비교축이 있는 결과 보고·문서화는 `rules-lazy/experiment-result-explanation.md` 순서(전체표 → 축별 분해(이상값 row) → 열/행 해석 → 종합)를 따른다.
+> **설명 형식 (MANDATORY)**: 비교축이 있는 결과 보고·문서화의 결과표부터는 `rules-lazy/experiment-result-explanation.md` 순서(전체표 → 축별 분해(이상값 row) → 열/행 해석 → 종합)를 따른다. 그 앞의 결론 · 판 설명 · 용어표는 위 보고 양식 순서다.
 > arm 간 차이의 검정·효과 크기·필요 시드 수는 researcher가 `/statistical-analysis`·`/statistical-power`로 낸다(설치 시). 시드 3개 미만 비교는 눈금(val 분해능) 안이라 결론 금지.
 > **이해도 확인 (선택 제안, 2026-08-25)**: 결과 집계 보고 말미에 "이 결과 해석을 tutor 퀴즈로 확인할까요?"를 1줄 제안한다(직접 실행 금지). 수락 시 **tutor**(`agents/tutor.md`)가 결과 보고·분석 스크립트 출력을 재료로 3~5문항 루프를 돈다(`skills/paper-read/SKILL.md` Step 7 절차, 통과 기준만 80% 이상: `agents/tutor.md` § 통과 기준 «논문이 아닌 재료», 저장은 실험 폴더(해당 실험의 기록 폴더 = `docs/experiments/{실험명}/` 또는 config·README가 가리키는 실험 디렉터리, 5라운드 경로 정의) `quiz.md`(문항·라운드 상태) + `quiz-key.md`(정답, main은 채점 직전에만) + `quiz-search.log`(main만 append)). 쓰기 경계 사후 검증은 이 실험 폴더를 재료 폴더로 `agents/tutor.md` § 파일 쓰기 경계(`spawn-tree.sh snapshot`/`check`, `RESULT: PASS` 원문 인용)를 그대로 적용하고, "이해도 확인 완료" 선언은 `agents/tutor.md` § 상호작용 모델 "종료" 항목의 `evidence-ls.sh` 원문 인용 규약을 따른다(9·13라운드: research·discuss와 동일).
 
@@ -268,10 +273,10 @@ uv run python <임시 폴더>/analyze_{phase}_{MMDD}.py
 
 **트리거**: 학습 사이클(Phase의 전체 run)이 모두 종료 확인된 뒤, § 결과 분석 보고까지 완료된 시점. `/loop` 학습 모니터링이 완료로 종료될 때도 동일 (`rules-lazy/loop-auto.md` § 학습 완료 시 정리 게이트).
 
-결과 보고 말미에 아래 질문을 반드시 제시한다 (스킬 자동 제안 원칙 — 질문만, 자동 실행 금지):
+결과 보고 말미에 아래 질문을 반드시 제시한다 (스킬 자동 제안 원칙 — 질문만, 자동 실행 금지). 고르게 할 때는 결정 팝업(모바일 모드면 AskUserQuestion)을 쓴다. 결정 팝업 `ask` 는 항목마다 하나만 고르므로 여럿은 직접 입력 칸에 받는다(직접 입력은 계획 확정을 지우므로 이어서 돌리기 전에 `확정:` 항목으로 다시 확인받는다):
 
 ```
-🧹 학습 사이클 종료 — 정리를 진행할까요? (복수 선택 가능)
+🧹 학습 사이클 종료 — 정리를 진행할까요? (여럿을 고르려면 직접 입력 칸에 적는다)
   A) /wandb-cleanup — wandb run 3계층 태그 + 눈끄기 정리
   B) /ckpt-cleanup — 실패·비유의미 run 체크포인트 삭제 계획 산출 (삭제 실행은 직접)
   C) 나중에 (이번 세션에서 재질문 안 함)
@@ -284,14 +289,14 @@ uv run python <임시 폴더>/analyze_{phase}_{MMDD}.py
 ## § QMD 변환 (실험 결과 보고서 자동 생성)
 
 > **상세**: `agents/docs.md` § Quarto Markdown (.qmd) 처리 참조
-> **트리거**: 실험 완료 후 결과를 `.qmd` 형식으로 정리하면 docs 에이전트가 Confluence/HTML/PDF 자동 생성 가능
+> **트리거**: 실험 완료 후 결과를 `.qmd` 형식으로 정리하면 docs 에이전트로 Confluence/HTML/PDF 변환을 준비할 수 있음(변환 명령 실행은 사용자 직접, 게시는 main 이 검토 뒤)
 
 ### 활용 시나리오
 - Phase 완료 후 wandb 분석 결과 + Figure + 결론을 단일 `.qmd`로 통합
 - `.qmd` 안에 `python` 청크로 wandb history 호출 → 결과 표 자동 임베드
-- docs 에이전트에 `.qmd` 경로 전달 → Confluence 페이지 자동 생성
+- docs 에이전트에 `.qmd` 경로 전달 → docs 가 변환 명령을 돌려줌 → 사용자가 실행 → main 이 검토 뒤 Confluence 페이지 게시
 
-### 권장 구조 (`outputs/reports/phase{N}.qmd`)
+### 권장 구조 (`.scratch/confluence/phase{N}.qmd`)
 ```yaml
 ---
 title: "Phase N 결과"

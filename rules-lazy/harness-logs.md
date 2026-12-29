@@ -35,6 +35,8 @@ python3 -I ~/.claude/scripts/harness_log_report.py --days 7
 
 표 네 개를 낸다. 1) 훅별 호출 · 거부 · 오류 · killed · 소요(중앙값 · p95 · 최대) 2) 도구별 호출과 실패 3) 기간 안에 한 번도 읽히지 않은 규칙 파일 4) 에이전트 종류별 실행 · 토큰 · 소요와 불일치 목록이다. 불일치 목록은 세 가지다. 관측 model 이 호출 인자나 정의 파일(`agents/<종류>.md` 머리)과 다른 건 · 관측 effort 가 호출 인자나 정의 파일과 다른 건 · effort 인자와 name 인자가 함께 온 소집이다. 기대값은 호출 인자와 정의 파일에서 계산한 값이고 관측값은 기록에서 꺼낸 값이다. 건수와 이름만 낸다.
 
+하네스 판(커밋) · 설정 · 서버 · 종류별 소집 수 · 토큰 · 실패 신호는 계보 기록에서 본다: `python3 -I ~/.claude/scripts/lineage.py report --by 날짜|판|설정|서버|종류`. 계보는 위 기록과 git 이력을 끝난 날마다 한 번 엮어 `_audit/lineage/<서버>/YYYY-MM-DD.jsonl` 에 남기며 git 이 추적하므로 180일 뒤에도 남는다. 그날 쓰인 MCP 이름은 날짜 파일의 `day` 줄에 있고, 서버의 플러그인 · 하드웨어는 같은 폴더 `server.jsonl` 에 읽은 날짜로 바뀐 때만 한 줄씩 쌓인다. 줄의 꼴과 한계는 `scripts/lineage.py` 머리에 있다.
+
 세션 시작 점검(`scripts/harness-usage-check.sh`)은 하네스 저장소 세션에서만 최근 24시간 `hook-runs` 의 error · killed 를 `HOOK_ERRORS_24H: <훅>=<건수> …` 한 줄로 알린다.
 
 ## 4. 설치와 되돌리기

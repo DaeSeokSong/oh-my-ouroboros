@@ -3,6 +3,8 @@
 ■ 안전 규약
   1) 치환 앵커가 **정확히 1회** 일치할 때만 적용한다. 0회·2회 이상이면 아무것도 고치지 않는다.
   2) 적용 전 현재 본문을 로컬 파일(0600)로 백업한다. probe·dry-run 도 백업을 쓴다.
+     기본 폴더는 실행한 폴더 아래 `.scratch/confluence/`(--backup-dir 로 바꾼다).
+     WHY: settings.json 읽기 거부에 `./outputs/**` 가 있어 그 폴더의 백업은 에이전트가 읽지 못한다(2026-12-29).
      앵커는 원문 위치 기준으로 한 번에 치환하며, 앵커끼리 겹치면 중단한다.
   3) `--probe`로 먼저 실제 마크업을 확인한다.
   4) 기본은 dry-run이다. 실제 쓰기는 `--apply`를 명시해야 한다.
@@ -309,7 +311,7 @@ def main():
     ap.add_argument("--window", type=int, default=260)
     ap.add_argument("--patches", help='[{"anchor":..., "new":..., "label":...}] JSON 파일')
     ap.add_argument("--apply", action="store_true", help="실제로 반영 (없으면 dry-run)")
-    ap.add_argument("--backup-dir", default="outputs")
+    ap.add_argument("--backup-dir", default=".scratch/confluence", help="백업 폴더 (기본: 실행한 폴더 아래 .scratch/confluence)")
     ap.add_argument("--message", default="최신 결과 반영")
     ap.add_argument("--minor", action="store_true",
                     help="조용한 수정 — 관찰자 알림을 보내지 않는다")

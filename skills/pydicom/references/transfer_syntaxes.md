@@ -36,8 +36,8 @@ technical = {
 Do not infer decoder support from the UID name. Run:
 
 ```bash
-python scripts/transfer_syntax_inspector.py --input authorized/image.dcm
-python scripts/pixel_frame_planner.py authorized/image.dcm --frames 0
+uv run python scripts/transfer_syntax_inspector.py --input authorized/image.dcm
+uv run python scripts/pixel_frame_planner.py authorized/image.dcm --frames 0
 ```
 
 Plugin availability is not proof that a particular codestream, bit depth,
@@ -100,16 +100,16 @@ The stable pydicom matrix reports these main choices:
 Pinned reviewed installations:
 
 ```bash
-uv pip install "pydicom==3.0.2" "numpy==2.5.1"
+uv add "pydicom==3.0.2" "numpy==2.5.1"
 
-uv pip install "pylibjpeg==2.1.0" \
+uv add "pylibjpeg==2.1.0" \
   "pylibjpeg-libjpeg==2.4.0" \
   "pylibjpeg-openjpeg==2.5.0" \
   "pylibjpeg-rle==2.2.0"
 
-uv pip install "pyjpegls==1.5.1"
-uv pip install "Pillow==12.3.0"
-uv pip install "python-gdcm==3.2.6"
+uv add "pyjpegls==1.5.1"
+uv add "Pillow==12.3.0"
+uv add "python-gdcm==3.2.6"
 ```
 
 Install only what is required. Review transitive/package licensing:

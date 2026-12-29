@@ -43,7 +43,7 @@
 
 ### §1.3 검색 시 표준 형식
 
-> **기본 limit 강제**: `search_memories` limit=5, `get_memories` limit=10 + filter 필수. 초과 사용 시 명시적 사용자 요청 필요.
+> **기본 limit 강제**: `search_memories` limit=5, `get_memories` page_size=10 + filter 필수. 초과는 사용자 명시 요청 시만.
 
 ### §1.4 Smart Retrieval 규칙 (모든 search_memories 호출 시 적용)
 

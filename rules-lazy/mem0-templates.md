@@ -17,7 +17,7 @@ OPTIONAL 트리거(T05·T13~T37)는 MANDATORY와 동일한 호출 패턴을 사�
 **T01 — 사용자 합의 저장**
 ```
 add_memory(
-  text="[YYYY-MM-DD] [프로젝트명] 합의: [결정 내용]. 근거: [사유 1~2줄]",
+  text="[YYYY-MM-DD] [프로젝트명] 합의: [결정 요약]. 내용: [결정 상세]. 근거: [사유 1~2줄]. 영향 범위: [파일·실험·호출부]",
   metadata={"category": "decision", "source": "memory-write"}
 )
 ```
@@ -131,7 +131,7 @@ search_memories(query="[프로젝트] [모듈명] QA", filters={"metadata": {"ca
 **T06 — discuss 완료 후 저장**
 ```
 add_memory(
-  text="discuss [YYYY-MM-DD] [프로젝트] [주제]: 핵심 합의=[합의 내용]. 근거=[근거]. 반대 의견=[있으면]",
+  text="discuss [YYYY-MM-DD] [프로젝트] [주제]: 참여=[에이전트(모델)]. 세분 항목=[N개]. 핵심 합의=[합의 내용]. 근거=[근거]. 반대 의견=[내용 또는 «없음»]",
   metadata={"category": "discuss", "source": "discuss"}
 )
 ```
@@ -164,7 +164,7 @@ search_memories(query="[프로젝트] [주제]", filters={"metadata": {"category
 **T08 — 논문 리뷰 완료 후 저장**
 ```
 add_memory(
-  text="논문 [YYYY-MM-DD] [프로젝트]: [제목] ([arXiv ID]). 핵심: [2~3줄 요약]. 관련 수식: [있으면]. 활용 가능성: [평가]",
+  text="논문 [YYYY-MM-DD] [프로젝트]: [제목] ([저자·연도], [arXiv ID]). 핵심: [2~3줄 요약]. 핵심 수식: [수식]. 관련성 평가: [평가와 활용 가능성]",
   metadata={"category": "paper", "source": "paper-read"}
 )
 ```
@@ -177,7 +177,7 @@ search_memories(query="[프로젝트] [논문 주제 키워드]", filters={"meta
 **T10 — experiment Phase 완료 후 저장**
 ```
 add_memory(
-  text="실험 결과 [YYYY-MM-DD] [프로젝트] Phase [N]: acc=[정확값]%, loss=[정확값], lr=[정확값], batch=[정확값]. 특이사항: [있으면]",
+  text="실험 결과 [YYYY-MM-DD] [프로젝트] Phase [N]/Stage [X]: 모델=[구조], 데이터셋=[이름·split], config=[lr·batch·epochs·optimizer·weight_decay 등 정확값], 시드=[값], 결과=[지표별 정확값]. 특이사항: [있으면]",
   metadata={"category": "experiment", "source": "experiment"}
 )
 ```
@@ -194,7 +194,7 @@ search_memories(query="[프로젝트] [실험 주제]", filters={"metadata": {"c
 ```
 # ruleset_sha 취득: git -C ~/.claude rev-parse --short HEAD (실패 시 'nogit')
 add_memory(
-  text="[event:{event_id}] 사용자 교정 [YYYY-MM-DD] [프로젝트]: [교정 내용]. task_input=[현재 작업 요약 1줄]. ruleset_snapshot=<git short-sha>",
+  text="[event:{event_id}] 사용자 교정 [YYYY-MM-DD] [프로젝트]: [교정 내용]. 원문=\"[발화 인용]\". 교정 전=[행동]. 교정 후=[행동]. 적용 범위=[전역|프로젝트|에이전트]. task_input=[현재 작업 요약 1줄]. ruleset_snapshot=<git short-sha>",
   metadata={"category": "feedback", "source": "learner", "ruleset_sha": "<git short-sha>"}
 )
 search_memories(query="[프로젝트] [교정 내용]", filters={"metadata": {"category": "feedback"}}, limit=5)
@@ -312,18 +312,15 @@ add_memory(
 ```
 # 1. citation-verifier subagent 소집: doi="{DOI 또는 논문 제목}"
 #    → verdict(허용/경고/금지)·retracted·supporting/contrasting/mentioning·confidence 수신
-# 2. 결과를 T21로 저장:
-add_memory(
-  text="citation-verifier {맥락} {YYYY-MM-DD} [프로젝트명]: [논문 제목] (DOI:[DOI]). {변형 필드}. supporting=[N], contrasting=[M]. retracted=[true/false]. verdict=[허용/경고/금지]. confidence=[high/med/low]",
-  metadata={"category": "paper", "source": "citation-verifier"}
-)
+# 2. 결과를 T21 틀 그대로 저장한다(invoker·목적·actual_use·location·status·updated_at·요약 칸 포함).
+#    text 에 «citation-verifier {맥락}» 과 아래 표의 변형 필드를 더한다.
 ```
 > 상세 로그는 `rules-lazy/citation-verification-log.md` 규칙대로 `docs/citation-verifications.md` 에 append.
 
 | T | 트리거·맥락 | 변형 필드 (text에 추가) |
 |---|---|---|
 | T25 | 논문 인용 직전 사전 검증 | 인용 의도: [본문/실험/발표] |
-| T26 | /paper-read(T08 저장) 직후 stance 검증 | mentioning=[K], fulltext_coverage=[high/partial/abstract-only] |
+| T26 | /paper-read(T08 저장) 직후 대조 검증 | mentioning=[K], fulltext_coverage=[high/partial/abstract-only] |
 | T27 | /experiment Stage A — SOTA·베이스라인 채택 직전 | 용도: SOTA/베이스라인 |
 | T28 | retraction/corrigendum/erratum 키워드 감지 → 철회게이트(Crossref+OpenAlex, Retraction Watch 내장) 최우선 | 의심 트리거, editorial_notices=[상세/없음], 처리: [인용 금지/대체 논문 탐색] |
 
@@ -362,7 +359,7 @@ add_memory(
 **T33 — Ralph Wiggum 루프 완료 저장**
 ```
 add_memory(
-  text="QA Ralph Wiggum [YYYY-MM-DD] [프로젝트명]: [파일:함수]. 반복 N=[횟수]. 최종 결과: [PASS/위임]. 수정 이력: [각 라운드 요약]",
+  text="QA Ralph Wiggum [YYYY-MM-DD] [프로젝트명]: [파일:함수]. 반복 N=[횟수]. 최종 결과: [PASS/에스컬레이션]. 수정 이력: [각 라운드 요약]",
   metadata={"category": "code_pattern", "source": "qa-ralph"}
 )
 ```
@@ -388,7 +385,7 @@ update_memory(
 **T37 — 기간별 메모리 조회 (주간 회고 등 — 3팀 Round 2 합의)**
 
 > 트리거 키워드: "주간 회고", "스프린트 정리", "기간 집계", "최근 N일 실험 결과"
-> `get_memories` 기본은 `limit=10`(`rules/mem0-auto.md` §1.3)이다. 아래 `limit=50` 은 사용자가 기간 집계를 명시 요청한 경우의 예외 값이다.
+> `get_memories` 기본은 `page_size=10`(`rules/mem0-auto.md` §1.3)이다. 아래 `page_size=50` 은 사용자가 기간 집계를 명시 요청한 경우의 예외 값이다.
 
 ```
 get_memories(
@@ -396,7 +393,7 @@ get_memories(
     {"created_at": {"gte": "YYYY-MM-DD"}},
     {"metadata": {"category": "experiment"}}
   ]},
-  limit=50
+  page_size=50
 )
 ```
 
@@ -407,7 +404,7 @@ get_memories(
     {"created_at": {"gte": "YYYY-MM-DD"}},
     {"metadata": {"category": "decision"}}
   ]},
-  limit=50
+  page_size=50
 )
 ```
 
@@ -419,7 +416,7 @@ get_memories(
 ```
 # 실험 음성 결과 (fix-then-retest 후에도 음성)
 add_memory(
-  text="[YYYY-MM-DD] [프로젝트명] [FAILURE] [실험명]: 무엇을=[목표], 어떻게=[config·시드·방법], 결과=[정확값 + baseline 대비 Δ], 왜실패=[메커니즘 해석]. fix-then-retest=[구현결함 의심 여부 / 보정 시도 내용 / 보정 후 결과(robust 음성 or confound 해소)]. 회피 포인트=[다음 실험에서 같은 실패 방지할 핵심 조건]",
+  text="[YYYY-MM-DD] [프로젝트명] [FAILURE] [실험명]: 무엇을=[목표], 어떻게=[Phase·모델·데이터셋·config·시드·방법], 결과=[정확값 + baseline 대비 Δ], 왜실패=[메커니즘 해석]. fix-then-retest=[구현결함 의심 여부 / 보정 시도 내용 / 보정 후 결과(robust 음성 or confound 해소)]. 회피 포인트=[다음 실험에서 같은 실패 방지할 핵심 조건]",
   metadata={"category": "experiment", "source": "failure-analysis", "result_type": "negative"}
 )
 
@@ -439,7 +436,7 @@ add_memory(
 
 ```
 add_memory(
-  text="[YYYY-MM-DD] [프로젝트명] [SUCCESS] [실험명]: 무엇을=[목표], 어떻게=[config·시드·방법], 결과=[정확값 + baseline 대비 Δ + gate 기준 PASS 여부], 왜성공=[메커니즘 해석]. 재현 레시피=[핵심 config·조건 — 다음 실험에서 반드시 유지해야 할 것]. 검증 자산=[이 결과를 기반으로 다음 실험에서 의존 가능한 베이스라인 여부]",
+  text="[YYYY-MM-DD] [프로젝트명] [SUCCESS] [실험명]: 무엇을=[목표], 어떻게=[Phase·모델·데이터셋·config·시드·방법], 결과=[정확값 + baseline 대비 Δ + gate 기준 PASS 여부], 왜성공=[메커니즘 해석]. 재현 레시피=[핵심 config·조건 — 다음 실험에서 반드시 유지해야 할 것]. 검증 자산=[이 결과를 기반으로 다음 실험에서 의존 가능한 베이스라인 여부]",
   metadata={"category": "experiment", "source": "success-analysis", "result_type": "positive"}
 )
 ```
@@ -450,7 +447,7 @@ add_memory(
 
 **T40 — 사용자 반복 행동 패턴 저장 (자가진화)**
 
-> **목적**: 교정(T12)이 아닌 **중립적 반복 패턴**(주기적 요청·작업방식·발화)을 캡처해, 3회+ 누적 시 learn-from-feedback이 스킬화/편입/룰화를 제안하도록 전방계측.
+> **목적**: 교정(T12)이 아닌 **중립적 반복 패턴**(주기적 요청·작업방식·발화)을 캡처해, 3회+ 누적 시 learn-from-feedback이 검사·스킬·룰화를 제안하도록 전방계측.
 > **T12와 구분**: T12=교정("이렇게 하지마"), T40=반복 습관("또 이걸 시킴" — 부정 아님).
 
 ```
@@ -460,9 +457,9 @@ add_memory(
 )
 ```
 
-- 저장 후 동일 pattern_type 검색은 앞선 사례를 보는 데만 쓴다. "스킬화/편입/룰화" 제안은 그 계열이 3의 배수에 닿은 물음과 월간 보고에서만 한다.
+- 저장 후 동일 pattern_type 검색은 앞선 사례를 보는 데만 쓴다. "검사·스킬·룰화" 제안은 그 계열이 3의 배수에 닿은 물음과 월간 보고에서만 한다.
 - 후보는 `~/.claude/scripts/pattern-detect.sh` 가 `_evolve/candidates.tsv` 에 기계 기록한다(2026-11-10 `rules/mem0-auto.md` §2 비고에서 이관).
-- 산출물 선택: 단순 행동규칙 → 룰 / 재사용 절차·명령묶음 → 스킬 신설(quick-skill) / 기존 스킬 인접 → 편입 (`learner.md § 반복 패턴 → 산출물 3택`).
+- 산출물 선택: 기계로 판정할 수 있으면 검사 스크립트가 먼저 / 그 밖의 단순 행동규칙 → 룰 / 재사용 절차·명령묶음 → 스킬 신설(quick-skill) / 기존 스킬 인접 → 편입 (`learner.md § 반복 패턴 → 산출물 3택`).
 
 ---
 
@@ -478,7 +475,7 @@ add_memory(
 )
 ```
 
-- 신호(agent-eval §1): **사용자 직접 재작업 지시·부정피드백**("다시 해"·"이거 아니야") / qa FAIL / 재작업≥2 / status BLOCKED / main 반려 / citation contrasting / 게이트 미달.
+- 신호(agent-eval §1): **사용자 직접 재작업 지시·부정피드백**("다시 해"·"이거 아니야") / qa FAIL / 재작업≥2 / status BLOCKED(훅이 정책대로 막아 끝난 것은 제외, 우회 시도 흔적이 있으면 센다) / main 반려 / citation contrasting / 게이트 미달.
 - 동일 `agent_role` + `weakness_dim` 의 합계로는 제안하지 않는다. 원인마다 세어 3 · 6 · 9 …건에 물음이 온다(`skills/learn-from-feedback/SKILL.md` § 원인 붙이기 · § 계열 물음, 2026-12-24).
 - 파일 기록은 `bash ~/.claude/scripts/t41-append.sh <role> <dim> "<signal>"` 로 한다. 계수는 `grep -c 'T41:' _audit/history.md` 다(2026-11-10 `rules/mem0-auto.md` §2 비고에서 이관).
 

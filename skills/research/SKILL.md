@@ -166,7 +166,7 @@ NO  → 자체 결과로 리포트를 확정하고 후속 단계(핵심 논문 �
 
 `/research` **스킬 호출 자체**는 종합 리포트 반환으로 끝난다(깊이 제한 N=1이라 스킬 안에서 `/paper-read`를 부를 수 없다). 그러나 **리서치 작업**은 main의 필수 후속 단계 두 가지를 마쳐야 "완료"다: 1) § 핵심 논문 정독 순차 게이트(사용자 확인 → `/paper-read` 순차 호출) 2) § 이해도 확인(tutor, 결론 확정 후). Q1 1)·Q3 YES·Q3 NO 어느 경로든 같다. main은 리포트 반환 직후 이 두 단계를 **다음 행동으로 예고**하고 진행하며, 이 둘을 건너뛴 채 "리서치 완료"를 선언하지 않는다(완료 게이트 원칙 6). 종전 문구 "finalizer 없이는 스킬이 끝나지 않는다"는 N=1과 충돌해 이 정의로 교체했다.
 
-**완료 선언의 증거 (MANDATORY — 12라운드 렌즈3: 서술만 있고 자기선언을 거를 장치가 없었다)**: "리서치 완료"는 `bash ~/.claude/scripts/evidence-ls.sh {MEMORY_ROOT}/papers/{논문명}/review.md … {MEMORY_ROOT}/research/{주제 슬러그}/quiz.md {…}/quiz-key.md`(정독한 핵심 논문 전부의 review.md + 이해도 확인 산출물)의 **출력 원문(`EVIDENCE: OK n`, 파일별 sha256)**을 보고에 인용해야 유효하다. 인용이 없거나 `EVIDENCE: FAIL`이면 완료 선언은 무효 — 13라운드 Grok·렌즈3: `ls -l` 한 줄은 손으로 적을 수 있어 qa 8항·`launch-set.sh verify`와 같은 재계산 가능한 해시로 교체. 사용자는 같은 명령으로 재계산해 대조할 수 있다. 같은 규약이 tutor의 "이해도 확인 완료"에도 적용된다(`agents/tutor.md` § 상호작용 모델 "종료" 항목).
+**완료 선언의 증거 (MANDATORY — 12라운드 렌즈3: 서술만 있고 자기선언을 거를 장치가 없었다)**: "리서치 완료"는 `bash ~/.claude/scripts/evidence-ls.sh {MEMORY_ROOT}/papers/{논문명}/review.md … {MEMORY_ROOT}/research/{주제 슬러그}/quiz.md {…}/quiz-key.md {…}/artifact/study.html`(정독한 핵심 논문 전부의 review.md + 이해도 확인 산출물. 텍스트 폴백이면 `artifact/study.html` 대신 `artifact/answers-r{N}.json`)의 **출력 원문(`EVIDENCE: OK n`, 파일별 sha256)**을 보고에 인용해야 유효하다. 인용이 없거나 `EVIDENCE: FAIL`이면 완료 선언은 무효 — 13라운드 Grok·렌즈3: `ls -l` 한 줄은 손으로 적을 수 있어 qa 8항·`launch-set.sh verify`와 같은 재계산 가능한 해시로 교체. 사용자는 같은 명령으로 재계산해 대조할 수 있다. 같은 규약이 tutor의 "이해도 확인 완료"에도 적용된다(`agents/tutor.md` § 상호작용 모델 "종료" 항목).
 
 ---
 
@@ -176,7 +176,7 @@ NO  → 자체 결과로 리포트를 확정하고 후속 단계(핵심 논문 �
 
 | 도구 | 대상 | 역할 |
 |------|------|------|
-| citation-verifier | 개별 논문 stance | 특정 논문이 주장을 지지/반박/언급하는지 검증 |
+| citation-verifier | 개별 인용 | 철회 여부와 인용문의 수치·주장이 원문에 있는지 대조(논쟁적 인용만 stance 디베이트) |
 | /discuss | 수집 근거의 해석·프로젝트 함의 | 근거를 종합한 결론의 타당성 多관점 토론 |
 
 → 층위가 다르므로 상호보완적으로 함께 사용 가능.
@@ -195,7 +195,7 @@ NO  → 자체 결과로 리포트를 확정하고 후속 단계(핵심 논문 �
 ### Mem0 저장 (자체 리서치 종합 완료 시)
 
 자체 리서치 종합 리포트 완성 후 저장 권장:
-- T08/T22 호출 (category=paper) → T08 은 `mem0-auto.md`, T22 는 `mem0-templates.md` 참조
+- T08(category=paper) · T22(category=decision) 호출 → T08 은 `mem0-auto.md`, T22 는 `mem0-templates.md` 참조
 
 ### 재귀 호출 규칙
 
@@ -239,16 +239,18 @@ researcher 종합 리포트 작성
 ## 주요 발견
 
 ### [주제 A]
-{내용} [출처: {소스명}] [신뢰도: ✅ 지지 N / ⚠️ 논쟁 / ❌ 반박]
+{내용} [출처: {소스명}] [신뢰도: ✅ 허용 / ⚠️ 경고 / ❌ 금지]
 
 ### [주제 B]
 ...
 
 ## citation-verifier 검증 결과
 
-| 논문/출처 | supporting | contrasting | 철회 여부 |
-|----------|-----------|-------------|---------|
-| {출처1} | N | N | 없음 |
+| 논문/출처 | 대조 (일치/항목 수) | verdict | 철회 여부 |
+|----------|-------------------|---------|---------|
+| {출처1} | N/N | 허용 | 없음 |
+
+(디베이트를 한 인용만 supporting · contrasting · mentioning 수를 덧붙인다)
 
 ## discuss 토론 결과 (해당 시)
 {합의 사항 / 미해결 쟁점}

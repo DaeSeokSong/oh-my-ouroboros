@@ -10,7 +10,7 @@
 
 - Graphify(safishamsi/graphify, MIT) = tree-sitter AST → NetworkX 그래프 → Leiden 클러스터. **코드 전용 모드는 로컬 파싱(API 토큰 0, 외부 콘텐츠 없음)**. 산출물: `graphify-out/graph.json` + `GRAPH_REPORT.md` + `graph.html`.
 - **사용 게이트 (모두 충족 시만)**:
-  1. **repo 규모** — 코드 파일 **100개 초과** 시 적용 후보 → **적용 여부를 사용자에게 질문** (2026-07-06 기준 완화: 300→100. `graphify-out` 미존재 시 §3 3택 게이트가 질문 채널, 존재 시 = 이미 사용 합의로 간주하고 질문 생략). **100개 이하에는 새로 도입하지 않는다** — Grep이 더 경량(그래프가 이미 있으면 파일 수와 무관하게 쓴다)
+  1. **repo 규모** — 코드 파일 **100개 초과** 시 적용 후보 → **적용 여부를 사용자에게 질문** (2026-07-06 기준 완화: 300→100. `graphify-out` 미존재 시 §3 3택 게이트가 질문 채널, 존재 시(§5 의 비활성 기록이 없으면) = 이미 사용 합의로 간주하고 질문 생략). **100개 이하에는 새로 도입하지 않는다** — Grep이 더 경량(이미 있는 그래프는 비활성 기록이 없으면 파일 수와 무관하게 쓴다)
      > **예외 (2026-07-09 사용자 결정)**: `/project-init` 경유 **신규 프로젝트는 게이트 없이 기본 활성화** — 근거: 신규는 코드가 적어 AST-only 인덱싱 비용≈0이고, 처음부터 그래프와 함께 성장하면 100파일 도달 시점에 재도입 비용이 없다. 이 예외는 신규 생성에만 적용 — **기존 프로젝트 도입은 게이트 유지**.
   2. 해당 프로젝트에 `graphify-out/graph.json` **존재** (없으면 §3 설치·인덱싱 게이트)
   3. 작업이 **구조·의존성·호출경로·변경영향** 파악 (단순 단일 파일 읽기엔 불필요)
@@ -20,10 +20,12 @@
 ## §1 프로젝트별 독립 동작 (MANDATORY)
 
 - **실행 위치 = 작업 중인 프로젝트 cwd**. `~/.claude` 하네스는 **autoindex 훅 대상에서 제외**(§6 가드) — 단, 하네스 온톨로지는 별도 관리 경로로 존재한다(§7. 2026-07-09 사용자 결정으로 구 "하네스 인덱싱 금지"를 대체).
-- `graphify .` → 그 폴더에 `graphify-out/` 생성. 프로젝트마다 **독립 그래프**(전역 상태·전역 DB 없음, 캐시도 `graphify-out/cache/` 로컬 — SHA-256 증분).
+- `graphify update .` → 그 폴더에 `graphify-out/` 생성. 프로젝트마다 **독립 그래프**(전역 상태·전역 DB 없음, 캐시도 `graphify-out/cache/` 로컬 — SHA-256 증분).
 - 여러 프로젝트 각각 인덱싱해도 서로 간섭 없음 (검증됨: README 근거).
 
 ## §2 소비 (read-only — 자동 허용)
+
+> **계획 확정 전 예외**: 확정 답이 없는 main 세션과 조회용 서브에이전트(`config/plan-confirm-gate.json` 의 `readonly_agents`)는 `scripts/plan-confirm-gate.py` 가 `graphify query` · `jq` 같은 Bash 를 막는다. 확정 전에는 `GRAPH_REPORT.md` · 소스를 Read · Grep 으로 보고 그래프 갱신(§2.1)은 확정 뒤에 한다. 그 밖의 서브에이전트(coder · qa 등)는 이 게이트에 걸리지 않는다.
 
 게이트 충족 시 **그래프 소비 주체 전원(main·scout·coder·qa)** 은 Grep 남발 대신 그래프 우선. (main도 직접 `graphify query`/`jq` 소비자다 — CLAUDE.md § graphify. planner·researcher 등은 원본 파일만 읽어 그래프 stale 무관.)
 - **구조 개관**: `graphify-out/GRAPH_REPORT.md` Read (god node·클러스터·추천 질문).
@@ -50,7 +52,7 @@
 
 ## §3 설치·인덱싱 게이트 (쓰기·환경변경 = 사용자 직접 — MANDATORY)
 
-인덱싱(`graphify .`)·설치는 **파일 쓰기 + 환경변경** → code-execution 규칙상 **AI 자동 실행 금지**.
+첫 인덱싱(`graphify-out/` 이 없는 곳에서 돌리는 `graphify update .`)·설치는 **파일 쓰기 + 환경변경** → code-execution 규칙상 **AI 자동 실행 금지**(이미 있는 그래프의 갱신은 §2.1 대로).
 
 > **공식 `/graphify` 스킬 예외**: 사용자가 `/graphify`를 직접 호출한 경우 = 실행 승인으로 간주 — 스킬 내 인덱싱·그래프 갱신 실행 허용. 아래 3택 게이트는 **에이전트가 자발적으로 도입을 판단**할 때 적용.
 
@@ -61,11 +63,11 @@
 | 선택지 | 처리 |
 |--------|------|
 | **A) 향후도 사용 안 함** | code-graph 비활성 — Grep 유지. **mem0 저장(feedback)** → 이후 **재질문 안 함** |
-| **B) 사용함 → 지금 설치·환경설정** | **위임**(사용자 승인 = 이 선택 → 설치 명령은 main 이 사용자 승인 아래 실행한다, `# APPROVED «사용자 발화 8자 이상»`) / **직접**(실행 명령서 출력 → 사용자 실행). 이후 `graphify .` 인덱싱 + `graphify-out/` gitignore 추가. **mem0 저장(decision = 사용)** |
+| **B) 사용함 → 지금 설치·환경설정** | **위임**(사용자 승인 = 이 선택 → 설치 명령은 main 이 사용자 승인 아래 실행한다, `# APPROVED «사용자 발화 8자 이상»`) / **직접**(실행 명령서 출력 → 사용자 실행). 이후 `graphify update .` 인덱싱 + `graphify-out/` gitignore 추가. **mem0 저장(decision = 사용)** |
 | **C) 보류** | 이번 작업 Grep 진행. **mem0 미저장**(다음에 재판단) |
 
 - 미설치인데 A/B/C 확인 없이 설치·진행 **금지**.
-- **재질문 방지**: 세션 시작(T03)·사용 판단 전 mem0 search로 A(미사용)/B(사용) 선호 확인 → 있으면 질문 스킵.
+- **재질문 방지**: 세션 시작(T03)·사용 판단 전 mem0 search로 A(미사용)/B(사용) 선호 확인(§5 에서 사용자가 확인한 비활성도 A 로 본다) → 있으면 질문 스킵.
 
 ### 설치·인덱싱 실행 명령서 (프로젝트 cwd에서 — B 선택 시, `.sh` 로 묶어 `scripts/user-run.sh` 로 감싸 준다)
 
@@ -76,7 +78,7 @@ graphify install
 
 # 2. 인덱싱 (프로젝트 루트에서 — 하네스 아님)
 cd <프로젝트 루트>
-graphify .                     # 코드 전용(로컬 AST, 0토큰)
+graphify update .              # 코드 전용(로컬 AST, 0토큰)
 
 # 3. 자동 재인덱싱 — PostToolUse hook이 기본 (아래 §6, 별도 조치 불필요).
 #    편집(Write|Edit)은 autoindex 훅, git commit은 commit-refresh 훅이 자동 갱신.
@@ -120,7 +122,7 @@ echo "graphify-out/" >> .gitignore
 
 - **산출물**: `graph.json`(노드·커뮤니티 수는 나이틀리 갱신 값, `graphify-out/GRAPH_REPORT.md` 통계 참조) + `obsidian/`(노드당 1노트, Obsidian vault) + `GRAPH_REPORT.md` + `graph.html`. git 추적(이식 가능), 머신 종속 파일만 gitignore.
 - **코퍼스 (2026-07-13 확장 — 대화 지식 편입)**: 하네스 파일에 더해 **`knowledge/`**(대화에서 추출한 지식 노트 — 프로젝트별 하위 폴더 `harness/` 등으로 관리(2026-07-14), detect가 재귀 수집하므로 폴더 추가에 파이프라인 변경 불요. 작성 규약 `rules-lazy/knowledge-capture.md`, 트리거 CLAUDE.md 10.5)와 **`_audit/history.md`**(감사 이력·기준선)가 코퍼스에 포함된다 (detect 실측 142→148 파일). 대화→온톨로지 경로: 대화 중 main이 노트 즉시 작성 → 일간 타이머가 시맨틱 추출해 그래프·vault 편입.
-- **소비 (read-only, 자동 허용)**: 하네스 구조·규칙 간 연관 질문("X 원칙이 어디서 참조되나", "이 룰과 충돌하는 곳") 시 **`graphify query` 우선** → Grep 보완. God node·hyperedge는 `GRAPH_REPORT.md`에서 확인. advisory 원칙 동일 — 그래프와 현재 파일 충돌 시 **현재 파일 우선**. **freshness fallback (2026-07-15, 07-15 GPT P2-1 보정)**: `built_at_commit ≠ HEAD` 단순 비교는 그래프 산출물 커밋 자체가 HEAD를 전진시켜 **정상 빌드 직후에도 항상 stale 판정**이 나는 함정 — 대신 `git diff --name-only <built_at_commit>..HEAD -- ':!graphify-out'` 이 비어 있지 않거나(그 사이 코퍼스 변경) 코퍼스 파일이 dirty일 때만 원본 Grep/Read 교차 확인 후 채택.
+- **소비 (read-only, 자동 허용. 계획 확정 전 예외는 §2)**: 하네스 구조·규칙 간 연관 질문("X 원칙이 어디서 참조되나", "이 룰과 충돌하는 곳") 시 **`graphify query` 우선** → Grep 보완. God node·hyperedge는 `GRAPH_REPORT.md`에서 확인. advisory 원칙 동일 — 그래프와 현재 파일 충돌 시 **현재 파일 우선**. **freshness fallback (2026-07-15, 07-15 GPT P2-1 보정)**: `built_at_commit ≠ HEAD` 단순 비교는 그래프 산출물 커밋 자체가 HEAD를 전진시켜 **정상 빌드 직후에도 항상 stale 판정**이 나는 함정 — 대신 `git diff --name-only <built_at_commit>..HEAD -- ':!graphify-out'` 이 비어 있지 않거나(그 사이 코퍼스 변경) 코퍼스 파일이 dirty일 때만 원본 Grep/Read 교차 확인 후 채택.
 - **갱신 경로 (훅 아님 — 2경로)**: 1) 일간 무인 타이머(§8 — 기본, 2026-07-13 주간→일간) 2) `/harness-audit` Step 6.5 (`graphify ~/.claude --update --obsidian`, 수동 정밀 — 대규모 룰 변경 직후). autoindex 훅이 하네스를 제외하는 이유: 마크다운 semantic 추출은 LLM 세션(서브에이전트 dispatch)이 필요해 순수 bash 훅으로는 AST-only 부분 그래프만 나온다 (shrink-guard가 축소는 막지만 semantic 노드가 stale로 남음).
 - **재추출 시 read-once 주의**: main이 같은 세션에서 이미 Read한 파일은 추출 서브에이전트의 전체 Read가 read-once 훅에 막혀 **스텁 추출**이 된다 → spawn prompt에 "차단 시 offset/limit 부분 읽기로 우회" 명시 (실측: 2026-07-09 초기 빌드에서 4개 파일 스텁 발생, --update에서 보정).
 - **알려진 한계**: 청크 병렬 추출 특성상 dangling 엣지 일부 존재(초기 빌드 118개) — 결함 아닌 정상 한계, --update 누적 시 점진 해소.

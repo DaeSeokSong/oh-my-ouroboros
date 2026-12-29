@@ -9,7 +9,7 @@
 |------|------|
 | **스킵 금지** | "MCP가 없으니 생략" 절대 금지 — fallback 실행 필수 |
 | **사용자 알림** | 첫 fallback 발생 시 1회 알림: "{MCP명} 미연결 — {대체 수단}으로 전환합니다" |
-| **세션당 1회 체크** | 각 MCP 가용성은 세션당 1회 확인 (ToolSearch), 결과 캐싱. **첫 호출 실패 감지 시 1회에 한해 재체크 허용** (3팀 Round 2 합의) |
+| **세션당 1회 체크** | 각 MCP 가용성은 세션당 1회 확인 (ToolSearch), 결과 캐싱(OAuth MCP 는 예외로 호출 직전마다 점검: `mcp-health-check.md`). **첫 호출 실패 감지 시 1회에 한해 재체크 허용** (3팀 Round 2 합의) |
 | **세션 중 재체크 허용** | 세션 중간에 MCP가 추가되면 재체크 허용 |
 
 > 재체크 트리거: 동일 MCP 도구에서 `ToolSearch` 스키마 존재하나 호출 시 `InputValidationError`/connection error 발생

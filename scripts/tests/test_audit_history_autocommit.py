@@ -3,6 +3,7 @@
 REF: knowledge/harness/code-history/scripts__tests__test_audit_history_autocommit.py.md
 """
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -388,6 +389,149 @@ def test_causes_argument_keeps_the_append_only_rule_of_the_other_files(tmp_path)
     (repo / ".git/hooks/pre-commit").unlink()
     run_args(repo, "causes")
     assert count(repo) == before + 3 and git(repo, "status", "--short", "--", CAUSES) == ""
+
+
+# REF: intent/2026-10-19-subagent-contribution-lineage.md 개정 1 — 첫 인자가 정확히 lineage 일 때만 _audit/lineage 의 날짜 파일과 서버 파일을 더한다.
+LIN = "_audit/lineage/host1"
+LSAID = "chore: Record harness lineage"
+
+
+def lineage_repo(tmp_path):
+    repo = make_repo3(tmp_path)
+    (repo / LIN).mkdir(parents=True)
+    (repo / LIN / "2026-12-27.jsonl").write_text('{"d":27}\n')
+    (repo / LIN / "server.jsonl").write_text('{"s":1}\n')
+    (repo / "other.txt").write_text("y\n")
+    git(repo, "add", "other.txt")
+    return repo
+
+
+def last(repo):
+    return git(repo, "log", "-1", "--format=%s").strip(), git(repo, "show", "--name-only", "--format=", "HEAD").split()
+
+
+def staged(repo):
+    return git(repo, "diff", "--cached", "--name-only").split(), git(repo, "ls-files", "--", "_audit/lineage").split()
+
+
+@pytest.mark.parametrize("args", [(), ("causes",), ("lineage ",), ("x", "lineage")])
+def test_lineage_is_left_alone_without_its_argument(tmp_path, args):
+    repo = lineage_repo(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    before = count(repo)
+    run_args(repo, *args)
+    assert count(repo) == before + 1 and last(repo)[1] == ["_audit/history.md"] and staged(repo) == (["other.txt"], [])
+
+
+def test_new_lineage_files_go_into_one_commit_then_appends_into_the_next(tmp_path):
+    repo = lineage_repo(tmp_path)
+    before = count(repo)
+    run_args(repo, "lineage")
+    assert count(repo) == before + 1 and last(repo) == (LSAID, [f"{LIN}/2026-12-27.jsonl", f"{LIN}/server.jsonl"])
+    assert staged(repo)[0] == ["other.txt"] and not (repo / "_usage/audit-autocommit.lock").exists()
+    run_args(repo, "lineage")
+    assert count(repo) == before + 1
+    (repo / LIN / "2026-12-28.jsonl").write_text('{"d":28}\n')
+    (repo / LIN / "server.jsonl").write_text('{"s":1}\n{"s":2}\n')
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    run_args(repo, "lineage")
+    assert count(repo) == before + 3 and last(repo) == (LSAID, [f"{LIN}/2026-12-28.jsonl", f"{LIN}/server.jsonl"])
+
+
+def test_only_the_two_lineage_name_shapes_are_committed(tmp_path):
+    repo = lineage_repo(tmp_path)
+    (repo / "secret.txt").write_text("keep\n")
+    for name in (".build.tmp", "notes.md", "2026-12-27.jsonl.bak", "2026-1-2.jsonl", "sub/2026-12-27.jsonl", "../2026-12-27.jsonl", "../a b/2026-12-27.jsonl",
+                 "../a\nb/2026-12-27.jsonl", "../.x/server.jsonl"):
+        (repo / LIN / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / LIN / name).write_text("x\n")
+    (repo / LIN / "2026-12-26.jsonl").symlink_to(repo / "secret.txt")
+    run_args(repo, "lineage")
+    assert last(repo) == (LSAID, [f"{LIN}/2026-12-27.jsonl", f"{LIN}/server.jsonl"]) and staged(repo)[0] == ["other.txt"]
+
+
+def test_edited_lineage_file_is_left_to_a_person_and_the_rest_commit(tmp_path):
+    repo = lineage_repo(tmp_path)
+    run_args(repo, "lineage")
+    (repo / LIN / "2026-12-27.jsonl").write_text('{"d":0}\n')
+    (repo / LIN / "server.jsonl").write_text('{"s":1}\n{"s":2}\n')
+    git(repo, "add", f"{LIN}/server.jsonl")
+    (repo / LIN / "server.jsonl").write_text('{"s":1}\n{"s":2}\n{"s":3}\n')
+    (repo / LIN / "2026-12-28.jsonl").write_text('{"d":28}\n')
+    run_args(repo, "lineage")
+    assert last(repo) == (LSAID, [f"{LIN}/2026-12-28.jsonl"])
+    assert f"{LIN}/2026-12-27.jsonl: 삭제·수정 있음" in log_text(repo) and f"{LIN}/server.jsonl: 스테이징분과 워킹 트리가 다름" in log_text(repo)
+
+
+@pytest.mark.parametrize("state", [".git/index.lock", ".git/rebase-merge", ".git/MERGE_HEAD", "_usage/audit-autocommit.lock"])
+def test_lineage_waits_for_other_git_work(tmp_path, state):
+    repo = lineage_repo(tmp_path)
+    before = count(repo)
+    if state.endswith(("index.lock", "HEAD")):
+        (repo / state).write_text("")
+    else:
+        (repo / state).mkdir(parents=True)
+    run_args(repo, "lineage")
+    assert count(repo) == before and staged(repo) == (["other.txt"], [])
+
+
+def test_rejected_lineage_commit_leaves_files_and_index_as_they_were(tmp_path):
+    repo = lineage_repo(tmp_path)
+    before = count(repo)
+    runs = repo / "hook-runs"
+    install_hook(repo, f"echo x >> '{runs}'\necho '거부 사유 시험' >&2\nexit 1\n")
+    run_args(repo, "lineage")
+    assert count(repo) == before and runs.read_text().split() == ["x", "x"] and staged(repo) == (["other.txt"], [])
+    assert (repo / LIN / "2026-12-27.jsonl").read_text() == '{"d":27}\n' and "_audit/lineage: 커밋 실패(2/2)" in log_text(repo)
+    (repo / ".git/hooks/pre-commit").unlink()
+    run_args(repo, "lineage")
+    assert last(repo)[0] == LSAID and staged(repo)[0] == ["other.txt"]
+
+
+@pytest.mark.parametrize("reject", [False, True])
+def test_file_a_person_took_out_of_the_index_stays_out(tmp_path, reject):
+    repo = lineage_repo(tmp_path)
+    run_args(repo, "lineage")
+    before = count(repo)
+    git(repo, "rm", "-q", "--cached", f"{LIN}/2026-12-27.jsonl")
+    (repo / LIN / "2026-12-28.jsonl").write_text('{"d":28}\n')
+    if reject:
+        install_hook(repo, "exit 1\n")
+    run_args(repo, "lineage")
+    assert git(repo, "diff", "--cached", "--name-status").split("\n")[:2] == [f"D\t{LIN}/2026-12-27.jsonl", "M\tother.txt"]
+    assert git(repo, "show", f"HEAD:{LIN}/2026-12-27.jsonl") == (repo / LIN / "2026-12-27.jsonl").read_text() == '{"d":27}\n'
+    assert count(repo) == before + (not reject) and (reject or last(repo) == (LSAID, [f"{LIN}/2026-12-28.jsonl"]))
+
+
+def test_index_that_cannot_be_put_back_is_noted(tmp_path):
+    repo = lineage_repo(tmp_path)
+    install_hook(repo, "exit 1\n")
+    run_args(repo, "lineage")
+    assert "색인에서 빼지 못함" not in log_text(repo)
+    real, fakes = shutil.which("git"), fake_sleep(tmp_path)[0]
+    (tmp_path / "fakebin/git").write_text(f"#!/bin/sh\n[ \"$3\" = reset ] && exit 128\nexec '{real}' \"$@\"\n")
+    (tmp_path / "fakebin/git").chmod(0o755)
+    subprocess.run(["bash", str(SCRIPT), "lineage"], env=dict(ENV, AUDIT_REPO=str(repo), AUDIT_RETRY_SLEEP="0", **fakes), check=True)
+    assert log_text(repo).count("_audit/lineage: 새 파일 이름을 색인에서 빼지 못함(git add -N 이 남음)") == 1
+
+
+def test_lineage_retry_succeeds_and_a_leftover_name_only_entry_is_committed(tmp_path):
+    repo = lineage_repo(tmp_path)
+    git(repo, "add", "-N", f"{LIN}/server.jsonl")
+    fail_first_hook(repo)
+    run_args(repo, "lineage")
+    assert last(repo) == (LSAID, [f"{LIN}/2026-12-27.jsonl", f"{LIN}/server.jsonl"]) and "_audit/lineage 커밋(재시도 성공)" in log_text(repo)
+    assert git(repo, "show", f"HEAD:{LIN}/server.jsonl") == '{"s":1}\n'
+
+
+def test_lineage_argument_without_the_folder_commits_the_others(tmp_path):
+    repo = make_repo3(tmp_path)
+    before = count(repo)
+    run_args(repo, "lineage")
+    assert count(repo) == before
+    (repo / "_audit/history.md").write_text("a\nb\nc\n")
+    run_args(repo, "lineage")
+    assert count(repo) == before + 1
 
 
 def test_sleep_seconds_default_numeric_and_nonnumeric(tmp_path):

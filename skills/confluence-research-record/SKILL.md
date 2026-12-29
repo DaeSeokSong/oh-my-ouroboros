@@ -351,7 +351,7 @@ Level 4 페이지 생성 시 해당 날짜 활동을 Mem0에서 자동 수집:
 - 일자 페이지: 당일 실험 결과를 `.qmd`로 작성 → quarto render → Confluence 업로드
 - 월/연도 페이지: 집계 표를 `.qmd` python 청크로 자동 생성
 
-### 권장 구조 (`outputs/research-records/{YYYY-MM-DD}.qmd`)
+### 권장 구조 (`.scratch/confluence/{YYYY-MM-DD}.qmd`)
 ```yaml
 ---
 title: "{YYYY-MM-DD} 연구 기록"

@@ -103,10 +103,10 @@ echo -n "  생물학적 타당성 검토가 필요한 프로젝트인가요? (y/
 read -r BIO_CHOICE </dev/tty || BIO_CHOICE="n"
 if [[ "$BIO_CHOICE" =~ ^[Yy]$ ]]; then
     BIO_PLAUSIBILITY=true
-    log_ok "생물학적 타당성 검토 활성화"
+    log_ok "생물학적 타당성 검토: 필요함으로 기록함 (지금 이 값을 읽는 규칙·스크립트는 없음)"
 else
     BIO_PLAUSIBILITY=false
-    log_ok "생물학적 타당성 검토 비활성화"
+    log_ok "생물학적 타당성 검토: 필요 없음으로 기록함"
 fi
 
 echo ""
@@ -268,9 +268,7 @@ else
 fi
 
 log_warn "long-term 메모리 경로를 확인하세요."
-log_info "  memory-write.md에 설정된 경로: /data/\$(whoami)/.claude/long-term/"
-log_info "  해당 경로가 없으면: mkdir -p /data/\$(whoami)/.claude/long-term/"
-log_info "  또는 memory-write.md의 경로를 현재 서버에 맞게 수정하세요."
+log_info "  서버 등록부 $CLAUDE_DIR/config/hosts/<호스트 이름>.json 의 paths.long_term_root 에 적습니다(INSTALL.md 참고)."
 
 log_step "4/6  MCP 서버 설치"
 
@@ -328,6 +326,8 @@ else
         log_ok "confluence 이미 등록됨 → 건너뜀"
     elif $SETUP_ATLASSIAN; then
         echo ""
+        log_warn "claude.ai 의 Atlassian 커넥터를 먼저 권합니다 (INSTALL.md 참고)."
+        log_warn "mcp-atlassian 으로 게시하면 이 하네스의 게시 전 검사(문체 · 골격)가 돌지 않습니다."
         log_info "Atlassian API 토큰 발급: https://id.atlassian.com/manage-profile/security/api-tokens"
         echo -n "  CONFLUENCE_URL (예: https://yourco.atlassian.net/wiki): "
         read -r CONFLUENCE_URL </dev/tty
@@ -439,13 +439,13 @@ fi
 log_step "5/6  플러그인 확인 및 ntfy 안내"
 
 if ! $SKIP_PLUGINS; then
-    log_info "settings.json에 등록된 플러그인 6개 (git 복원 후 Claude Code 첫 실행 시 자동 활성화):"
-    echo "  1. example-skills@anthropic-agent-skills"
-    echo "  2. superpowers@superpowers-marketplace"
-    echo "  3. ralph-loop@claude-plugins-official"
-    echo "  4. code-simplifier@claude-plugins-official"
-    echo "  5. claude-md-management@claude-plugins-official"
-    echo "  6. claudenews@claudenews"
+    log_info "settings.json에서 켜 둔 플러그인 (설치: bash $CLAUDE_DIR/scripts/setup-harness.sh 의 섹션 2):"
+    echo "  1. superpowers@superpowers-marketplace"
+    echo "  2. ralph-loop@claude-plugins-official"
+    echo "  3. code-simplifier@claude-plugins-official"
+    echo "  4. claude-md-management@claude-plugins-official"
+    echo "  5. claudenews@claudenews"
+    echo "  6. claude-security@claude-plugins-official"
 fi
 
 # WHY: 2026-10-01 P6 검수: 알림 주제는 추적 파일(claude-notify.sh)이 아니라 gitignored env-config 의 USER_NTFY_TOPIC 에 둔다(주제 값은 출력하지 않는다).

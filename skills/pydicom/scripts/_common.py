@@ -686,7 +686,7 @@ def require_pydicom() -> Any:
         import pydicom
     except ImportError as exc:
         raise ToolError(
-            f"pydicom is required; install with: uv pip install pydicom=={PYDICOM_VERSION}"
+            f"pydicom is required; install with: uv add pydicom=={PYDICOM_VERSION}"
         ) from exc
     if pydicom.__version__ != PYDICOM_VERSION:
         raise ToolError(
@@ -704,7 +704,7 @@ def require_pixel_stack() -> tuple[Any, Any, Any]:
     except ImportError as exc:
         raise ToolError(
             "pixel conversion requires pinned NumPy and Pillow; install with: "
-            f"uv pip install pydicom=={PYDICOM_VERSION} "
+            f"uv add pydicom=={PYDICOM_VERSION} "
             f"numpy=={NUMPY_VERSION} Pillow=={PILLOW_VERSION}"
         ) from exc
     return pydicom, numpy, Image

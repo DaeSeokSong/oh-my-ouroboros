@@ -21,7 +21,7 @@ model: sonnet
 2.5. **콘텐츠 범위 게이트 (§1-2)** — 작업 경위 배제, 본문 작성 전 필수
 3. 페이지 구조 표준 적용 (§2)
 4. 수정 전 3단계 확인 (§3)
-4.5. **게시 전 기계 게이트**: 골격 대조(§0, 등록 양식 있을 때 `confluence_skeleton_check.py` 차단 0건)와 한국어 문체(§6-1, `korean_style_check.py` 차단 0건). 출력 원문 없이는 게시 금지
+4.5. **게시 전 기계 게이트**: 골격 대조(§0, `confluence_skeleton_check.py` 차단 0건. 미등록 프로젝트는 등록부터)와 한국어 문체(§6-1, `korean_style_check.py` 차단 0건). 출력 원문 없이는 게시 금지
 4.7. **검토 관문 (§3-1)**: docs 초안을 main 이 검토한 뒤 재작성 요청 또는 게시
 5. 업데이트 실행 (버전 설명은 MCP `versionMessage` · 스크립트 `--message`, 조용한 수정은 스크립트 `--minor`, 게시 호출은 main)
 6. 레이아웃 수동 설정 안내 (너비 최대, 밀도 압축)
@@ -33,7 +33,7 @@ model: sonnet
 `~/.claude/doc-formats/<프로젝트>/` 존재를 확인한다 (존재=등록, 규약: `rules-lazy/doc-format-registry.md`):
 - **등록됨** → 양식 인덱스(README) Read → 해당 페이지 유형 양식 적용. 양식이 기준 페이지 ID를 지정하므로 §1 참고 페이지 질문 생략 가능
 - **골격 대조 게이트(MANDATORY, 예외 없음 — 2026-09-02 사용자 지시)**: 신설·절 구조 변경은 게시 전 `python3 ~/.claude/scripts/confluence_skeleton_check.py <storage.html> --format <프로젝트>/<양식>` 차단 0건이 조건. «양식을 읽었다»는 보고는 증거가 아니다 — 13차 총괄 페이지가 규칙이 있는데도 h1만 7개로 게시된 실사고(레지스트리 게이트 6)
-- **미등록** → §1 진행 + 레지스트리 § 부트스트랩 제안 (어느 서버·어느 프로젝트든 동일)
+- **미등록** → 게시하지 않는다. 레지스트리 § 부트스트랩으로 먼저 등록하고(§1 의 참고 페이지 확인은 이때 쓴다) 그 양식으로 검사를 통과한 뒤 게시한다 (게이트 6, 어느 서버·어느 프로젝트든 동일)
 
 ## §1. 포맷 참고 페이지 확인 (MANDATORY — 생성/수정 전)
 
@@ -276,20 +276,7 @@ docs 는 글쓰기만 한다. 위키 · 메모리 연결이 없고 초안 파일
 
 **금지**: `$$...$$`, `\(...\)`, `\[...\]` 등 raw LaTeX — Confluence에서 렌더링 불가.
 
-**권장 방식 (우선순위)**:
-
-1순위 — Atlassian LaTeX 매크로 (Math/LaTeX 플러그인 설치 시):
-```xml
-<ac:structured-macro ac:name="latex">
-  <ac:plain-text-body><![CDATA[\Delta W = \sum_i g_i \cdot B_i A_i]]></ac:plain-text-body>
-</ac:structured-macro>
-```
-
-2순위 — Unicode 수학 기호: `ΔW = Σᵢ gᵢ(x, rᵢ) · Bᵢ·Aᵢ`
-
-3순위 — 코드 블록(monospace): 복잡 수식, 플러그인 없을 때
-
-수식 삽입 전 Math/LaTeX 매크로 설치 여부 사용자 확인 필수.
+**방식**: 매크로 이름 · 저장 꼴 · escaping 의 정본은 `skills/confluence-research-record/SKILL.md` § 수식 표현 규칙(실측 확정 매크로)이다. 수식 · 등식은 그 LaTeX 매크로로 렌더하며 유니코드 기호나 코드 텍스트로 대체하지 않는다(2026-07-18 사용자 지시). 산문 속 단발 변수 언급은 예외다.
 
 ---
 
@@ -332,7 +319,7 @@ docs 는 글쓰기만 한다. 위키 · 메모리 연결이 없고 초안 파일
 python3 ~/.claude/scripts/korean_style_check.py <저장형식 파일>   # 차단 0건이어야 게시
 ```
 
-검사 3종 — 1) 산문 문장 안 삽입 대시(차단) 2) 쉼표 2개 이상 문장(경고) 3) 영문 토큰 뒤 조사(경고). 제목·캡션·범례의 구분 대시는 **콜론**으로 바꾼다(차단 대상).
+차단: 산문 삽입 대시 · 제목 대시 · 오탈자 사전 · 같은 조사 겹침. 경고: 쉼표 2개 이상 · 영문 토큰 뒤 조사 · 같은 어절 연속 · 작은 번호 글자. 검사 목록의 정본은 `scripts/korean_style_check.py` 머리다. 제목·캡션·범례의 구분 대시는 **콜론**으로 바꾼다(차단 대상).
 
 두 게시 경로 모두 자동 차단이 걸려 있어 우회되지 않는다 — MCP `updateConfluenceContent`·`createConfluenceContent`는 PreToolUse hook(`scripts/korean-style-gate.sh`), 스크립트 경로는 `confluence_patch_page.py` 내부 게이트(치환 전후 비교)다. 규칙 정본: `rules-lazy/answer-detail.md` § 한국어 문체 (적용 경계·대체 규칙·조사 판정 포함 — 표 셀·`**라벨** — 설명` 불릿은 예외).
 
@@ -405,7 +392,7 @@ python3 ~/.claude/scripts/korean_style_check.py <저장형식 파일>   # 차단
 1. `--probe "문구"` — **저장 형식 원문**을 눈으로 확인(읽기 전용, 원본 자동 백업). 앵커를 추정으로 짓지 않는다.
 2. 치환 목록 JSON 작성 `[{"label","anchor","new"}]` — 새 내용도 **저장 형식**으로 쓴다.
 3. `--patches` (플래그 없음) = dry-run — 앵커 count==1 전수 검사, 하나라도 어긋나면 아무것도 쓰지 않음.
-4. `--apply` — 적용. 적용 전 본문이 `outputs/confluence_backup_{id}_v{n}_{시각}.storage.html`로 저장된다.
+4. `--apply` — 적용. 적용 전 본문이 `.scratch/confluence/confluence_backup_{id}_v{n}_{시각}.storage.html`(실행한 폴더 아래, `--backup-dir` 로 바꾼다)로 저장된다.
 5. **적용 후 검증(MANDATORY)**: 백업본과 `<table>`·`<tr>`·`ac:structured-macro`·`expand`·`adf panel`·`ac:link`·`ri:attachment` 개수를 기계 대조 — 하나라도 줄면 소실이므로 백업 복구.
 
 **제목 변경 · 이동 (2026-11-22 개정 2)**: `--title "<새 제목>"` · `--parent <부모 페이지 ID>` 를 `--patches` 없이도, 함께도 쓴다. 기본은 dry-run(계획 «지금 → 새» 만 찍음)이고 `--apply` 로 쓴다.

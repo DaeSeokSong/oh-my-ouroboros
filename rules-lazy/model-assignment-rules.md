@@ -31,12 +31,12 @@
 | 파일 탐색·Grep·Glob 작업 | Haiku | 순수 탐색 |
 | 반복 패턴 일괄 적용 (3개+) | Haiku | 동일 작업 반복 |
 | 규칙/스킬/에이전트 .md 파일 수정 | Sonnet | 텍스트 편집 |
-| Git 커밋·diff·log | Sonnet (gitops) | 정형 작업 |
+| Git 커밋·diff·log (main 의 예외는 아래 «직접 도구 호출 제한» 표) | Sonnet (gitops) | 정형 작업 |
 | Confluence 페이지 초안 작성 | Sonnet (docs) | 글쓰기 전용 — 조회·게시는 main (`skills/confluence/SKILL.md` §3-1) |
 | QA 검증 (호출부·import 체크) | Sonnet (qa) | 검증 작업 |
 | 테스트 실행·결과 요약 | Haiku | 실행+보고 ※ 판정 로직(6-Gate·원인 분석)이 걸리면 qa(sonnet), 모파일 §3 단서 |
 | 메모리 파일 업데이트 (decisions.md, MEMORY.md, handover.md) | main 직접 | haiku(scout)는 Write 가 없고 기록은 «다음 응답 전 즉시» (`memory-write.md`) |
-| 인터넷 검색 (WebSearch/WebFetch) | Sonnet (searcher) | 검색+종합 — **단 단발(1~2회) 근거·사실확인은 main 직접 허용**(§5 도구 호출 제한 표 line 61·`tavily-auto.md` 호출 주체 규약). 광범위·반복·대용량만 searcher 위임 |
+| 인터넷 검색 (WebSearch/WebFetch) | Sonnet (searcher) | 검색+종합 — **단 단발(1~2회) 근거·사실확인은 main 직접 허용**(§5 «메인 세션 직접 도구 호출 제한» 표·`tavily-auto.md` 호출 주체 규약). 광범위·반복·대용량만 searcher 위임 |
 | 에러 분석 후 코드 수정 | Sonnet (coder) | 분석은 메인 세션, 수정은 분리 |
 | 연속 Glob/Grep 3회+ | Haiku (scout) | 탐색 묶음 위임 |
 | 다중 파일 Read 3개+ | Haiku (scout) | 읽기+요약 위임 |
@@ -68,7 +68,7 @@
 |------|-------------------|----------------|
 | **Edit/Write** | 위임 생략 조건 해당 시만 (단일 Edit 1회 + 단일 파일) | Sonnet coder |
 | **WebSearch/WebFetch/Tavily MCP** | 단발(1~2회) 근거·사실확인은 main 직접 허용 (적극 모드 — 단일 출처: `tavily-auto.md` § 호출 주체 규약). 광범위·반복·대용량은 searcher 경유 | Sonnet searcher |
-| **Bash (git 명령)** | 금지 — `git status` 확인용 제외 | Sonnet gitops |
+| **Bash (git 명령)** | 금지. 예외: `git status` 확인, 그리고 `skills/commit/SKILL.md` § AI 커밋 행동 규칙이 main 에 맡긴 것(승인받은 커밋, gitops 에 맡기기 전의 값 확인) | Sonnet gitops |
 | **MCP (Confluence/Jira)** | 조회·게시는 main 이 직접(`skills/confluence/SKILL.md` §3-1 검토 관문 뒤). docs 는 MCP 가 없고 초안 파일만 쓴다 | Sonnet docs (초안 작성) |
 
 ### 메인 세션→Sonnet 실행 분리 원칙 (MANDATORY)
@@ -84,7 +84,7 @@ Haiku 역할: 파일 탐색 → 단순 수정 → 로그 분석
 | 상황 | 메인 세션 | Sonnet/Haiku |
 |------|------|-------------|
 | 사용자가 "수정해" | 계획 수립 + 보고 | 실제 Edit/Write 실행 |
-| 사용자가 "커밋해" | — | gitops가 전체 처리 |
+| 사용자가 "커밋해" | 직접 커밋하거나 gitops에 맡김 (`skills/commit/SKILL.md`) | 맡은 커밋 처리 |
 | 사용자가 "검색해" | — | searcher가 검색 + 요약 |
 | 에러 발생 | 원인 분석 | coder가 수정 실행 |
 | QA 필요 | — | qa가 검증 실행 |
@@ -127,7 +127,7 @@ Haiku 역할: 파일 탐색 → 단순 수정 → 로그 분석
 - 한계: 과제 하나(소스 3 · 시험 3)의 결과다. 더 큰 변경이나 설계 선택이 갈리는 변경은 재지 않았고, 그런 일은 여전히 main 이 결정을 먼저 한다(§1).
 - 독립 검수를 붙이는 까닭: 규칙을 바꾸기 전의 새 main 세션은 같은 과제를 직접 구현하고 qa · reviewer 를 한 번도 부르지 않았다. 통째로 하는 쪽은 작성자가 스스로 검수하게 되므로 다른 눈이 필요하다.
 - 측정 기록: `intent/2026-11-05-agent-consolidation.md` 개정 2 «측정 결과».
-- **검수 절차 원문**(2026-11-10 상시 «구현 갈래» 에서 이관): 결합도 높은 구현이 끝나면 작성자와 다른 **qa**(호출부 · 시험 · 동작)와 **reviewer**(바뀐 함수의 의도 대조, 라우팅 1.9)가 독립 검수한다. reviewer 에게는 시그니처나 동작이 바뀐 함수를 하나 지정해 넘긴다(여럿이면 바뀐 폭이 가장 큰 것부터, 더 볼지는 결과를 보고 정한다). security 병행은 라우팅 1행 그대로다. FAIL 은 같은 구현 subagent 에 SendMessage 로 돌려보내고, 두 번 돌려보내도 FAIL 이면 사용자에게 보고한다. main 이 직접 고친 결합 변경이 생겼다면 그것도 같은 검수를 받는다(직접 고쳐도 된다는 뜻이 아니다). 결정 · 사용자 합의 · 검수 결과 채택은 main 소유다.
+- **검수 절차 원문**(2026-11-10 상시 «구현 갈래» 에서 이관): 결합도 높은 구현이 끝나면 작성자와 다른 **qa**(호출부 · 시험 · 동작)와 **reviewer**(바뀐 함수의 의도 대조, 라우팅 1.9)가 독립 검수한다. reviewer 에게는 시그니처나 동작이 바뀐 함수를 하나 지정해 넘긴다(여럿이면 바뀐 폭이 가장 큰 것부터, 더 볼지는 결과를 보고 정한다). security 병행은 라우팅 1행 그대로다. FAIL 이면 원인부터 가른다(아래 § FAIL 뒤 올리는 기준). 올릴 것이 없으면 같은 구현 subagent 에 SendMessage 로 돌려보낸다. 모델이나 effort 를 올려야 하면 그 기준대로 Agent 호출 인자를 넘겨 새로 부른다. 두 번 뒤에도 FAIL 이면 사용자에게 보고한다. main 이 직접 고친 결합 변경이 생겼다면 그것도 같은 검수를 받는다(직접 고쳐도 된다는 뜻이 아니다). 결정 · 사용자 합의 · 검수 결과 채택은 main 소유다.
 - **main 이 직접 쓴 코드의 검수 전 확인 (MANDATORY, 2026-12-15 피드백 계열 fam-3 1단계 채택)**: main 이 직접 쓰거나 고친 코드(단일 Edit 예외 · 결합 변경 모두)를 검수에 넘길 때도 `agents/coder.md` 의 «돌려주기 전 확인 세 가지»(기존 호출 갈래 대조 · 명세의 경계 값 시험 · 새 시험이 출발 커밋에서 실패하는지)를 main 이 먼저 하고 그 표를 검수 지시문에 붙인다. 못 한 항목은 까닭을 표에 적는다. 왜: reviewer 의 한 함수 리뷰가 main 을 만든 쪽으로 적은 FAIL 이 2026-12 에 세 건 쌓였다(12-09 · 12-10 · 12-15). coder 의 보고에는 이 확인이 규칙과 훅으로 걸려 있는데 main 이 직접 쓴 코드에는 없었다. 세 건의 지적 내용은 대장에 남아 있지 않아 원인을 확인한 것은 아니다.
 
 ## §8 소유권 각주 (model-assignment.md §1 에서 2026-09-15 이관, 원문 그대로)

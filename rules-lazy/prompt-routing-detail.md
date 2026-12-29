@@ -11,7 +11,7 @@
 > prompt-routing.md Step 0.5의 트리거·Cache 감지 테이블·명시 보고는 always-on. 아래는 확정 절차 상세.
 
 ```
-1. summary 본문의 "All user messages" 섹션에서 **마지막 사용자 메시지** 추출
+1. 요약 뒤에 온 새 사용자 글이 있으면 그 글, 없으면 summary 본문의 "All user messages" 섹션에서 **마지막 사용자 메시지** 추출
    → 이것이 ground truth (최신 directive)
 2. system-reminder에 표시된 항목들을 "cached state"로 분류:
    - ARGUMENTS: 이전 세션의 마지막 스킬 호출 잔재
@@ -127,8 +127,9 @@ description: "opus{버전}(high): Design architecture"       ← planner · revi
 ```
 [전처리 생략 — N회 동일 패턴]
 이전 요청과 동일하게 진행: {추정 작업 1줄}
-→ 즉시 위임: {모델}/{에이전트}
 ```
+
+바꾸는 요청이면 위임은 계획 확정 뒤다(CLAUDE.md 원칙 3). 전처리 생략은 확정 생략이 아니다.
 
 ### 생략 거부 — 강제 전체 전처리
 

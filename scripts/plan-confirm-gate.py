@@ -63,7 +63,7 @@
 
 ■ 바꾸는 도구 (계획 2.3, 2026-11-11 검수 반영)
   · Write · Edit · NotebookEdit: 기록용 경로 밖.
-  · Agent · Task: readonly_agents 여섯 밖의 종류, 또는 team_name 이 붙은 소집(teammate 는 agent_type 이 이름이라 1의 판정을 피해 간다).
+  · Agent · Task: readonly_agents 여섯 밖의 종류, 또는 name · team_name 이 붙은 소집(teammate 는 agent_type 이 이름이라 1의 판정을 피해 간다).
   · Workflow · CronCreate · CronDelete · RemoteTrigger · ScheduleWakeup · TeamCreate · EnterWorktree · ExitWorktree: 언제나.
   · Artifact: action 이 artifact_read_actions(list · read · open · quickstart) 밖이면 바꾸는 것. action 이 없으면 게시로 본다.
   · Bash · Monitor(command 칸): 확정 전 통과는 두 가지뿐이다(2026-11-11 사용자 확정 «확정 전 Bash 는 정확 일치 목록만 통과, 잘못 막힌 조회는
@@ -135,7 +135,7 @@
   매일 새벽 claude-ontology-refresh.service 가 scripts/ontology-refresh.sh 로 띄우는 헤드리스 세션은 확정 답을 받을 사람이 없다.
   그 세션의 추출 소집이 2026-11-25 부터 «이 세션에 확정 답이 없습니다» 로 막혀 갱신이 매일 실패했다. 그래서 판정 순서 3 다음,
   대화 기록을 읽기 전에 아래 넷이 모두 참인 «바꾸는 호출» 만 확정 없이 통과시킨다(nightly_extract).
-    1) Claude 이름으로 바꾼 도구가 Agent · Task 이고 team_name · isolation 이 없다(teammate 소집과 원격 · 격리 실행 소집은 언제나 확정이 필요하다).
+    1) Claude 이름으로 바꾼 도구가 Agent · Task 이고 name · team_name · isolation 이 없다(teammate 소집과 원격 · 격리 실행 소집은 언제나 확정이 필요하다).
     2) subagent_type 이 general-purpose 이거나 없다. 3) description 이 앞뒤 공백을 떼고 소문자로 «graphify extract» 로 시작한다.
     4) scripts/agent-type-gate.py 의 in_nightly_unit() 이 참이다(cgroup 정확 대조 + 유닛 실행 중).
   2) · 3) 의 판정(is_extract_call)과 4) 는 agent-type-gate.py 에만 있고 파일 경로로 불러 쓴다. 불러오기 · 판정 중 예외가 나면
@@ -272,10 +272,15 @@ def load_agent_type_gate():
     return mod
 
 
+def is_teammate(ti: dict) -> bool:
+    # WHY: 2026-12-29 이 Claude Code 는 name 을 붙인 소집을 teammate 로 띄운다. 글자가 아닌 name(0 · 빈 목록 등)도 붙인 것으로 본다(닫힌 쪽).
+    return bool(ti.get("team_name")) or ti.get("name") not in (None, "")
+
+
 def nightly_extract(tool: str, ti: dict) -> bool:
     sub, desc = ti.get("subagent_type") or "general-purpose", ti.get("description") or ""
     # WHY: isolation(원격 · 격리 실행)이 붙은 소집은 야간 지시문(scripts/ontology-extract-prompt.md)에 없는 꼴이라 열지 않는다(2026-12-07 security 검수 N2)
-    if (tool not in AGENT_TOOLS or ti.get("team_name") or ti.get("isolation")
+    if (tool not in AGENT_TOOLS or is_teammate(ti) or ti.get("isolation")
             or not isinstance(sub, str) or not isinstance(desc, str)):
         return False
     try:
@@ -397,7 +402,7 @@ def classify_call(tool: str, ti: dict, cfg: dict, cwd: str) -> str:
             return "state"
         return "record" if is_record_path(rp, cwd) else "change"
     if tool in AGENT_TOOLS:
-        return "pass" if ti.get("subagent_type") in cfg["readonly_agents"] and not ti.get("team_name") else "change"
+        return "pass" if ti.get("subagent_type") in cfg["readonly_agents"] and not is_teammate(ti) else "change"
     if tool in SHELL_TOOLS:
         cmd = ti.get("command")
         return shell_kind(cmd, cfg) if isinstance(cmd, str) else "change"
@@ -879,7 +884,12 @@ def judge(inp: dict) -> None:
     if pre:
         warn_pre_registration(sid, tool, f"확정 없이 바꾸는 호출({ev[1]})")
         return
-    deny(no_grant_message(tool, ev[1], cfg))
+    msg = no_grant_message(tool, ev[1], cfg)
+    attached = [f"«{k}»" for k in ("name", "team_name") if is_teammate({k: ti.get(k)})]
+    # WHY: held(scripts/grok_compat.py must_confirm 의 잘린 입력 · resume_from)는 인자를 빼도 막히므로 안내를 붙이지 않는다.
+    if attached and not held and name in AGENT_TOOLS and ti.get("subagent_type") in cfg["readonly_agents"]:
+        msg += f"\n  이 조회용 에이전트는 {' · '.join(attached)} 인자를 빼고 부르면 확정 전에도 됩니다."
+    deny(msg)
 
 
 def undecidable(inp: dict, why: str) -> None:

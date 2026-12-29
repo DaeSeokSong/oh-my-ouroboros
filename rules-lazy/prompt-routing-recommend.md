@@ -9,7 +9,7 @@
 
 ### 적용 조건
 - Step 1 구체화 + Step 1.5 위임 판단이 완료된 경우
-- 요청이 에이전트/규칙/스킬 매핑 대상인 경우
+- 요청이 규칙/스킬 매핑 대상인 경우
 
 ### 추천 테이블 제시 형식
 
@@ -17,9 +17,8 @@
 📋 추천:
 | # | 항목 | 추천 | 효용 | 근거 |
 |---|------|------|------|------|
-| 1 | 에이전트 | scout → coder | 쓰면 범위 최소화·정밀 수정, 안 쓰면 과탐색 위험 | 코드 수정 요청 감지 |
-| 2 | 규칙 | qa-process.md | 쓰면 체크리스트 기반 검증, 안 쓰면 누락 위험 | 수정 후 QA 필요 |
-| 3 | 스킬 | /commit | 쓰면 Jira 연동+형식 자동화, 안 쓰면 수동 포맷 | git 커밋 전 단계 |
+| 1 | 규칙 | qa-process.md | 쓰면 체크리스트 기반 검증, 안 쓰면 누락 위험 | 수정 후 QA 필요 |
+| 2 | 스킬 | /commit | 쓰면 Jira 연동+형식 자동화, 안 쓰면 수동 포맷 | git 커밋 전 단계 |
 
 📌 스킬 상세 (스킬 항목이 1개 이상 포함된 경우 자동 출력):
 - `/commit`: git commit 전 Jira 연결·분할 기준·영어 메시지 형식 자동화
@@ -29,8 +28,10 @@
 적용할까요? (전체 Y / 선택: 번호 지정 / N)
 ```
 
-### 에이전트 추천 기준
-에이전트 목록·라우팅 테이블: `rules/agent-routing.md` 참조 (구 순서도는 2026-07-09 제거 — 테이블이 단일 출처)
+고르게 하는 것이므로 결정 팝업이 우선이다(CLAUDE.md 원칙 7.5).
+
+### 에이전트 고르는 기준
+에이전트 목록·라우팅 테이블: `rules/agent-routing.md` 참조 (구 순서도는 2026-07-09 제거 — 테이블이 단일 출처). 에이전트는 main 이 이 표로 고르고 추천 표에 싣지 않으며 사용자에게 보이지 않는다(`rules/prompt-routing.md` § 위임 판단 보고, 2026-11-30 사용자 지시).
 
 > subagent vs teammate 구분 기준: `/discuss` 스킬 § Teammate vs Subagent 할당 기준 참조
 
@@ -43,7 +44,7 @@
 | 체크포인트 정리/ckpt 정리/학습 산출물 디스크 회수 | `/ckpt-cleanup` 스킬 (wandb 태그 연동 KEEP/DELETE/HOLD — 삭제 실행은 사용자 직접) |
 | 실험 설계/config 수정/wandb/Phase | `/experiment` 스킬 (워크플로우 + 재현성 + 결과 분석 내장) |
 | Figure/다이어그램/TikZ/matplotlib | `/figure` 스킬 (품질 기준 내장) |
-| 보안 리뷰/취약점 점검/injection·인증 우회 의심 | **security 에이전트** (라우팅 2.7) — 경량 diff는 빌트인 `/security-review`, 대규모는 claude-security 플러그인(깊이 게이트 `rules-lazy/security-scan-gate.md`) |
+| 보안 리뷰/취약점 점검/injection·인증 우회 의심 | 경량 diff는 빌트인 `/security-review`, 대규모는 claude-security 플러그인(깊이 게이트 `rules-lazy/security-scan-gate.md`). security 에이전트 소집(라우팅 2.7)은 main 몫이라 표에 싣지 않음 |
 | 신경과학 메커니즘/도파민/세로토닌/예측 코딩 | `/neuro-explain` 스킬 |
 | Confluence/컨플루언스/페이지 | `/confluence` 스킬 |
 | 장시간 세션/컨텍스트 | `context-management.md` |
@@ -85,7 +86,7 @@
 ## Step 3 — teammate 감지 시 패널 시각화 제안 (MANDATORY)
 
 ### 발동 조건
-에이전트 추천 테이블에서 **teammate** 유형이 선택된 경우:
+main 이 라우팅에서 **teammate** 유형을 고른 경우:
 1. 팀원 수 계산 (leader 포함)
 2. 레이아웃 시각화 출력 — `/setup-panels` 스킬 § 패널 레이아웃 시각화 참조
 3. `/setup-panels` 실행 여부 질문 (절대 직접 실행 금지)
@@ -115,10 +116,10 @@
     │   불확실?             → opus subagent (분리 컨텍스트)
     │
     ├─ Step 1.7: 반복 패턴 감지? (MANDATORY)
-    │   YES → [전처리 생략] 1줄 알림 → 즉시 위임
+    │   YES → [전처리 생략] 1줄 알림 → 즉시 위임 (바꾸는 요청은 계획 확정 뒤)
     │   NO  → 다음 단계
     │
-    ├─ Step 2: 추천 필요? (에이전트/규칙/스킬 매핑 대상)
+    ├─ Step 2: 추천 필요? (규칙/스킬 매핑 대상)
     │   YES → 추천 테이블 제시
     │   NO  → 바로 실행
     │

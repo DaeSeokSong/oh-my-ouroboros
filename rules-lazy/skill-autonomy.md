@@ -40,11 +40,11 @@ SKILL_DEPTH=1 → 스킬 호출 금지 (/discuss 특례 제외)
 
 ## /discuss 재귀 호출 특례 (MANDATORY)
 
-discuss로 소집된 teammate가 다시 `/discuss`를 호출하는 경우 **허용** — 단, 강제 조건 (**소집 실행 주체 전제**: 재귀 /discuss의 하위 에이전트 spawn은 Agent 도구가 있는 teammate·main 컨텍스트에서만 실제 실행된다. Agent 도구 없는 일반 subagent는 재귀 /discuss를 직접 실행할 수 없어 main에 요청으로 반환 — `rules/agent-routing.md` § "소집"의 실행 주체):
+discuss로 소집된 teammate가 다시 `/discuss`를 호출하는 경우 **허용** — 단, 강제 조건 (**소집 실행 주체 전제**: 재귀 /discuss의 하위 에이전트 spawn은 Agent 도구가 있는 main 만 실제로 실행한다. teammate 와 subagent 에는 Agent 도구가 없어 재귀 /discuss를 main에 요청하고 main 이 부른다 — `rules/agent-routing.md` § "소집"의 실행 주체):
 
 | 조건 | 내용 |
 |------|------|
-| TeamCreate 금지 | 전원 subagent 전용 모드 강제 (teammate spawn 불가) |
+| teammate 소집 금지 | 전원 subagent 전용 모드 강제 (`name` 을 붙이지 않는다) |
 | 팀원 수 | ≤ 3명 (토큰 절약) |
 | 각 subagent prompt | 핵심 맥락만 — 이전 라운드 요약 200자 이내 |
 | 라운드 수 | ≤ 1 (단일 의견 수집 후 종료) |

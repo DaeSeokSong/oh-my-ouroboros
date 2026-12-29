@@ -1,0 +1,14 @@
+[Unit]
+Description=Claude Code Agent View bg session restore
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/.claude/scripts/restore-bg-sessions.sh
+StandardOutput=append:%h/.claude/bg-restore-systemd.log
+StandardError=append:%h/.claude/bg-restore-systemd.log
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target
