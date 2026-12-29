@@ -119,9 +119,9 @@ search_memories(query="citation-verifier 검증 verdict", filters={"metadata": {
 2. 실행 명령서를 사용자에게 보고:
    ```
    코드 준비 완료: [스크립트 경로]
-   실행 명령:
-     cd [작업 디렉토리]
-     uv run python [스크립트 경로] --output [사용자 지정 PDF 경로]
+   일반 터미널에서 실행:
+     cd [작업 디렉토리의 절대 경로]
+     bash [하네스의 절대 경로]/scripts/user-run.sh uv run python [스크립트의 절대 경로] --output [사용자 지정 PDF 경로]
    ```
 3. 사용자가 직접 실행 — AI는 실행하지 않음 (code-execution.md 준수)
 

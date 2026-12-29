@@ -22,9 +22,9 @@ allowed-tools:
 | "하네스 점검", "하네스 감사", "audit" 키워드 | 즉시 | 요청 범위 |
 | 메인 모델 전환 전 | 필수 | **전체 (Step 1~8)** |
 | 대규모 룰 변경 직후 | 권장 | 전체 (Step 1~8) |
-| 월 1회 주기 (T03 주기 체크가 상기) | 자가진단 | 기계 점검 (Step 1~6, 6.4 메모리 위생·6.5 온톨로지 갱신·6.6 검색 예산 집계 포함, 6.5 는 변경량 없으면 스킵) |
+| 월 1회: 월간 피드백 보고에 이어서(`skills/learn-from-feedback/SKILL.md` § 월간 보고 8단계, 묻지 않고 시작) | 자가진단 | 기계 점검 (Step 1~6, 6.4 메모리 위생·6.5 온톨로지 갱신·6.6 검색 예산 집계 포함, 6.5 는 변경량 없으면 스킵) |
 
-> **주기 상기 메커니즘**: 세션 시작 T03에서 `_audit/last-run` 과 `_audit/history.md` 의 감사 절 날짜 중 새 쪽이 30일 초과(또는 부재)면(`harness-usage-check.sh`) main이 사용자에게 /harness-audit 실행을 **제안**한다 (직접 실행 금지 — 스킬 자동 제안 규칙 준수). 감사 완료 시 § 완료 기록이 last-run을 갱신한다.
+> **주기 상기 메커니즘**: 세션 시작 T03에서 `_audit/last-run` 과 `_audit/history.md` 의 감사 절 날짜 중 새 쪽이 30일 초과(또는 부재)면(`harness-usage-check.sh`) main이 사용자에게 /harness-audit 실행을 **제안**한다 (직접 실행 금지 — 스킬 자동 제안 규칙 준수). 감사 완료 시 § 완료 기록이 last-run을 갱신한다. 월간 피드백 보고에 이어 돌리는 것이 기본이고 이 제안은 그것을 놓쳤을 때의 안전망이다(2026-12-24).
 
 ## 반복 결함 우선 체크 (역대 감사에서 확인된 패턴)
 
@@ -183,7 +183,7 @@ grep -E '^\s*(gate|zerosum|killswitch)\)' ~/.claude/scripts/harness-bench.sh ~/.
 # git pull은 사용자 직접 (하네스 push/pull 사용자 주권 정책 — Claude 자동 실행 금지):
 #   사용자에게 아래 실행 요청 후, 이 감사를 끝낸 뒤 순차로 /graphify 를 실행한다
 #   (스킬 안에서 다른 스킬을 부르고 돌아오지 않는다. 깊이 N=1)
-cd ~/.claude && git pull --ff-only   # ← 사용자 직접 실행
+bash {하네스의 절대 경로}/scripts/user-run.sh git -C {하네스의 절대 경로} pull --ff-only   # ← 사용자가 일반 터미널에서 실행
 #   이어서(감사 종료 후 순차): graphify ~/.claude --update --obsidian
 ```
 
@@ -191,7 +191,7 @@ cd ~/.claude && git pull --ff-only   # ← 사용자 직접 실행
 
 > **왜 git hook이 아니라 이 스킬 주기에 편입했는가**: 하네스 콘텐츠는 대부분 마크다운(rules/agents/skills)이라 semantic 추출에 LLM(에이전트 세션 dispatch)이 필요하다 — `.git/hooks/pre-commit`(`ci-gate-commit.sh`)처럼 순수 bash만 도는 훅에서는 이 단계를 자동화할 수 없다 (코드 파일 전용 `scripts/graphify-autoindex.sh`와 다른 이유로 하네스가 그 훅에서 명시적으로 제외돼 있음 — § "하네스 격리" 참조). 이미 존재하는 30일 주기 self-upgrade 루프에 얹는 것이 가장 저비용이다.
 
-지난 감사 이후 rules/agents/skills 변경이 없었으면 스킵(토큰 절약). `--update`가 "No files changed since last run"을 출력하면 그대로 스킵. vault 변경분은 § 완료 기록 커밋에 함께 포함 — **push는 하지 않는다** (하네스 표준 정책: push는 항상 사용자 직접).
+지난 감사 이후 rules/agents/skills 변경이 없었으면 스킵(토큰 절약). `--update`가 "No files changed since last run"을 출력하면 그대로 스킵. vault 변경분(`graphify-out/`)은 § 완료 기록 커밋에 섞지 않고 사용자 승인을 받아 `git add -- graphify-out/` 와 `git commit … -- graphify-out/` 로 따로, 파일이 많으므로 백그라운드로 커밋한다(`scripts/ontology-commit.sh` 는 밤 작업이 만든 메시지로 커밋하므로 여기에는 쓰지 않는다) — **push는 하지 않는다** (하네스 표준 정책: push는 항상 사용자 직접).
 
 운영 주의 2건 (`rules-lazy/code-graph.md` §7 실측 근거):
 - **read-once 우회**: main이 이 세션에서 이미 Read한 파일은 추출 서브에이전트가 차단돼 스텁이 된다 → spawn prompt에 "Read 차단 시 offset/limit 부분 읽기로 우회" 1줄 포함.
@@ -215,7 +215,9 @@ cd ~/.claude && git pull --ff-only   # ← 사용자 직접 실행
 
 spawn prompt 필수 요소 (5요소 + 아래 특칙, 정본 `rules-lazy/agent-routing-mcp.md` § Spawn prompt 5요소 강제):
 - 서두에 `[SKILL_DEPTH: 1]` (discuss 와 같은 표기, `rules/agent-routing.md` § SKILL_DEPTH 전달)
+- objective: 맡은 영역(위 표의 대상)을 아래 점검 관점으로 감사한다
 - user_request: 감사를 지시한 사용자 발화 원문 인용 또는 원문 파일 경로(main 의 요약만 넘기지 않는다)
+- tools/sources: 읽을 파일 목록과 쓸 도구
 - 점검 관점 4종: 1) 실행 가능성(그 파일만 읽고 실행 가능한가) 2) 상호 모순(파일 간 수치·기준) 3) 특정 모델 전제 잔재 4) §헤딩 참조 실재성
 - output_format: 파일별 ✅/⚠️ + 발견당 `{파일:라인, 문제 1줄, P0/P1/P2, 제안 1줄}` — 600자 요약 상한
 - task_boundary: **읽기 전용** + 보안 게이트·훅 내부 패턴 원문 인용 금지("정합/불일치 + 위치"만) — 세션 컨텍스트 오염 방지 (운영 주의: 상세가 대화에 누적되면 안전필터 오탐 유발 이력)
@@ -249,7 +251,7 @@ Codex 등 이용 가능한 외부 모델 에이전트로 2차 감사. 호출 전
    - **A-3 공개 전 범주 검사**: `python3 -I scripts/public-export-scan.py <그 폴더>`(회사·고객·병원·환자·의료영상 / 내부 호스트·URL·이메일·홈 경로 / 비밀값 / 미공개 연구 이름 / 논문·특허 서지). 걸린 것이 있으면 `config/public-export-rules.txt` 를 고치고 처음부터 다시 내보내 검사한다. 원칙은 «내부 프로젝트 내용은 가명 치환이 아니라 삭제, 범용 내용만 남김»(2026-10-23 사용자 결정, 의뢰서 개정 1)이다. 내부 전용 파일은 `x|`, 범용 규칙 줄에 붙은 내부 출처는 `r|` 로 구절만, 내부 경위만 담은 줄은 `d|` 로 지운다. 코드·시험의 예시 값만 범용 자리값으로 두고, 그때는 정제본 시험을 원본과 같은 방식으로 돌려 결과가 같은지 확인한다. «⚠ 미적중 규칙» 경고는 원문이 바뀐 신호라 그 줄을 다시 본다. 검사 낱말은 비공개 `config/public-export-scan.txt` 에 둔다(공개되는 파일에 쓰지 않는다).
    - **A-4 README**: `public/README.md` 의 배지·표를 실제 개수로 고친다. 수치는 `_audit/history.md` 에 기록된 실측값만 쓰고, 추정·성과 수치는 넣지 않는다. «A Claude Code harness» 같은 기반 표현은 사실대로 둔다.
    - **A-5 이력서·포트폴리오 주장 대조**: 공개될 파일로 (a) 훅이 비밀값 커밋을 막는다 (b) 인용 전 철회 확인 단계(citation-verifier) (c) 반복 교정이 규칙 후보로 올라가고 적용 전후를 측정한다(learn-from-feedback·harness-bench) 가 확인되는지 적고, 과한 문장을 짚는다.
-   - **A-6 동기화**: `--publish` 와 push 는 미러 폴더(하네스 밖 저장소)에 쓰므로 사용자가 직접 한다. 매니저는 게이트 결과와 명령을 안내한다. 사용자 실행 명령은 `bash scripts/public-publish-push.sh [미러 폴더]` 한 줄이다(정제본 게이트 · 범주 검사를 다시 돌린다. 게이트가 막으면 멈추고, 범주 검사에 걸린 줄이 있으면 범주별 줄 수와 공개본(원격에 올라가 있는 커밋의 내용) 대비 새 줄의 파일:줄을 보이고 y/N 을 묻는다. y 일 때만 발행하고, 발행 뒤 push 전에 발행본을 확인한 정제본과 견줘 확인하지 않은 새 걸린 줄이 있으면 push 하지 않고 이번 실행이 만든 발행 커밋을 되돌린 뒤 멈춘다. 미러 저장소의 origin(push 전용 주소 포함)이 공개 미러 주소일 때만 push 한다. 앞 단계가 막히거나 y 가 아니면 미러를 건드리지 않고 멈춘다. 세션은 실행하지 않는다).
+   - **A-6 동기화**: `--publish` 와 push 는 미러 폴더(하네스 밖 저장소)에 쓰므로 사용자가 직접 한다. 매니저는 게이트 결과와 명령을 안내한다. 사용자 실행 명령은 `bash scripts/public-publish-push.sh [미러 폴더] y <걸린 줄 수> <새 줄 수>` 한 줄이다. `scripts/user-run.sh` 로 감싸 일반 터미널용으로 준다(정본은 `rules-lazy/code-execution-detail.md` § 직접 실행 명령의 기록). 이 스크립트는 정제본 게이트 · 범주 검사를 다시 돌린다. 게이트가 막으면 멈추고, 범주 검사에 걸린 줄이 있으면 범주별 줄 수와 공개본(원격에 올라가 있는 커밋의 내용) 대비 새 줄의 파일:줄을 보인다. 두 수는 매니저가 A-4 의 수정까지 커밋한 뒤 A-2 를 새 폴더로 다시 돌리고 `python3 -I scripts/public-publish-scan-diff.py <새 폴더> <미러 폴더>` 로 센 «발견» 과 «새 줄» 이다. 스크립트가 다시 센 수와 다르면 멈춘다. y 를 주지 않으면 실행 중에 y/N 을 묻는다. y 일 때만 발행하고, 발행 뒤 push 전에 발행본을 확인한 정제본과 견줘 확인하지 않은 새 걸린 줄이 있으면 push 하지 않고 이번 실행이 만든 발행 커밋을 되돌린 뒤 멈춘다. 미러 저장소의 origin(push 전용 주소 포함)이 공개 미러 주소일 때만 push 한다. 앞 단계가 막히거나 y 가 아니면 미러를 건드리지 않고 멈춘다. 세션은 실행하지 않는다.
    - **금지 패턴(`f|`) 후보**가 보이면 제안만 하고, 사용자 승인 뒤에 넣는다.
    - **보고 끝 한 줄(MANDATORY)**: `public-mirror-status.sh` 출력(«마지막 동기화 날짜 / 공개본 agents·skills·hooks 개수 / 게이트 결과»)을 그대로 붙인다.
    - **같은 날 알림**: 새 에이전트·새 훅·규칙 체계 변경을 커밋한 날은 월간 점검을 기다리지 않고 그 보고에서 공개 미러 갱신이 필요하다고 알린다(`rules-lazy/peer-session-messages.md` § 하네스 변경 전파).
@@ -281,6 +283,6 @@ Codex 등 이용 가능한 외부 모델 에이전트로 2차 감사. 호출 전
 
 ## 주기·연계
 
-- 권장 주기: 메인 모델 전환 전 필수(Step 1~8) / 월 1회 기계 점검(Step 1~6, 6.4 메모리 위생 · 6.6 검색 예산 집계 포함, 변경량 있으면 Step 6.5 포함) / 대규모 룰 변경 직후 — 주기 상기는 T03 `_audit/last-run` 체크(§ 트리거)
+- 권장 주기: 메인 모델 전환 전 필수(Step 1~8) / 월간 피드백 보고에 이어 월 1회 기계 점검(Step 1~6, 6.4 메모리 위생 · 6.6 검색 예산 집계 포함, 변경량 있으면 Step 6.5 포함) / 대규모 룰 변경 직후 — 주기 상기는 T03 `_audit/last-run` 체크(§ 트리거)
 - 결과 중 반복 결함은 Mem0에 저장 (`category: code_pattern`, `source: harness-audit`) → learner/T41(에이전트 약점 평가)과 연계 + § 반복 결함 우선 체크 표 갱신 제안
 - 수정 실행은 이 스킬의 범위 밖 — 별도 승인 후 coder/gitops 등에 위임 (사용자가 사전에 일괄 승인해도 외부 모델 답을 읽은 경우 수정은 coder, 지적 확인은 qa 가 맡는다. 읽기와 실행의 분리)

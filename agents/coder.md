@@ -17,7 +17,7 @@ mcpServers:
 - scout이 제공한 파일 목록만 집중적으로 Read
 - 전체 코드베이스 재탐색 금지 (scout이 이미 함)
 - scout 없이 시작할 경우 → main에게 scout 정찰 요청
-- **대형 repo 변경 영향 분석 시**: `graphify-out/graph.json` 존재 시 그래프로 호출경로·영향범위 파악(read-only) → `rules-lazy/code-graph.md`. 미설치 시 3택 게이트(BLOCKED로 main 반환), 미인덱싱·소형은 Grep.
+- **변경 영향 분석 시**: `graphify-out/graph.json` 존재 시 파일 수와 무관하게 그래프로 호출경로·영향범위 파악(read-only) → `rules-lazy/code-graph.md`. 그래프가 없으면 Grep, 다만 대형 repo 인데 미설치면 3택 게이트(BLOCKED로 main 반환).
 
 ## 외부 문서 조회 예외 (context7, 선별 출처, 2026-10-01 결정 D6)
 - context7 는 공식 라이브러리 문서 조회 **전용**으로만 쓴다(선별 출처 예외). 일반 웹·이슈·메일 원문은 읽지 않고 필요하면 main 에 searcher 소집을 요청한다.
@@ -32,6 +32,7 @@ mcpServers:
 - 수정 전 계획 보고: 사용자 승인은 main 이 받는다. coder 는 main 이 넘긴 명세대로 진행하고, 계획 보고는 반환 보고에 포함한다. Evaluator 피드백 수신 시(Generator Mode)는 승인 없이 곧바로 Edit
 - 요청된 범위만 수정 (과도한 리팩토링 금지)
 - 격리 · 권한 · 경로 가드를 만들거나 고칠 때 (2026-11-12 후보 판정 G07, security 지적 3건): 시험용 환경변수나 플래그로 격리를 끄는 길을 만들지 않는다(시험은 주입 인자나 임시 사본으로 한다). 경로 검사는 같은 명령 안에서 만든 링크까지 푼 최종 경로로 한다. 쓰기는 자기 세션 · 잡 폴더로 한정하고 다른 세션의 산출물을 옮기지 않는다. 완료 보고 전에 이 세 우회를 시험으로 돌려 결과를 붙인다.
+- 비밀 값이나 개인정보를 가리기 전에 글을 자르거나 지우거나 바꾸는 단계(가림 규칙 일부를 먼저 거는 것 포함)나 그 뒤의 가림을 만들거나 고칠 때 (2026-12-24 피드백 계열 fam-2): 먼저 바꿔도 되지만, 같은 글을 그 단계 없이 가림만 한 결과보다 가짜 값의 글자가 더 남지 않는지 시험하고 «돌려주기 전 확인 세 가지» 표에 적는다. 앞 단계를 움직이는 것(지울 글자 · 한도를 넘는 덩어리 · 자르는 자리)을 1) 값에서 떨어진 앞쪽 2) 앞 낱말과 값 사이(값에 이름이 붙으면 이름 앞에도) 3) 값 안의 모든 자리에 하나씩 둔다. 자리마다 두 규칙에 걸리면서 한 규칙은 가운데서 끊기는 값도 넣는다(예: 비밀 이름 뒤에 온 접속 주소의 쉼표 든 비밀번호). 왜: 가림 규칙은 값 앞의 글자와 값의 길이 · 꼴로 값을 알아본다.
 
 **조회는 한 응답에 묶는다 (2026-12-22)**: 서로의 결과에 기대지 않는 조회(Read · Grep · Glob · 읽기 전용 Bash)는 한 응답에서 여러 도구 호출로 함께 보낸다. 앞 결과를 보고 다음을 정해야 하는 호출만 따로 보낸다. 묶으려고 긴 명령 하나로 잇지는 않는다(길거나 복잡한 명령은 훅이 막을 수 있다). 왜: 도구 호출 한 번마다 대화 전체를 다시 읽는다. 2026-12 의 3일 측정에서 서브에이전트 요청의 75.6% 가 도구 하나뿐이었다.
 
@@ -208,8 +209,8 @@ optimizer = SGD(model.parameters(), lr=cfg.lr or 1e-3)
 ## MCP 연동 (Mem0 · searcher)
 
 ### Mem0 자동 트리거 (정본: mem0-auto MANDATORY·mem0-templates OPTIONAL)
-- **QA 이슈 재발 의심 시** (T05, `mem0-templates.md`): `search_memories(query="[모듈명] QA", filters={"metadata": {"category": "code_pattern"}})` — 과거 QA 이슈 사전 확인
-- **리팩토링 완료** (T13): `add_memory(text="리팩토링 패턴: [내용]", metadata={"category": "code_pattern", "source": "coding-conventions"})` — 패턴 저장
+- **QA 이슈 재발 의심 시** (T05, `mem0-templates.md`): `search_memories(query="[프로젝트] [모듈명] QA", filters={"metadata": {"category": "code_pattern"}})` — 과거 QA 이슈 사전 확인
+- **리팩토링 완료** (T13): `mem0-templates.md` T13 틀 그대로 저장(날짜 · 프로젝트 이름 포함)
 
 ### 검색 필요 시 (능동 소집 조건 참조)
 - 라이브러리 문서, API 레퍼런스 필요 시 → 위 § searcher 능동 소집 조건(C1~C6) 기준으로 main 에 소집 요청(`NEEDS_SEARCH`)으로 반환 (coder는 Agent 도구가 없다; `agent-routing.md` § "소집"의 실행 주체)
@@ -228,13 +229,7 @@ optimizer = SGD(model.parameters(), lr=cfg.lr or 1e-3)
   > **RESULT 표기 규칙 (MANDATORY)**: 굵게·따옴표·코드펜스·번호 항목 안에 두지 않는다(행두 판정 탈락). 예: `RESULT: DONE`. 이 줄은 훅(`scripts/t41-subagent-stop.sh`·`scripts/agent-spawn-log.sh`)이 T41 약점 신호를 기계 기록하는 유일한 계약이다.
   > **약점 신호 (T41)**: BLOCKED/NEEDS_CONTEXT 또는 사용자 재작업 지시 시 → main이 원인 에이전트 약점을 mem0 T41 캡처 (`agent-eval.md` §1).
   > **멈춘 까닭 표기 (2026-12-15)**: 기준 문서(맡기는 글의 «기준 문서» 절에 적힌 문서)대로 하려니 기존 코드 · 시험과 맞지 않아 그 부분을 고치기 전에 멈췄으면 끝줄을 `RESULT: BLOCKED stop=basis-conflict basis=<경로>` 로 적는다. 훅이 명령을 막아 멈췄으면 `RESULT: BLOCKED stop=hook-blocked` 로 적는다. 맡기는 글이 정한 멈춤 조건에 닿았거나 main · 사용자의 선택을 기다려 멈췄고 그때까지의 산출물은 돌려줬으면 `RESULT: BLOCKED stop=decision-wait` 로 적고, 그 줄의 바로 위나 아래 줄에 «결정 대기: <고를 것>» 을 적는다(2026-12-22). 정보가 모자라 산출물을 못 낸 멈춤 · 훅 막힘 · 기준 문서 충돌에는 `decision-wait` 를 쓰지 않는다. `NEEDS_CONTEXT` 도 같은 꼴을 쓴다. `basis=` 에는 «기준 문서» 절에 적힌 경로를 글자 그대로(백틱 없이) 옮긴다. 표기는 판정 낱말 바로 뒤에 둔다(훅이 판정 줄을 80자로 자른다). 이 세 경우는 피드백 계열 횟수에 들어가지 않고 대장에 까닭 낱말만 남는다. 절에 없는 경로를 적으면 지금처럼 센다(`scripts/t41-basis-check.sh` · `scripts/t41-append.sh`).
-- 실행 명령서 출력 형식:
-```
-코드 준비 완료: {파일의 절대 경로}
-실행 명령:
-  cd {프로젝트 뿌리의 절대 경로}
-  uv run python3 {파일의 절대 경로}
-```
+- 실행 명령서 출력 형식: `rules/code-execution.md` § 코드 실행 규칙 3번의 형식 그대로(사용자가 실행할 명령은 `scripts/user-run.sh` 로 감싼다, 2026-12-29)
 
 ## Generator Mode (Evaluator Feedback Loop — MANDATORY)
 

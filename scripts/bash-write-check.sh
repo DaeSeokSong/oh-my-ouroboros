@@ -1160,7 +1160,21 @@ fi
 
 # WHY: 허용 = 무출력 exit 0 (정상 permission flow에 위임), 차단 = 신형 deny 스키마 (jq로 안전 생성)
 if $BLOCK; then
-    jq -cn --arg r "[쓰기 차단] $REASON — 필요하면 터미널에서 직접 실행하세요." \
-        '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+    # WHY: 2026-12-28 사용자 확정 «많이 막힌 세 가지만 붙임» (intent/2026-12-13-bash-deny-reason-column.md 2절 성공 기준 4). 까닭의 머리로 갈라 종전 문구 뒤에만 붙인다.
+    # WHY: 2026-12-28 1차 검수: 한 줄 코드 속 삭제와 eval "rm …" 도 실행을 권하는 갈래로 막히므로 그 글은 승인이 필요한 일을 스크립트로 돌리지 말라고 끝맺는다.
+    #   한 줄 코드 속 «>» 는 까닭이 리다이렉션이라, «인터프리터 인라인/stdin 페이로드» 갈래를 셸 리다이렉션 갈래보다 앞에 둔다.
+    RUN_END="지우기 · 옮기기 · 설치 · push 처럼 승인이 필요한 일이거나 쓰기 도구가 없으면, 스크립트로 돌리지 말고 필요한 명령을 보고에 적어 돌려주십시오."
+    case $REASON in
+        "명령 위치"*|"실행 컨텍스트 내부 명령 위치"*|"eval 간접 실행"*)
+            HINT=" 명령 이름은 글자 그대로 적으십시오. 여러 단계면 Write 로 스크립트를 자기 임시 폴더에 저장한 뒤 «bash <그 절대 경로>» 로 실행하십시오. $RUN_END" ;;
+        "인라인 인터프리터 코드"*|"파일 쓰기 리다이렉션"*"인터프리터 인라인/stdin 페이로드"*)
+            HINT=" 코드를 Write 로 자기 임시 폴더에 저장한 뒤 «python3 -I <그 절대 경로>» 처럼 실행하십시오. $RUN_END" ;;
+        "파일 쓰기 리다이렉션"*|"파일 쓰기 (tee)"*|"awk print 리다이렉션"*)
+            HINT=" 파일 내용은 Write · Edit 도구로 쓰십시오. 명령 출력은 파일로 보내지 말고 그대로 받으십시오. 쓰기 도구가 없으면 필요한 명령을 보고에 적어 돌려주십시오." ;;
+        *) HINT="" ;;
+    esac
+    # NEVER: 붙일 글에 «파일 쓰기 리다이렉션» · «파일 조작 명령» 을 넣지 않는다. 위 현황 cp · 자기 임시 폴더 갈래가 안쪽 판정 출력에서 이 글자를 찾아 다시 판정한다.
+    jq -cn --arg r "[쓰기 차단] $REASON — 필요하면 터미널에서 직접 실행하세요." --arg h "$HINT" \
+        '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: ($r + $h)}}'
 fi
 exit 0

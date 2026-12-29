@@ -439,6 +439,27 @@ def test_form_tool_counted_in_m2(tmp_path, capsys):
     assert "| 1/2 |" in out
 
 
+def test_prior_field_is_not_scanned_for_m2(tmp_path, capsys):
+    # REF: intent/2026-12-08-decision-popup-tabs-form-screen.md 개정 4 (prior 칸은 사용자 원문 인용이라 M2 에서 빼고, 다른 칸은 그대로 센다)
+    h = bare_home(tmp_path, [
+        user("a", "q", ts="2026-11-20T00:00:00.000Z"),
+        asst("b", tool("t1", ASK, {"questions": [{"question": "q", "prior": "추천해줘", "options": ["A"]}]}),
+             tool("t2", ASK, {"questions": [{"question": "q", "prior": "추천해줘", "options": ["추천 안"]}]}),
+             tool("t3", ASK, {"questions": [{"question": "q", "prior": ["추천해줘", "권장"], "options": ["A"]}]}),
+             tool("t4", ASK, {"questions": [{"question": "q", "prior": "", "options": ["A"]}]}),
+             tool("t5", ASK, {"questions": [{"question": "q", "options": ["권장안"]}]})),
+        asst("c", tool("t6", POPUP, {"prior": "추천", "items": [{"title": "t", "options": ["A"]}]}),
+             tool("t7", POPUP, {"items": [{"title": "t", "prior": "추천해줘", "detail": "recommended"}]})),
+        asst("d", tool("t8", rrm.FORM, {"title": "계획", "prior": "추천해줘", "fields": [{"label": "x", "value": "A"}]})),
+    ])
+    rc, out, err = run(capsys, "--since", SINCE, "--until", UNTIL, "--home", str(h))
+    assert rc == 0, err
+    r = rows(out)
+    assert r["M2 선택 창 추천 혼입"][:3] == ["40.0%", "2", "5"]
+    assert r["M2 결정 팝업 추천 혼입"][:3] == ["50.0%", "1", "2"]
+    assert r["M2 양식 팝업 추천 혼입"][:3] == ["0.0%", "0", "1"]
+
+
 def test_usage_values_must_be_int(tmp_path, capsys):
     h = tmp_path / "uh"
     (h / "projects").mkdir(parents=True)

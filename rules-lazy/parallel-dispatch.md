@@ -164,15 +164,17 @@ Q4. 작업이 단일인가 복수인가?
 Agent(
   subagent_type="coder",   # 에이전트명 — 모델은 별도 model 파라미터 (예: model="sonnet")
   description="sonnet{버전}(high): Modify foo.py independently",
-  prompt="[SKILL_DEPTH: 0]\n\nfoo.py의 {함수명}에서 {수정 내용}을 적용하라. ...(self-contained 지시)"
+  prompt="[SKILL_DEPTH: 0]\n목표(objective): foo.py의 {함수명}에서 {수정 내용}을 적용한다\n사용자 지시 원문: ...\n도구 · 자료(tools/sources): ...\n출력 형식(output_format): ...\n경계(task_boundary): ...\n명세 점검(spec_check): ...\n기준 문서(basis_docs): ..."
 )
 
 Agent(
   subagent_type="coder",   # 에이전트명 — 모델은 별도 model 파라미터 (예: model="sonnet")
   description="sonnet{버전}(high): Modify bar.py independently",
-  prompt="[SKILL_DEPTH: 0]\n\nbar.py의 {함수명}에서 {수정 내용}을 적용하라. ...(self-contained 지시)"
+  prompt="[SKILL_DEPTH: 0]\n목표(objective): bar.py의 {함수명}에서 {수정 내용}을 적용한다\n...(위와 같은 이름표, self-contained 지시)"
 )
 ```
+
+이름표는 줄 머리에 그대로 적는다. 빠지면 소집이 막힌다(정본 `rules-lazy/agent-routing-mcp.md` § 표지 문자열, 마지막 두 칸은 coder 만).
 
 작업명의 `{버전}` 자리에는 `rules/prompt-routing.md` § subagent 작업명 모델 접두사의 «버전 정본» 값을 적는다.
 

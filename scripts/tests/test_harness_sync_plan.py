@@ -16,6 +16,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -69,7 +70,8 @@ class Env:
         self.write("config/public-export-scan.txt", "1||FORBIDDENWORD||\n")
         self.write("config/scratch-root", f"{self.scratch}\n")
         shutil.copy(HARNESS / "config/harness-sync-state.json", self.repo / "config/harness-sync-state.json")
-        self.set_state(lambda s: None)
+        # WHY: 꼴만 빌리고 값은 비운다. 실제 기록이 채워지면 «비어 있음» 을 보는 시험이 깨진다(2026-12-21 커밋 5b95b000eb 뒤 2건 실패).
+        self.set_state(lambda s: [t.update({k: False if k == "canary_sent" else None for k in t}) for t in s["targets"].values()])
         git(self.repo, "add", "-A", "--", ".", ":!config/scratch-root", ":!config/harness-sync-state.json")
         git(self.repo, "commit", "-qm", "init")
         self.out_n = 0
@@ -805,7 +807,7 @@ def test_t17_gemini_all_pass_and_info(e):
     it = items_of(out, "gemini")
     assert rc == 0, txt
     assert it == {"R1": "PASS", "G1": "PASS", "G2": "PASS", "G3": "PASS", "G4": "PASS", "G5": "PASS", "G6": "INFO"}
-    assert "저장소 없음(열린 질문 11)" in txt
+    assert "저장소 없음" in txt and "열린 질문" not in txt
     assert json.loads((out / "verify-gemini.json").read_text(encoding="utf-8"))["extra"]["changelog_top"].startswith("2026-12-26 11:00")
 
 
@@ -860,9 +862,10 @@ def test_t17_g3_g4_g5_g6(e):
     assert gem_verify(e, out, head)[0] == 1 and items_of(out, "gemini")["G6"] == "FAIL"
     git(plug, "add", "-A")
     git(plug, "commit", "-qm", "c")
-    assert gem_verify(e, out, head)[0] == 0 and items_of(out, "gemini")["G6"] == "PASS"
+    rcm = git(plug, "rev-parse", "HEAD").stdout.strip()
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 0 and items_of(out, "gemini")["G6"] == "PASS"
     git(plug, "config", "core.fsmonitor", "touch /nonexistent")
-    assert gem_verify(e, out, head)[0] == 1 and items_of(out, "gemini")["G6"] == "FAIL"
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 1 and items_of(out, "gemini")["G6"] == "FAIL"
 
 
 def test_t17_g5_notify_changed_needs_done(e):
@@ -1464,3 +1467,352 @@ def test_reply_repo_commit_length_by_target():
 def test_gemini_verify_accepts_sha256_commit_in_reply(e):
     _plug, out, head = gem_setup(e)
     assert gem_verify(e, out, head, repo_commit="b" * 64)[0] == 0
+
+
+VENDOR_UID = "1.2.840.113619.2.55.3"
+PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x00"
+
+
+def digest_of(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def approve(e: Env, data: bytes) -> None:
+    e.write("skills/harness-sync/scan-allow.txt", f"skills/elsewhere/x\t{digest_of(data)}\n")
+
+
+def commit_all(d: Path, *force: str) -> str:
+    git(d, "add", "-A")
+    if force:
+        git(d, "add", "-f", "--", *force)
+    git(d, "commit", "-qm", "c", "--allow-empty")
+    return git(d, "rev-parse", "HEAD").stdout.strip()
+
+
+def detail_of(out: Path, target: str, iid: str) -> str:
+    doc = json.loads((out / f"verify-{target}.json").read_text(encoding="utf-8"))
+    return next(i["detail"] for i in doc["items"] if i["id"] == iid)
+
+
+def fail_ls_files(monkeypatch, repo: Path) -> None:
+    real = hsp.git
+    monkeypatch.setattr(hsp, "git", lambda r, *a, **k: (1, b"") if a[0] == "ls-files" and r == repo else real(r, *a, **k))
+
+
+def test_approved_hash_passes_only_identical_content(tmp_path, monkeypatch):
+    body = f"{SECRET}\n".encode()
+    same, other = tmp_path / "a.md", tmp_path / "b.md"
+    same.write_bytes(body)
+    other.write_bytes(body.replace(b"p7", b"p8"))
+    ok = frozenset({digest_of(body)})
+    assert hsp.preflight_findings([(same, "rules/a.md")], ok) == []
+    assert hsp.preflight_findings([(other, "rules/b.md")], ok) == ["자격증명 대입 · rules/b.md"]
+    assert hsp.preflight_findings([(same, "rules/a.md")]) == ["자격증명 대입 · rules/a.md"]
+    monkeypatch.setattr(hsp, "sha256", lambda _d: pytest.fail("approved 가 비면 해시를 계산하지 않는다"))
+    assert hsp.preflight_findings([(same, "rules/a.md")]) == ["자격증명 대입 · rules/a.md"]
+
+
+def test_approved_hash_covers_binary_but_not_name_or_forbidden_or_unreadable(tmp_path):
+    binary, plain = tmp_path / "i.gz", tmp_path / "p.md"
+    binary.write_bytes(PNG)
+    plain.write_bytes(b"ok\n")
+    ok = frozenset({digest_of(PNG), digest_of(b"ok\n")})
+    assert hsp.preflight_findings([(binary, "skills/d/i.gz")], ok) == []
+    assert hsp.preflight_findings([(binary, "skills/d/i.gz")], frozenset({"0" * 64})) == ["미검사(이진 파일) · skills/d/i.gz"]
+    assert hsp.preflight_findings([(plain, f"rules/{VENDOR_UID}.md")], ok) == [f"DICOM UID · rules/{VENDOR_UID}.md"]
+    assert hsp.preflight_findings([(plain, "rules/auth.json")], ok) == ["금지 이름(열지 않음) · rules/auth.json"]
+    assert hsp.preflight_findings([(tmp_path / "none", "rules/none.md")], ok) == ["미검사(읽기 실패) · rules/none.md"]
+
+
+@pytest.mark.parametrize("parent", ["brain", "sessions"])
+def test_approved_hash_under_forbidden_parent_falls_back_to_scan(tmp_path, parent):
+    (tmp_path / parent).mkdir()
+    p = tmp_path / parent / "a.md"
+    p.write_text(f"{SECRET}\n", encoding="utf-8")
+    assert hsp.preflight_findings([(p, "rules/a.md")], frozenset({digest_of(p.read_bytes())})) == ["자격증명 대입 · rules/a.md"]
+
+
+def test_tracked_findings_blocks_links_folders_and_missing(tmp_path):
+    repo, outside, alias = tmp_path / "repo", tmp_path / "outside", tmp_path / "alias"
+    repo.mkdir()
+    outside.mkdir()
+    (outside / "x.md").write_text("ok\n", encoding="utf-8")
+    (repo / "ok.md").write_text("ok\n", encoding="utf-8")
+    (repo / "sub").mkdir()
+    (repo / "lnk").symlink_to(repo / "ok.md")
+    (repo / "dirlnk").symlink_to(outside)
+    alias.symlink_to(repo)
+    names = ["ok.md", "sub", "gone.md", "lnk", "dirlnk/x.md"]
+    assert hsp.tracked_findings(alias, names, frozenset()) == [
+        "미검사(일반 파일 아님) · sub", "미검사(일반 파일 아님) · gone.md", "링크 · lnk", "링크 · dirlnk/x.md"]
+
+
+def test_tracked_findings_blocks_fifo_without_opening_it(tmp_path):
+    os.mkfifo(tmp_path / "pipe")
+
+    def stuck(*_):
+        raise AssertionError("FIFO 를 열어 멈췄다")
+    old = signal.signal(signal.SIGALRM, stuck)
+    signal.alarm(5)
+    try:
+        assert hsp.tracked_findings(tmp_path, ["pipe"], frozenset()) == ["미검사(일반 파일 아님) · pipe"]
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+
+
+@pytest.mark.parametrize("rel", ["hooks/a.sh", "harness/a.md", "hooks.json"])
+def test_c8_covers_every_tracked_path(e, rel):
+    d, out, rcm, head = codex_pass_setup(e)
+    assert codex_verify(e, out, head, rcm)[0] == 0 and detail_of(out, "codex", "C8") == "추적 파일에 비밀값 꼴 없음"
+    (d / rel).parent.mkdir(exist_ok=True)
+    (d / rel).write_text(f"{SECRET}\n", encoding="utf-8")
+    rcm = commit_all(d, rel)
+    codex_verify(e, out, head, rcm)
+    assert items_of(out, "codex")["C8"] == "FAIL" and f"자격증명 대입 · {rel}" in detail_of(out, "codex", "C8")
+
+
+def test_c8_blocks_tracked_nested_repo(e):
+    d, out, _rcm, head = codex_pass_setup(e)
+    sub = d / "skills/sub"
+    git(d, "init", "-q", "-b", "main", "skills/sub")
+    (sub / "f.md").write_text("ok\n", encoding="utf-8")
+    commit_all(sub)
+    rcm = commit_all(d)
+    codex_verify(e, out, head, rcm)
+    assert items_of(out, "codex")["C7"] == "PASS" and items_of(out, "codex")["C8"] == "FAIL"
+    assert "미검사(일반 파일 아님) · skills/sub" in detail_of(out, "codex", "C8")
+
+
+def test_c8_ignores_untracked_ignored_files_and_fails_tracked_ones(e):
+    d, out, _rcm, head = codex_pass_setup(e)
+    (d / ".gitignore").write_text((d / ".gitignore").read_text(encoding="utf-8") + "skills/.system/\n", encoding="utf-8")
+    rcm = commit_all(d)
+    (d / "skills/.system").mkdir()
+    (d / "skills/.system/x.png").write_bytes(PNG)
+    (d / "skills/.system/lnk").symlink_to(d / "AGENTS.md")
+    rc, txt = codex_verify(e, out, head, rcm)
+    assert rc == 0, txt
+    rcm = commit_all(d, "skills/.system/x.png")
+    rc, txt = codex_verify(e, out, head, rcm)
+    assert rc == 1 and items_of(out, "codex")["C8"] == "FAIL" and "미검사(이진 파일) · skills/.system/x.png" in txt and "lnk" not in txt
+    git(d, "rm", "-q", "--cached", "skills/.system/x.png")
+    rcm = commit_all(d, "skills/.system/lnk")
+    rc, txt = codex_verify(e, out, head, rcm)
+    assert rc == 1 and items_of(out, "codex")["C8"] == "FAIL" and "링크 · skills/.system/lnk" in txt and "x.png" not in txt
+
+
+def test_c8_scans_whole_folder_without_a_git_list(e, monkeypatch):
+    d, out, _rcm, head = codex_pass_setup(e)
+    (d / ".gitignore").write_text((d / ".gitignore").read_text(encoding="utf-8") + "skills/.system/\n", encoding="utf-8")
+    rcm = commit_all(d)
+    (d / "skills/.system").mkdir()
+    (d / "skills/.system/s.md").write_text(f"{SECRET}\n", encoding="utf-8")
+    assert codex_verify(e, out, head, rcm)[0] == 0 and items_of(out, "codex")["C8"] == "PASS"
+    with monkeypatch.context() as m:
+        fail_ls_files(m, d)
+        codex_verify(e, out, head, rcm)
+    assert items_of(out, "codex")["C8"] == "FAIL"
+    git(d, "config", "core.sshCommand", "touch X")
+    codex_verify(e, out, head, rcm)
+    assert items_of(out, "codex")["B4"] == "FAIL" and items_of(out, "codex")["C8"] == "FAIL"
+
+
+def test_c8_accepts_content_listed_in_scan_allow(e):
+    d, out, _rcm, head = codex_pass_setup(e)
+    (d / "skills/s1/key.md").write_text(f"{SECRET}\n", encoding="utf-8")
+    rcm = commit_all(d)
+    assert codex_verify(e, out, head, rcm)[0] == 1 and items_of(out, "codex")["C8"] == "FAIL"
+    approve(e, f"{SECRET}\n".encode())
+    rc, txt = codex_verify(e, out, head, rcm)
+    assert rc == 0, txt
+
+
+def root_setup(e: Env, ignore: str = "", fmt: str = "sha1"):
+    plug, out, head = gem_setup(e)
+    g = e.home / ".gemini"
+    if git(g, "init", "-q", "-b", "main", f"--object-format={fmt}", check=False).returncode != 0:
+        pytest.skip("이 git 은 sha256 저장소를 만들지 못함")
+    if ignore:
+        (g / ".gitignore").write_text(ignore, encoding="utf-8")
+    return g, plug, out, head, commit_all(g)
+
+
+@pytest.mark.parametrize("fmt", ["sha1", "sha256"])
+def test_g6_root_repo_clean_passes(e, fmt):
+    _g, _plug, out, head, rcm = root_setup(e, fmt=fmt)
+    rc, txt = gem_verify(e, out, head, repo_commit=rcm)
+    assert rc == 0 and items_of(out, "gemini")["G6"] == "PASS" and items_of(out, "gemini")["G4"] == "PASS", txt
+
+
+RUNTIME_NAMES = ("oauth_creds.json", ".env", "google_accounts.json", "mcp-oauth-tokens-v2.json")
+
+
+@pytest.mark.parametrize("how,reason", [
+    ("dirty", "저장소가 깨끗하지 않음"), ("config", "core.fsmonitor"),
+    *[(n, f"런타임 꼴 추적 1개: {n}") for n in RUNTIME_NAMES],
+    ("nocommit", "회신 repo_commit 이 그 저장소에 없음"), ("dash", "회신 repo_commit 이 그 저장소에 없음"),
+    ("gitlink", ".git 이 실제 폴더가 아님"),
+])
+def test_g6_root_repo_failures(e, how, reason):
+    g, _plug, out, head, rcm = root_setup(e)
+    if how == "dirty":
+        (g / "config/new.txt").write_text("n\n", encoding="utf-8")
+    elif how == "config":
+        git(g, "config", "core.fsmonitor", "touch /nonexistent")
+    elif how in RUNTIME_NAMES:
+        (g / how).write_text("{}\n", encoding="utf-8")
+        rcm = commit_all(g)
+    elif how == "nocommit":
+        rcm = "f" * 40
+    elif how == "dash":
+        rcm = "-"
+    else:
+        (g / ".git").rename(e.tmp / "moved-git")
+        (g / ".git").symlink_to(e.tmp / "moved-git")
+    rc, txt = gem_verify(e, out, head, repo_commit=rcm)
+    assert rc == 1 and items_of(out, "gemini")["G6"] == "FAIL" and reason in detail_of(out, "gemini", "G6"), txt
+
+
+def test_g6_and_g4_when_ls_files_fails(e, monkeypatch):
+    g, plug, out, head, rcm = root_setup(e, ignore="*.secret\n")
+    (plug / "rules/s.secret").write_text(f"{SECRET}\n", encoding="utf-8")
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 0
+    fail_ls_files(monkeypatch, g)
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 1
+    assert items_of(out, "gemini")["G4"] == "FAIL" and "git ls-files 실패" in detail_of(out, "gemini", "G6")
+
+
+def test_g6_plugin_repo_wins_over_root_repo(e):
+    g, plug, out, head, root_commit = root_setup(e)
+    git(plug, "init", "-q", "-b", "main")
+    plug_commit = commit_all(plug)
+    (g / "config/new.txt").write_text("n\n", encoding="utf-8")
+    assert gem_verify(e, out, head, repo_commit=plug_commit)[0] == 0 and items_of(out, "gemini")["G6"] == "PASS"
+    assert gem_verify(e, out, head, repo_commit=root_commit)[0] == 1 and items_of(out, "gemini")["G6"] == "FAIL"
+    (g / "config/new.txt").unlink()
+    (plug / "new.txt").write_text("n\n", encoding="utf-8")
+    assert gem_verify(e, out, head, repo_commit=plug_commit)[0] == 1
+    assert detail_of(out, "gemini", "G6") == "저장소가 깨끗하지 않음"
+
+
+@pytest.mark.parametrize("where", ["root", "plugin"])
+def test_g4_secret_scan_is_limited_to_tracked_files(e, where):
+    if where == "root":
+        g, plug, out, head, rcm = root_setup(e, ignore="*.pyc\n")
+        repo, rel = g, "config/plugins/claude-harness/"
+    else:
+        plug, out, head = gem_setup(e)
+        git(plug, "init", "-q", "-b", "main")
+        (plug / ".gitignore").write_text("*.pyc\n", encoding="utf-8")
+        repo, rel, rcm = plug, "", commit_all(plug)
+    (plug / "rules/c.pyc").write_bytes(PNG)
+    rc, txt = gem_verify(e, out, head, repo_commit=rcm)
+    assert rc == 0, txt
+    rcm = commit_all(repo, f"{rel}rules/c.pyc")
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 1
+    assert items_of(out, "gemini")["G4"] == "FAIL" and f"미검사(이진 파일) · {rel}rules/c.pyc" in detail_of(out, "gemini", "G4")
+    (plug / "rules/c.pyc").unlink()
+    (plug / "rules/key.md").write_text(f"{SECRET}\n", encoding="utf-8")
+    rcm = commit_all(repo)
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 1 and items_of(out, "gemini")["G4"] == "FAIL"
+    approve(e, f"{SECRET}\n".encode())
+    rc, txt = gem_verify(e, out, head, repo_commit=rcm)
+    assert rc == 0, txt
+
+
+def test_g4_denied_and_links_still_cover_untracked_files(e):
+    _g, plug, out, head, rcm = root_setup(e, ignore="memory/\nlnk\n")
+    (plug / "memory").mkdir()
+    (plug / "memory/m.md").write_text("m\n", encoding="utf-8")
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 1
+    assert items_of(out, "gemini")["G4"] == "FAIL" and items_of(out, "gemini")["G6"] == "PASS"
+    shutil.rmtree(plug / "memory")
+    (plug / "lnk").symlink_to(plug / "rules/a.md")
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 1
+    assert items_of(out, "gemini")["G4"] == "FAIL" and "링크 1개" in detail_of(out, "gemini", "G4")
+
+
+def test_g4_scans_all_when_repo_config_is_rejected(e):
+    g, plug, out, head, rcm = root_setup(e, ignore="*.secret\n")
+    (plug / "rules/s.secret").write_text(f"{SECRET}\n", encoding="utf-8")
+    git(g, "config", "core.fsmonitor", "touch /nonexistent")
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 1 and items_of(out, "gemini")["G4"] == "FAIL"
+
+
+def test_plugin_outside_dot_gemini_does_not_use_the_root_repo(e):
+    g = e.home / ".gemini"
+    e.set_state(lambda s: s["paths"].update(gemini_plugin="~/outside-plugin"))
+    _rc, _, out = e.plan("gemini")
+    plug = e.plugin(e.planj(out)["run_name"]).rename(e.home / "outside-plugin")
+    git(g, "init", "-q", "-b", "main")
+    (g / "GEMINI.md").write_text(f"{SECRET}\n", encoding="utf-8")
+    commit_all(g)
+    head = e.planj(out)["head"]
+    rc, txt = gem_verify(e, out, head)
+    assert rc == 0 and items_of(out, "gemini")["G6"] == "INFO" and detail_of(out, "gemini", "G6") == "저장소 없음", txt
+    (plug / "rules/key.md").write_text(f"{SECRET}\n", encoding="utf-8")
+    assert gem_verify(e, out, head)[0] == 1 and items_of(out, "gemini")["G4"] == "FAIL"
+
+
+@pytest.mark.parametrize("sibling", [False, True])
+def test_g6_root_repo_ignoring_the_plugin_fails(e, sibling):
+    g, _plug, out, head, rcm = root_setup(e, ignore="config/plugins/claude-harness/\n")
+    if sibling:
+        (g / "config/plugins/claude-harness-old").mkdir()
+        (g / "config/plugins/claude-harness-old/a.md").write_text("a\n", encoding="utf-8")
+        rcm = commit_all(g)
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 1
+    assert detail_of(out, "gemini", "G6") == "플러그인 폴더 아래 추적 파일이 없음"
+
+
+@pytest.mark.parametrize("where", ["root", "plugin"])
+def test_g6_dangling_git_link_fails(e, where):
+    plug, out, head = gem_setup(e)
+    (((e.home / ".gemini") if where == "root" else plug) / ".git").symlink_to(e.tmp / "nowhere")
+    assert gem_verify(e, out, head)[0] == 1
+    assert items_of(out, "gemini")["G6"] == "FAIL" and ".git 이 실제 폴더가 아님" in detail_of(out, "gemini", "G6")
+
+
+@pytest.mark.parametrize("how", ["secret", "link"])
+def test_g4_covers_tracked_files_outside_the_plugin(e, how):
+    g, _plug, out, head, _rcm = root_setup(e)
+    if how == "secret":
+        (g / "GEMINI.md").write_text(f"{SECRET}\n", encoding="utf-8")
+    else:
+        (g / "GEMINI.md").symlink_to(g / "config/skills.json")
+    rcm = commit_all(g)
+    assert gem_verify(e, out, head, repo_commit=rcm)[0] == 1
+    assert items_of(out, "gemini")["G4"] == "FAIL" and "GEMINI.md" in detail_of(out, "gemini", "G4")
+    assert items_of(out, "gemini")["G6"] == "PASS"
+
+
+@pytest.mark.parametrize("name", [".env", "google_accounts.json"])
+def test_c8_and_g4_block_tracked_login_files_without_opening_them(e, monkeypatch, name):
+    d, cout, _rcm, chead = codex_pass_setup(e)
+    (d / name).write_text("{}\n", encoding="utf-8")
+    crcm = commit_all(d, name)
+    g, _plug, gout, ghead, _ = root_setup(e)
+    (g / name).write_text("{}\n", encoding="utf-8")
+    grcm = commit_all(g, name)
+    opened: list[str] = []
+    real = io.open
+
+    def spy(f, *a, **k):
+        opened.append(str(f))
+        return real(f, *a, **k)
+    with monkeypatch.context() as m:
+        m.setattr(builtins, "open", spy)
+        m.setattr(io, "open", spy)
+        codex_verify(e, cout, chead, crcm)
+        gem_verify(e, gout, ghead, repo_commit=grcm)
+    for out, target, iid in ((cout, "codex", "C8"), (gout, "gemini", "G4")):
+        assert items_of(out, target)[iid] == "FAIL" and f"금지 이름(열지 않음) · {name}" in detail_of(out, target, iid)
+    assert opened and not [p for p in opened if Path(p).name == name]
+
+
+def test_gemini_prompt_asks_for_a_local_commit_hash(e):
+    _, _, out = e.plan("gemini")
+    pr = (out / "gemini.prompt.md").read_text(encoding="utf-8")
+    line = next(ln for ln in pr.splitlines() if ln.startswith("- `repo_commit`:"))
+    assert "`~/.gemini` 저장소에 커밋한 해시" in line and "push 는 하지 마시고" in line and "`-`" in line

@@ -578,10 +578,15 @@ Round N:
 [CRITIQUE_MODE: {cooperative|standard|critical|devil's-advocate}]
 {모드별 행동 강령 — agent-personas.md § 비판 모드 표 참조}
 
-너는 {discuss_topic} 토론 {team_name}의 {name} ({팀장|팀원})이다.
+목표(objective): 너는 {discuss_topic} 토론 {team_name}의 {name} ({팀장|팀원})이다. 담당 세분 항목의 Round {N} 의견을 낸다.
 팀원: {같은 팀 다른 에이전트 목록과 각자의 페르소나·비판 모드 요약}
 토론 주제: {주제}
 담당 세분 항목: {항목 목록}
+사용자 지시 원문: {토론을 부탁한 사용자 문장의 인용 또는 원문이 든 파일 경로}
+도구 · 자료(tools/sources): {쓸 수 있는 도구 · 봐야 할 파일 · 검색 범위}
+{# coder 를 부르는 경우에만 두 줄 #}
+명세 점검(spec_check): 해당 없음(코드를 고치지 않는 토론)
+기준 문서(basis_docs): {근거 문서 경로, 없으면 «없음»}
 
 {# 비연구 discuss인 경우에만 #}
 researcher는 비판적 연구 검토자이지만, 본 discuss에서는 **비판적 검토자**로 참여합니다.
@@ -598,12 +603,16 @@ researcher는 비판적 연구 검토자이지만, 본 discuss에서는 **비판
 {discuss-state.md 전체 내용}
 ========================
 
-지시:
-- Round {N} 의견 작성. 형식: [Round N — {name}] / 의견: ... / 근거: ... / 합의 여부: 동의 또는 반대(쟁점 명시)
-- 코드 수정 금지 — 분석·의견 제시만.
+출력 형식(output_format):
+- [Round N — {name}] / 의견: ... / 근거: ... / 합의 여부: 동의 또는 반대(쟁점 명시)
 - 200자 초과 데이터는 _workspace/{name}_{주제}.md 저장 후 경로만 반환. Write 가 없는 팀원(qa·reviewer·security·scout·searcher·planner·gitops·citation-verifier)은 저장 대신 1500자 안 요약으로 반환.
+
+경계(task_boundary):
+- 코드 수정 금지. 분석·의견 제시만 한다. 다른 저장소는 읽기만, 수정 금지.
 - 결과 반환 후 즉시 종료.
 ```
+
+> `목표(objective)` · `사용자 지시 원문` · `도구 · 자료(tools/sources)` · `출력 형식(output_format)` · `경계(task_boundary)` 이름표를 바꾸거나 빼면 소집이 막힌다(`scripts/agent-prompt-gate.py`, 이름표 정본 `rules-lazy/agent-routing-mcp.md` § 표지 문자열). 토론 팀원(teammate) 소집에도 같은 틀을 쓴다.
 
 **devil's advocate 배정 예시** (팀원 3명 이상):
 ```
@@ -636,7 +645,7 @@ Round N:
 Round N 결과
   → 전원 동의 → 합의 → 사용자 보고 → § 종료 순서 실행
   → 불합의 → 불합의 쌍 특정 → Round N+1 (불합의 쌍만 spawn)
-    prompt: 각자 Round N 입장 + 상대방 입장 + "합의점 도출" 지시
+    prompt: § Subagent Spawn Prompt 템플릿의 이름표를 그대로 두고 각자 Round N 입장 + 상대방 입장 + "합의점 도출" 지시
     → 재합의 체크 → 남은 불합의 쌍 있으면 반복
     → 동일 쌍·동일 쟁점 5회 후에도 불합의 → 에스컬레이션
 
@@ -768,14 +777,14 @@ multi-agent debate에서 에이전트 한 명이 강한 설득 어조를 사용�
 
 ## § 재귀 호출 (SKILL_DEPTH=1 강제)
 
-/discuss 내에서 다시 /discuss 호출 가능 — 단, TeamCreate 금지(전원 subagent), ≤3명, 라운드 ≤1, prompt ≤200자.
+/discuss 내에서 다시 /discuss 호출 가능 — 단, TeamCreate 금지(전원 subagent), ≤3명, 라운드 ≤1, prompt 의 핵심 맥락 ≤200자(이름표는 빼고 센다).
 상세: `rules-lazy/skill-autonomy.md` § 깊이 제한·/discuss 재귀 특례 (agent-routing.md § 스킬 자율 호출 공통 규칙이 이 파일로 위임)
 
 ---
 
 ## § 토론 후 이해도 확인·논문 정독 게이트 (2026-08-25)
 
-- **이해도 확인 (선택 제안)**: 최종 합의 보고 말미에 1줄로 "합의 내용을 tutor 퀴즈로 확인할까요?"를 제안한다(스킬 자동 제안 원칙: 직접 실행 금지). 수락 시 **tutor**(`agents/tutor.md`)를 소집해 합의문·라운드 기록을 재료로 3~5문항 루프(`skills/paper-read/SKILL.md` Step 7과 동일 절차). 저장: 회의록 폴더(§ 회의록 + _workspace 통합 경로의 `{project}/meetings/{year}/{month}/{date}/{회의_제목}/` — 회의록·합의문과 같은 폴더)의 `quiz.md`·`quiz-key.md` + main 전용 `quiz-search.log`(7라운드 렌즈1: discuss만 재료 폴더 미정의였음). 쓰기 경계 사후 검증은 이 폴더를 재료 폴더로 `agents/tutor.md` § 파일 쓰기 경계(`spawn-tree.sh snapshot`/`check`, `RESULT: PASS` 원문 인용)를 그대로 적용하고, "이해도 확인 완료" 선언은 `agents/tutor.md` § 상호작용 모델 "종료" 항목의 `evidence-ls.sh` 원문 인용 규약을 따른다(8·13라운드). 사용자가 토론에 직접 참여한 경우가 많아 필수는 아니다.
+- **이해도 확인 (선택 제안)**: 최종 합의 보고 말미에 1줄로 "합의 내용을 tutor 퀴즈로 확인할까요?"를 제안한다(스킬 자동 제안 원칙: 직접 실행 금지). 수락 시 **tutor**(`agents/tutor.md`)를 소집해 합의문·라운드 기록을 재료로 3~5문항 루프(`skills/paper-read/SKILL.md` Step 7과 동일 절차, 통과 기준만 80% 이상: `agents/tutor.md` § 통과 기준 «논문이 아닌 재료»). 저장: 회의록 폴더(§ 회의록 + _workspace 통합 경로의 `{project}/meetings/{year}/{month}/{date}/{회의_제목}/` — 회의록·합의문과 같은 폴더)의 `quiz.md`·`quiz-key.md` + main 전용 `quiz-search.log`(7라운드 렌즈1: discuss만 재료 폴더 미정의였음). 쓰기 경계 사후 검증은 이 폴더를 재료 폴더로 `agents/tutor.md` § 파일 쓰기 경계(`spawn-tree.sh snapshot`/`check`, `RESULT: PASS` 원문 인용)를 그대로 적용하고, "이해도 확인 완료" 선언은 `agents/tutor.md` § 상호작용 모델 "종료" 항목의 `evidence-ls.sh` 원문 인용 규약을 따른다(8·13라운드). 사용자가 토론에 직접 참여한 경우가 많아 필수는 아니다.
 - **논문 정독 순차 게이트 (MANDATORY)**: 합의의 근거로 쓰인 논문이 **정독(리뷰 파일) 없이 초록·스니펫 인용**이면 합의문에 "정독 전 잠정" 표기 후, 사용자 확인을 거쳐 `/paper-read`를 **순차 호출**(토론 종료 → 확인 → 정독)한다. 스킬 안 중첩 호출은 깊이 제한(N=1)으로 금지.
 
 ---

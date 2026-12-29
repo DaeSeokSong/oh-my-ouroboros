@@ -49,7 +49,7 @@
 
 승격 실패 복구 흐름:
   장기 파일에 항목 없음 감지
-    → search_memories(query="{항목 키워드}", filters={"metadata": {"category": "decision"}}) → 전용 템플릿 없음, `search_memories` 직접 호출
+    → search_memories(query="[프로젝트] {항목 키워드}", filters={"metadata": {"category": "decision"}}) → 전용 템플릿 없음, `search_memories` 직접 호출
     → 결과 있으면 → 장기 파일에 복원 + 사용자 보고
     → 결과 없으면 → 진짜 미기록 → 사용자에게 재확인
 

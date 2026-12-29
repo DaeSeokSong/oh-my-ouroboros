@@ -44,7 +44,7 @@ add_memory(
 새 세션 또는 continuation 시작 시 3축 검색으로 이전 맥락을 복원한다.
 
 **훅 주입분 판정·조치 매핑 (2026-07-28 mem0-auto §2 T03 셀에서 이관 — 내용 동일)**
-- **반복 패턴 감지**: SessionStart 훅이 `pattern-detect.sh 3` 결과를 자동 주입(2026-07-16 하드 훅화). 모델은 주입 후보의 **판정만** — T40 검색 대조 → 3회+ 시 스킬화/편입/룰화 제안, 이미 스킬로 커버되면 불요 판정.
+- **반복 패턴 감지**: SessionStart 훅이 `pattern-detect.sh 3` 결과를 자동 주입(2026-07-16 하드 훅화). 모델은 주입 후보의 **판정만** 한다(T40 검색 대조, 이미 스킬로 커버되면 불요). 세션 시작에는 제안하지 않는다. 제안은 계열이 3의 배수에 닿은 물음과 월간 보고에서만 한다(`skills/learn-from-feedback/SKILL.md`).
 - **인프라 사용 점검**: 훅이 `harness-usage-check.sh` 출력을 자동 주입. 이상 항목별 조치 — 감사 초과→/harness-audit 제안 / 타이머 미활성→3택 게이트(`rules-lazy/code-graph.md` §8, 주력 1서버만 활성) / push 백로그·마이닝 정지·bench 대기→해당 제안. "USAGE OK"면 조치 불요, 직접 실행 금지 항목은 제안만. 미배선 서버 폴백·배선법: `config/hooks/README.md`.
 - **스킵** (정본은 `rules/mem0-auto.md` T03 셀, 여기는 상세): 단순 질문·단발 대화면 첫 작업성 요청 시점으로 연기(작업성 요청의 정의 정본은 CLAUDE.md 원칙 3.5: 도구 호출·파일 변경·실험·커밋·외부 전송이 함의된 요청. 사실 질문·의견만은 비작업성)
 
@@ -99,7 +99,7 @@ add_memory(
 ```
 # coder spawn 직전 main이 자동 검색
 search_memories(
-  query="[현재 작업 모듈] [현재 코드 시그니처] avoidance_rubric",
+  query="[프로젝트] [현재 작업 모듈] [현재 코드 시그니처] avoidance_rubric",
   filters={"metadata": {"category": "code_pattern"}},
   limit=3
 )
@@ -109,14 +109,14 @@ search_memories(
 
 #### 버킷 집계 (failure-bucketing — learn-from-feedback 연계)
 
-같은 `failure_type`이 **3회+ 누적** 시 → 빈도 높은 버킷부터 룰 후보화(`/learn-from-feedback`). 개별 실패가 아닌 **유형 단위**로 회귀를 잡는다 (awesome-evals §9 Cline/Replit failure-bucketing hill-climbing 사례).
+같은 `failure_type` 이 쌓여도 여기서 룰 후보를 만들지 않는다. 에이전트 실패는 원인마다 세고 제안은 3의 배수 물음과 월간 보고에서만 한다(`skills/learn-from-feedback/SKILL.md`). 개별 실패가 아닌 **유형 단위**로 회귀를 잡는다 (awesome-evals §9 Cline/Replit failure-bucketing hill-climbing 사례).
 
 #### 단순 저장 (구버전) 호환
 
 avoidance_rubric을 도출하기 어려운 단순 실패 (오타·import 누락 등)는 기존 형식 유지 가능:
 ```
 add_memory(
-  text="QA 실패 [YYYY-MM-DD]: [파일]:[함수] — 원인: [원인], 수정: [내용]",
+  text="QA 실패 [YYYY-MM-DD] [프로젝트]: [파일]:[함수] — 원인: [원인], 수정: [내용]",
   metadata={"category": "code_pattern", "source": "qa-process"}
 )
 ```
@@ -125,13 +125,13 @@ add_memory(
 사용 시점: QA 단계에서 이전 이슈 재발 의심 시, 또는 사용자가 명시적으로 "과거 이슈 확인해"라고 요청할 때.
 매 코드 수정 전 자동 실행하지 않는다 — 컨텍스트 재충전 속도를 줄이기 위함.
 ```
-search_memories(query="[모듈명] QA", filters={"metadata": {"category": "code_pattern"}}, limit=5)
+search_memories(query="[프로젝트] [모듈명] QA", filters={"metadata": {"category": "code_pattern"}}, limit=5)
 ```
 
 **T06 — discuss 완료 후 저장**
 ```
 add_memory(
-  text="discuss [YYYY-MM-DD] [주제]: 핵심 합의=[합의 내용]. 근거=[근거]. 반대 의견=[있으면]",
+  text="discuss [YYYY-MM-DD] [프로젝트] [주제]: 핵심 합의=[합의 내용]. 근거=[근거]. 반대 의견=[있으면]",
   metadata={"category": "discuss", "source": "discuss"}
 )
 ```
@@ -150,7 +150,7 @@ search_memories(query="[프로젝트][주제] 토론 합의 결정 이전 discus
 search_memories(query="[프로젝트][주제] 실험 결과 논문 베이스라인 수식 experiment paper", filters={"metadata": {"category": "experiment"}}, limit=5)
 
 # 3회차: feedback 단독 유지
-search_memories(query="[주제]", filters={"metadata": {"category": "feedback"}}, limit=3)
+search_memories(query="[프로젝트] [주제]", filters={"metadata": {"category": "feedback"}}, limit=3)
 ```
 
 #### T07 부분 실패 허용 (3팀 Round 2 합의)
@@ -164,14 +164,14 @@ search_memories(query="[주제]", filters={"metadata": {"category": "feedback"}}
 **T08 — 논문 리뷰 완료 후 저장**
 ```
 add_memory(
-  text="논문 [YYYY-MM-DD]: [제목] ([arXiv ID]). 핵심: [2~3줄 요약]. 관련 수식: [있으면]. 활용 가능성: [평가]",
+  text="논문 [YYYY-MM-DD] [프로젝트]: [제목] ([arXiv ID]). 핵심: [2~3줄 요약]. 관련 수식: [있으면]. 활용 가능성: [평가]",
   metadata={"category": "paper", "source": "paper-read"}
 )
 ```
 
 **T09 — paper-read 시작 전 기존 논문 확인**
 ```
-search_memories(query="[논문 주제 키워드]", filters={"metadata": {"category": "paper"}}, limit=5)
+search_memories(query="[프로젝트] [논문 주제 키워드]", filters={"metadata": {"category": "paper"}}, limit=5)
 ```
 
 **T10 — experiment Phase 완료 후 저장**
@@ -184,10 +184,10 @@ add_memory(
 
 **T11 — experiment Stage A 전 다중 검색 (4회 순차)**
 ```
-search_memories(query="[실험 주제]", filters={"metadata": {"category": "experiment"}}, limit=5)
-search_memories(query="[실험 주제]", filters={"metadata": {"category": "paper"}}, limit=5)
-search_memories(query="[실험 주제]", filters={"metadata": {"category": "decision"}}, limit=5)
-search_memories(query="[실험 주제]", filters={"metadata": {"category": "discuss"}}, limit=3)
+search_memories(query="[프로젝트] [실험 주제]", filters={"metadata": {"category": "experiment"}}, limit=5)
+search_memories(query="[프로젝트] [실험 주제]", filters={"metadata": {"category": "paper"}}, limit=5)
+search_memories(query="[프로젝트] [실험 주제]", filters={"metadata": {"category": "decision"}}, limit=5)
+search_memories(query="[프로젝트] [실험 주제]", filters={"metadata": {"category": "discuss"}}, limit=3)
 ```
 
 **T12 — 사용자 교정 저장 및 반복 여부 확인**
@@ -197,10 +197,10 @@ add_memory(
   text="[event:{event_id}] 사용자 교정 [YYYY-MM-DD] [프로젝트]: [교정 내용]. task_input=[현재 작업 요약 1줄]. ruleset_snapshot=<git short-sha>",
   metadata={"category": "feedback", "source": "learner", "ruleset_sha": "<git short-sha>"}
 )
-search_memories(query="[교정 내용]", filters={"metadata": {"category": "feedback"}}, limit=5)
-# 결과 3회+ → learner.md 규칙 업데이트 제안 트리거 (문턱 정본: rules/mem0-auto.md §2 T12)
-# 3회+ 횟수는 Mem0 검색 건수가 아니라 후보 대장(_evolve/candidates.tsv) 기준이며 이미 rejected·accepted 로 닫힌 것은 세지 않는다
-# 3회 판정의 입력은 로컬 빈도(pattern-detect.sh)와 Mem0 검색 이력 둘이고 같은 event_id 는 1건으로 합친다 (skills/learn-from-feedback/SKILL.md § 실행 순서 1·3)
+search_memories(query="[프로젝트] [교정 내용]", filters={"metadata": {"category": "feedback"}}, limit=5)
+# 검색 결과는 앞선 사례를 보는 데만 쓴다. 되풀이 횟수로 하는 제안은 계열이 3의 배수에 닿은 물음과 월간 보고에서만 한다 (skills/learn-from-feedback/SKILL.md § 계열 물음 · § 월간 보고). 1회에도 제안하는 때는 rules-lazy/learner.md 의 트리거 표를 따른다
+# 횟수는 Mem0 검색 건수가 아니라 계열 등록부(scripts/feedback_family.py)로 센다
+# 직접 호출(/learn-from-feedback) 때의 묶음은 로컬 빈도(pattern-detect.sh)와 Mem0 검색 이력을 함께 보고 같은 event_id 는 1건으로 합친다 (skills/learn-from-feedback/SKILL.md § 실행 순서 1·3)
 # 선례: T04의 multi-field metadata(pattern/trigger_signature/avoidance_rubric) 구조 차용 — preference-gated 자가진화의 regression suite 전방계측용
 ```
 
@@ -265,7 +265,7 @@ add_memory(
 **T20 — 프롬프트 구체화 완료**
 ```
 add_memory(
-  text="프롬프트 구체화 [YYYY-MM-DD]: 원래 요청=[원문]. 구체화 결과=[해석]. 사용자 승인 여부=[Y/N]",
+  text="프롬프트 구체화 [YYYY-MM-DD] [프로젝트]: 원래 요청=[원문]. 구체화 결과=[해석]. 사용자 승인 여부=[Y/N]",
   metadata={"category": "feedback", "source": "prompt-routing"}
 )
 ```
@@ -285,7 +285,7 @@ add_memory(
 **T22 — searcher 검색 완료 후 핵심 결과 저장**
 ```
 add_memory(
-  text="검색 결과 [YYYY-MM-DD] [주제]: 핵심 발견=[요약 2~3줄]. 출처=[URL/DOI]. 정확도=[높음/중간/낮음]",
+  text="검색 결과 [YYYY-MM-DD] [프로젝트] [주제]: 핵심 발견=[요약 2~3줄]. 출처=[URL/DOI]. 정확도=[높음/중간/낮음]",
   metadata={"category": "decision", "source": "searcher"}
 )
 ```
@@ -293,7 +293,7 @@ add_memory(
 **T23 — 에이전트 간 설계 합의 저장**
 ```
 add_memory(
-  text="에이전트 합의 [YYYY-MM-DD] [주제]: 합의=[합의 내용]. 참여=[에이전트 목록]. 근거=[핵심 근거]",
+  text="에이전트 합의 [YYYY-MM-DD] [프로젝트] [주제]: 합의=[합의 내용]. 참여=[에이전트 목록]. 근거=[핵심 근거]",
   metadata={"category": "decision", "source": "agent-consensus"}
 )
 ```
@@ -301,7 +301,7 @@ add_memory(
 **T24 — 사용자 환경/도구 선호 저장** (§C-2 provenance 적용 — 근거 원문 인용 필수, 추론분은 `(추정)`)
 ```
 add_memory(
-  text="환경 선호 {YYYY-MM-DD}: [도구/환경 선택 내용]. 이유: [사유]. 근거: 사용자 원문 \"[발화 인용 1구절]\" (추론으로 보탠 부분은 (추정) 태그, 근거 없는 필드는 미기록)",
+  text="환경 선호 {YYYY-MM-DD} [프로젝트]: [도구/환경 선택 내용]. 이유: [사유]. 근거: 사용자 원문 \"[발화 인용 1구절]\" (추론으로 보탠 부분은 (추정) 태그, 근거 없는 필드는 미기록)",
   metadata={"category": "feedback", "source": "env-preference"}
 )
 ```
@@ -370,7 +370,7 @@ add_memory(
 **T34~T36 — 논문 사용 상태 update (공통 템플릿 — 3 변형은 아래 표)**
 ```
 # 1. 기존 citation-verifier 검증 항목 ID 조회
-results = search_memories(query="[논문 제목 또는 DOI]", filters={"metadata": {"category": "paper"}}, limit=3)
+results = search_memories(query="[프로젝트] [논문 제목 또는 DOI]", filters={"metadata": {"category": "paper"}}, limit=3)
 
 # 2. 해당 memory_id에 update — 원래 검증 필드(날짜·제목·목적·verdict·수치·retracted·confidence)는 그대로 두고 아래 3필드+updated_at+요약만 변형
 update_memory(
@@ -460,7 +460,7 @@ add_memory(
 )
 ```
 
-- 저장 후 동일 pattern_type 검색 → **3회+** 발견 시 learn-from-feedback에 "스킬화/편입/룰화" 제안 트리거.
+- 저장 후 동일 pattern_type 검색은 앞선 사례를 보는 데만 쓴다. "스킬화/편입/룰화" 제안은 그 계열이 3의 배수에 닿은 물음과 월간 보고에서만 한다.
 - 후보는 `~/.claude/scripts/pattern-detect.sh` 가 `_evolve/candidates.tsv` 에 기계 기록한다(2026-11-10 `rules/mem0-auto.md` §2 비고에서 이관).
 - 산출물 선택: 단순 행동규칙 → 룰 / 재사용 절차·명령묶음 → 스킬 신설(quick-skill) / 기존 스킬 인접 → 편입 (`learner.md § 반복 패턴 → 산출물 3택`).
 
@@ -468,7 +468,7 @@ add_memory(
 
 **T41 — 에이전트 약점 저장 (eval-driven 자가진화)**
 
-> **목적**: 작업 실패/재작업 신호(`agent-eval.md` §1)를 에이전트별 약점으로 축적. 3회+ 시 `agents/{name}.md` 개선 제안.
+> **목적**: 작업 실패/재작업 신호(`agent-eval.md` §1)를 에이전트별 약점으로 축적. 개선은 같은 원인이 3건 모일 때(`agent-eval.md` §3).
 > **T04와 구분**: T04=코드 QA FAIL(코드 패턴), T41=에이전트 행동 약점(역할 차원).
 
 ```
@@ -479,7 +479,7 @@ add_memory(
 ```
 
 - 신호(agent-eval §1): **사용자 직접 재작업 지시·부정피드백**("다시 해"·"이거 아니야") / qa FAIL / 재작업≥2 / status BLOCKED / main 반려 / citation contrasting / 게이트 미달.
-- 동일 `agent_role` + `weakness_dim` **3회+** → learn-from-feedback이 `agents/{agent}.md` 개선 제안.
+- 동일 `agent_role` + `weakness_dim` 의 합계로는 제안하지 않는다. 원인마다 세어 3 · 6 · 9 …건에 물음이 온다(`skills/learn-from-feedback/SKILL.md` § 원인 붙이기 · § 계열 물음, 2026-12-24).
 - 파일 기록은 `bash ~/.claude/scripts/t41-append.sh <role> <dim> "<signal>"` 로 한다. 계수는 `grep -c 'T41:' _audit/history.md` 다(2026-11-10 `rules/mem0-auto.md` §2 비고에서 이관).
 
 ---

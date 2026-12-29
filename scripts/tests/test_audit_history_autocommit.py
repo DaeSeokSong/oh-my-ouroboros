@@ -6,6 +6,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parent.parent / "audit-history-autocommit.sh"
 ENV = dict(
     os.environ,
@@ -316,6 +318,76 @@ def test_retry_failure_of_one_file_does_not_block_next_file(tmp_path):
     run_env(repo, AUDIT_RETRY_SLEEP="0")
     assert subjects(repo) == ["chore: Record monthly feedback review lines"]
     assert log_text(repo).count("사유: 거부 사유 시험") == 2
+
+
+# REF: 2026-12-24 계획 docs/superpowers/plans/2026-12-24-feedback-fires-per-cause.md 3.8 — 첫 인자가 정확히 causes 일 때만 원인 표를 대상에 더한다.
+CAUSES = "knowledge/harness/feedback-causes.md"
+SAID = "chore: Record feedback causes"
+
+
+def causes_repo(tmp_path, tracked=True):
+    repo = make_repo3(tmp_path)
+    (repo / CAUSES).parent.mkdir(parents=True)
+    (repo / CAUSES).write_text("| C1 | 2 |\n| C2 | 1 |\n")
+    if tracked:
+        git(repo, "add", CAUSES)
+        git(repo, "commit", "-q", "-m", "table")
+    (repo / "other.txt").write_text("y\n")
+    git(repo, "add", "other.txt")
+    return repo
+
+
+def run_args(repo, *args):
+    r = subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, env=dict(ENV, AUDIT_REPO=str(repo), AUDIT_RETRY_SLEEP="0"), check=False)
+    assert r.returncode == 0 and r.stdout == r.stderr == ""
+
+
+def set_table(repo, state):
+    if state in ("one-line", "staged-differs", "index-lock", "rebase"):
+        (repo / CAUSES).write_text("| C1 | 3 |\n| C2 | 1 |\n")
+    elif state == "deleted-line":
+        (repo / CAUSES).write_text("| C1 | 2 |\n")
+    if state == "staged-differs":
+        git(repo, "add", CAUSES)
+        (repo / CAUSES).write_text("| C1 | 4 |\n| C2 | 1 |\n")
+    elif state == "index-lock":
+        (repo / ".git/index.lock").write_text("")
+    elif state == "rebase":
+        (repo / ".git/rebase-merge").mkdir()
+
+
+@pytest.mark.parametrize("args", [(), ("causes",), ("cause",), ("causes ",), ("CAUSES",), ("x", "causes"), ("",)])
+@pytest.mark.parametrize("state", ["unchanged", "one-line", "deleted-line", "staged-differs", "untracked", "index-lock", "rebase"])
+def test_causes_table_by_argument_and_state(tmp_path, args, state):
+    repo = causes_repo(tmp_path, tracked=state != "untracked")
+    set_table(repo, state)
+    before = count(repo)
+    run_args(repo, *args)
+    if args == ("causes",) and state in ("one-line", "deleted-line"):
+        assert count(repo) == before + 1 and git(repo, "show", "--name-only", "--format=%s", "HEAD").split("\n")[:3] == [SAID, "", CAUSES]
+        assert git(repo, "status", "--short", "--", CAUSES) == ""
+    else:
+        assert count(repo) == before
+    if state != "staged-differs":
+        assert git(repo, "diff", "--cached", "--name-only").split() == ["other.txt"]
+
+
+def test_causes_argument_keeps_the_append_only_rule_of_the_other_files(tmp_path):
+    repo = causes_repo(tmp_path)
+    (repo / "_audit/history.md").write_text("a\nB\n")
+    (repo / FAM).write_text('{"n":1}\n{"n":2}\n')
+    set_table(repo, "one-line")
+    before = count(repo)
+    run_args(repo, "causes")
+    assert git(repo, "log", "--format=%s", "-2").splitlines() == [SAID, "chore: Record feedback family log lines"] and count(repo) == before + 2
+    assert git(repo, "status", "--short", "--", "_audit").split() == ["M", "_audit/history.md"] and "삭제·수정 있음" in log_text(repo)
+    set_table(repo, "deleted-line")
+    install_hook(repo, "echo '거부 사유 시험' >&2\nexit 1\n")
+    run_args(repo, "causes")
+    assert count(repo) == before + 2 and "커밋 실패(2/2)" in log_text(repo)
+    (repo / ".git/hooks/pre-commit").unlink()
+    run_args(repo, "causes")
+    assert count(repo) == before + 3 and git(repo, "status", "--short", "--", CAUSES) == ""
 
 
 def test_sleep_seconds_default_numeric_and_nonnumeric(tmp_path):

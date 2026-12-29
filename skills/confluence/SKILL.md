@@ -10,7 +10,7 @@ model: sonnet
 ## 자동 트리거 조건
 
 - Confluence 페이지 생성/수정 요청
-- `mcp__claude_ai_Atlassian__updateConfluencePage` / `createConfluencePage` 호출 전
+- `mcp__claude_ai_Atlassian__updateConfluenceContent` / `createConfluenceContent` 호출 전
 - Confluence URL 또는 페이지 ID가 대화에 등장
 
 ## 실행 흐름
@@ -23,7 +23,7 @@ model: sonnet
 4. 수정 전 3단계 확인 (§3)
 4.5. **게시 전 기계 게이트**: 골격 대조(§0, 등록 양식 있을 때 `confluence_skeleton_check.py` 차단 0건)와 한국어 문체(§6-1, `korean_style_check.py` 차단 0건). 출력 원문 없이는 게시 금지
 4.7. **검토 관문 (§3-1)**: docs 초안을 main 이 검토한 뒤 재작성 요청 또는 게시
-5. 업데이트 실행 (is_minor_edit, version_comment 적용, 게시 호출은 main)
+5. 업데이트 실행 (버전 설명은 MCP `versionMessage` · 스크립트 `--message`, 조용한 수정은 스크립트 `--minor`, 게시 호출은 main)
 6. 레이아웃 수동 설정 안내 (너비 최대, 밀도 압축)
 
 ---
@@ -151,7 +151,7 @@ model: sonnet
 [펼치기: 관련 링크]    ← 최하단 고정 (출처 아래, 있을 때만)
 ```
 
-> 아래 `<ac:structured-macro>` 는 storage 형식 표기다. `contentFormat=html` 로 쓰는 페이지는 같은 요소를 `<details><summary>출처</summary>…</details>` 로 넣는다.
+> 아래 `<ac:structured-macro>` 는 storage 형식 표기다. MCP(`body.format=html`)로 쓰는 페이지는 같은 요소를 `<details><summary>출처</summary>…</details>` 로 넣는다.
 
 **목차 (TOC)** — Atlassian 네이티브 `/목차` 기능 사용:
 ```xml
@@ -208,8 +208,8 @@ Confluence 페이지 링크는 URL 이 아니라 인라인 카드로 넣는다. 
 
 **2) 관찰자 알림**:
 ```
-A) 알림 발송 (is_minor_edit=false)
-B) 조용히 업데이트 (is_minor_edit=true)
+A) 알림 발송
+B) 조용히 업데이트 (스크립트 --minor)
 ```
 
 **3) 버전 설명**:
@@ -217,7 +217,7 @@ B) 조용히 업데이트 (is_minor_edit=true)
 버전 기록에 남길 설명을 입력해 주세요. (예: "실험 결과 3종 추가")
 ```
 
-응답 수령 후 4) 의 승인 질문을 거쳐 `is_minor_edit`과 `version_comment` 적용하여 업데이트 실행. 1)·2)·3) 을 사용자가 채팅으로 먼저 답한 경우에도 그 값으로 4) 의 승인 줄을 만들어 AskUserQuestion 으로 다시 확인한다. 채팅 답은 승인 증거가 아니다.
+응답 수령 후 4) 의 승인 질문을 거쳐 업데이트 실행. 버전 설명은 MCP 면 `versionMessage`, 스크립트면 `--message` 에 넣고 조용한 수정은 스크립트 `--minor` 로 한다. 1)·2)·3) 을 사용자가 채팅으로 먼저 답한 경우에도 그 값으로 4) 의 승인 줄을 만들어 AskUserQuestion 으로 다시 확인한다. 채팅 답은 승인 증거가 아니다.
 
 **4) 게시 승인 질문 (MANDATORY, 2026-10-06 사용자 결정, 2026-10-07 개정 1)**: 게시 직전에 main 은 AskUserQuestion 으로 승인 질문을 띄운다. 세 질문(업데이트 여부·알림·버전 설명)을 이 질문 하나에 담고, 질문 문자열에 승인 줄을 넣는다(대상 하나에 한 줄, 아래 «한 번만 묻기»). 승인 줄은 이 절 아래의 `question` 명령이 출력하며 그대로 붙여 쓴다. 보기에는 `게시 승인` 과 `취소` 를 둔다. 사용자가 `게시 승인` 을 고른 기록이 없으면 MCP 게시(`skeleton-gate.sh`)와 `confluence_patch_page.py --apply` 둘 다 막힌다. 2026-10-05 한 프로젝트 페이지 두 개가 «바꿔» 한 마디로 확인 없이 게시된 사고의 대책이며, 발화 인용 방식은 요청 발화로 세 질문을 건너뛸 수 있어 질문·답 기록으로 바꿨다.
 
@@ -247,8 +247,16 @@ python3 ~/.claude/scripts/confluence_publish_approve.py question --new --space <
 - 대상·알림·버전 설명은 승인 줄에서 읽으며 게시 호출 값과 정확히 같아야 한다. 호출의 알림 선택(`--minor` 여부)과 버전 설명(MCP는 `versionMessage`)이 다르면 막힌다. 승인 줄과 다르게 게시하려면 새 승인 질문을 띄운다.
 - 페이지 ID 는 숫자만 받는다. tiny link·URL 은 거부되므로 숫자 페이지 ID 로 다시 지정한다.
 - 실제 유효 시간은 «사용자가 답한 시각부터 1시간»이다. 승인은 그 안에 한 번만 쓸 수 있고, 게시가 네트워크 오류로 실패해도 승인은 소모되어 새 승인 질문이 필요하다. 한 질문으로 여러 페이지를 승인할 수 있고 소모는 페이지마다 따로 한다.
-- MCP `updateConfluencePage` 는 조용한 수정을 지정할 수 없어 알림 발송(`notify`) 승인만 통과한다. 조용한 수정은 `confluence_patch_page.py --minor` 로 한다.
-- **MCP 수정의 제목 · 부모 (2026-11-22 개정 3)**: MCP 수정에서 제목을 바꾸지 않으면 `title` 인자를 넣지 않는다(훅은 지금 제목을 몰라 같은 제목도 «새 제목» 승인을 요구한다). `title` · `parentId` 로 제목 · 부모를 바꾸면 승인 줄에 같은 «새 제목» · «새 부모» 가 있어야 한다. 다른 공간 이동(`spaceId`)은 MCP 로 하지 않고 웹에서 직접 옮긴다(훅이 막는다).
+- MCP `updateConfluenceContent` 는 알림 발송(`notify`) 승인만 통과한다. 조용한 수정 칸(`minorEdit`)이 알림까지 끄는지 확인하지 못해 훅이 받지 않는다. 조용한 수정은 `confluence_patch_page.py --minor` 로 한다.
+- **MCP 수정의 제목 · 부모 (2026-11-22 개정 3)**: MCP 수정에서 제목을 바꾸지 않으면 `title` 인자를 넣지 않는다(훅은 지금 제목을 몰라 같은 제목도 «새 제목» 승인을 요구한다). `title` 로 제목을 바꾸면 승인 줄에 같은 «새 제목» 이 있어야 한다. `updateConfluenceContent` 에는 부모 칸이 없으므로 부모 옮기기는 `confluence_patch_page.py --parent` 로 한다. 다른 공간 이동은 웹에서 직접 옮긴다.
+- **MCP 가 받는 칸 (2026-12-25)**: 훅은 아래 칸만 있을 때 판정하고, 다른 칸이나 값이 있으면 그 이름을 알려 주고 막는다. 값이 `false` 인 참거짓 칸은 없는 것으로 본다.
+  - `createConfluenceContent`: `cloudId` · `title` · `contentType`(page · live_doc · blogpost) · `parent`(`spaceId`, 선택 `parentContentId`) · 선택 `body`(`format=html` · `value`) · `contentWidth`. blogpost 는 페이지 아래에 놓이지 않으므로 `parentContentId` 없이만 받는다.
+  - `spaceId` 를 모르면 부모(폴더나 페이지)를 `getConfluenceContent` 로 열어 공간 번호를 얻는다.
+  - `updateConfluenceContent`: `cloudId` · `contentId` · `versionMessage` · 선택 `title` · `body`(`format=html` · `value`) · `snapshotToken` · `contentWidth`.
+  - 값의 꼴(두 도구 공통): 제목은 255자까지의 한 줄이고 앞뒤 공백이나 보이지 않는 글자가 없다. 버전 설명은 한 줄이다.
+  - 받지 않는 것: 부분 편집(`edits`) · 주소로 준 대상(`contentUrl` · `parentContentUrl`) · 초안(`draft`) · `dryRun` · `minorEdit`. 부분 치환과 조용한 수정은 스크립트로 한다.
+  - 남은 한계: 승인 줄에는 문서 종류(`contentType`) · 폭(`contentWidth`) · 사이트(`cloudId`)가 보이지 않는다. 첨부는 지나가므로 본문의 그림이 바뀔 수 있는지 확인하지 못했고, 이름에 Confluence 가 없는 범용 작업은 훅이 보지 않는다.
+- **범용 실행 도구 (2026-12-25)**: `executeWrite` · `executeDestructive` 로는 페이지를 만들거나 바꾸지 않는다. 이름에 Confluence 가 든 작업은 통과 목록(댓글 · 반응 · 라벨 · 첨부 · 상태 표시 · 권한 · 결재 · 별표 · 지켜보기 · 보관)에 있을 때만 지나간다. 목록의 정본은 `scripts/skeleton-gate.sh` 다.
 - 승인은 세션 기록(`~/.claude/projects/<프로젝트>/<세션id>.jsonl`)에서 읽는다. 기록 형식이 바뀌면 승인을 찾지 못해 게시가 막힌다(막히는 쪽으로만 틀린다).
 
 ## §3-1. 검토 관문 (MANDATORY, 2026-11-10 에이전트 정리 8단계)
@@ -326,7 +334,7 @@ python3 ~/.claude/scripts/korean_style_check.py <저장형식 파일>   # 차단
 
 검사 3종 — 1) 산문 문장 안 삽입 대시(차단) 2) 쉼표 2개 이상 문장(경고) 3) 영문 토큰 뒤 조사(경고). 제목·캡션·범례의 구분 대시는 **콜론**으로 바꾼다(차단 대상).
 
-두 게시 경로 모두 자동 차단이 걸려 있어 우회되지 않는다 — MCP `updateConfluencePage`·`createConfluencePage`는 PreToolUse hook(`scripts/korean-style-gate.sh`), 스크립트 경로는 `confluence_patch_page.py` 내부 게이트(치환 전후 비교)다. 규칙 정본: `rules-lazy/answer-detail.md` § 한국어 문체 (적용 경계·대체 규칙·조사 판정 포함 — 표 셀·`**라벨** — 설명` 불릿은 예외).
+두 게시 경로 모두 자동 차단이 걸려 있어 우회되지 않는다 — MCP `updateConfluenceContent`·`createConfluenceContent`는 PreToolUse hook(`scripts/korean-style-gate.sh`), 스크립트 경로는 `confluence_patch_page.py` 내부 게이트(치환 전후 비교)다. 규칙 정본: `rules-lazy/answer-detail.md` § 한국어 문체 (적용 경계·대체 규칙·조사 판정 포함 — 표 셀·`**라벨** — 설명` 불릿은 예외).
 
 ---
 
@@ -371,11 +379,11 @@ python3 ~/.claude/scripts/korean_style_check.py <저장형식 파일>   # 차단
 > **신규 작성이 아닌 "수정"일 때는 본문을 재생성하지 않는다.** 이미지·첨부(media 노드)와 매크로는 본문 HTML에 **불투명 ID**(`data-id`·`data-collection`·`data-media-id`·`data-local-id`)로만 참조된다. 본문을 손으로 다시 쓰거나 markdown ↔ html 왕복 변환하면 이 ID가 유실돼 **이미지가 통째로 사라지고 매크로가 깨진다**. ★근거 이식(2026-07 실측): 본문 재생성 시 첨부 이미지 전멸, 큰 본문 수기 이관 중 표 셀 누락·행 소실이 수 차례 발생. 반대로 원문 verbatim + 목표 셀만 리터럴 치환하면 media ID가 그대로 되돌아가 **기존 이미지가 보존**된다.
 
 **수정 프로토콜 (MANDATORY)**:
-1. `getConfluencePage(contentFormat="html")`로 원문을 받아 **파일에 verbatim 저장** — 엔티티(`&lt;`·`&amp;`·`&quot;`)·태그 순서·공백·이모지 불변, 저장 길이를 원문과 대조(다르면 중단). 저장 위치는 임시 폴더 규약(code-execution.md). 파일 이름은 `*.storage.html` 로 짓는다(decision-popup mod 의 그릴 주체 차단은 html 쓰기에 걸리고 Confluence 저장 형식 이름만 예외다).
+1. `getConfluenceContent`로 html 형식의 원문을 받아 **파일에 verbatim 저장** — 엔티티(`&lt;`·`&amp;`·`&quot;`)·태그 순서·공백·이모지 불변, 저장 길이를 원문과 대조(다르면 중단). 저장 위치는 임시 폴더 규약(code-execution.md). 파일 이름은 `*.storage.html` 로 짓는다(decision-popup mod 의 그릴 주체 차단은 html 쓰기에 걸리고 Confluence 저장 형식 이름만 예외다).
 1.5. **§7~§9 손상 패턴 선점검 (2026-07-22 보완)**: 저장본에서 `='\"`(따옴표 깨짐, §7)·`\\command`(이중 백슬래시, §8)·리터럴 `\n`(§9) 패턴을 점검 — 발견 시 `fix_confluence_html.py` `fix_all()` 적용본을 이후 단계의 baseline으로 삼는다(길이 대조 기준도 fix본으로 갱신). 손상은 조건부 발생(2026-03 한 프로젝트 3,625건 vs 2026-07 다른 프로젝트 무손상 왕복)이라 점검이 싸고 생략이 위험하다 — 손상 원문을 verbatim 재업로드하면 손상이 그대로 재기록된다.
 2. **리터럴 문자열 치환만** 수행. 바꿀 각 앵커가 원문에서 **정확히 1건(count==1)** 인지 assert — 0건/2건 이상이면 중단하고 앵커를 앞뒤 문맥까지 확장해 유일화. 정규식보다 리터럴 우선. (Edit 도구로 저장 파일을 고치면 old_string 유일성 요구가 count==1을 자연 집행한다.)
 3. 치환 전후 `<table>`/`<tr>`/`<td>`·media 노드 개수를 대조 — 목표 외 증감 시 중단(아무것도 쓰지 않음). 부분 적용된 페이지가 가장 위험.
-4. 통과 시에만 `updateConfluencePage`에 **전체 본문 그대로**(치환분만 반영) 전송 → 재조회로 반영·인접 문단 무손상 확인.
+4. 통과 시에만 `updateConfluenceContent`의 `body.value`에 **전체 본문 그대로**(치환분만 반영) 전송 → 재조회로 반영·인접 문단 무손상 확인.
 
 **금지**: 수정 시 본문 전체 재작성 / markdown으로 받아 편집 후 html 재삽입 / media·매크로 노드 ID 임의 생성·삭제 / 큰 본문을 손으로 옮겨 담기(전사 오류·매크로 유실 원인).
 
@@ -387,7 +395,7 @@ python3 ~/.claude/scripts/korean_style_check.py <저장형식 파일>   # 차단
 
 > **§10을 지키려 해도 본문이 크면 MCP로는 물리적으로 불가능하다.** Confluence는 부분 수정 API가 없어 **본문 전체**를 되보내야 하는데(빈 body는 페이지를 백지로 만든다 — `confluence-update-empty-body-wipes`), 모델이 그 본문을 출력해야 하므로 **본문 크기 = 출력 토큰**이 된다. 실측(2026-08-05, 한 프로젝트의 실험 페이지): 저장 형식 본문 56,363자 = 약 **4.8만 토큰** → 1턴 전송 한도 초과. 잘린 채 전송되면 잘린 본문이 그대로 저장된다.
 
-**트리거**: 본문 3만 자 이상, 또는 MCP `getConfluencePage`가 토큰 초과로 파일 저장으로 떨어질 때.
+**트리거**: 본문 3만 자 이상, 또는 MCP `getConfluenceContent`가 토큰 초과로 파일 저장으로 떨어질 때.
 
 **도구**: `~/.claude/scripts/confluence_patch_page.py` (Confluence REST v2 직접). 본문은 **서버↔스크립트**만 오가고 모델은 치환 규칙만 만든다 — 왕복 약 10만 토큰이 0이 되고, 잘림에 의한 손상이 구조적으로 불가능해진다.
 
@@ -407,12 +415,12 @@ python3 ~/.claude/scripts/confluence_publish_approve.py question --page <ID> --n
 uv run python ~/.claude/scripts/confluence_patch_page.py --page <ID> --title "<새 제목>" --parent <부모 ID> [--minor] --message "<버전 설명>"          # dry-run
 uv run python ~/.claude/scripts/confluence_patch_page.py --page <ID> --title "<새 제목>" --parent <부모 ID> [--minor] --message "<버전 설명>" --apply
 ```
-- 이동은 같은 공간 안에서만 한다(REST v2 의 `parentId` 가 다른 공간 이동을 지원하지 않는다). 부모가 다른 공간이거나 조회되지 않으면, 자기 자신을 부모로 주면, 제목이 비었거나 제어문자가 있으면 승인을 쓰기 전에 멈춘다. 제목 · 부모가 지금과 같고 치환도 없으면 «바꿀 것 없음» 으로 끝난다.
+- 이동은 같은 공간 안에서만 한다(REST v2 의 `parentId` 가 다른 공간 이동을 지원하지 않는다). 부모는 페이지나 폴더다(페이지로 먼저 묻고 없으면 폴더로 묻는다, 2026-12-25). 부모가 다른 공간이거나 조회되지 않으면, 폴더의 상태가 current 가 아니면, 자기 자신을 부모로 주면, 제목이 비었거나 제어문자가 있으면 승인을 쓰기 전에 멈춘다. 제목 · 부모가 지금과 같고 치환도 없으면 «바꿀 것 없음» 으로 끝난다.
 - `--patches` 가 없는 호출은 본문 검사 세 가지(문체 전후 비교 · 검토 관문 · 골격 스탬프)를 건너뛰고 서버에서 받은 본문을 그대로 올린다(2026-11-22 사용자 결정). 치환과 함께면 검사가 전부 걸린다. HOME 검사 · 반영 전 백업 · 게시 승인은 늘 걸린다.
 - 반영 뒤 재조회해 제목 · 부모 · 버전을 찍고 요청과 다르면 0 이 아닌 종료 코드로 알린다(`parentId` 생략 시 부모 유지 여부가 문서에 없어 제목만 바꿔도 부모를 확인한다). 치환 없는 호출은 본문 해시도 대조하며 다르면 경고만 한다.
 
-**새 페이지 만들기 (2026-11-22 개정 4)**: 본문이 커서 MCP `createConfluencePage` 로 보낼 수 없을 때 `--create` 로 파일 본문을 그대로 새 페이지로 만든다.
-1. dry-run: `uv run python ~/.claude/scripts/confluence_patch_page.py --create --space <숫자 공간 ID> --parent <부모 ID> --title "<제목>" --body-file <저장 형식 파일>`. 검사(문체는 본문 전체)를 돌리고 **승인 줄을 얻는 정확한 명령**을 정규화된 값으로 찍는다. 부모를 빼면 공간 홈 아래에 만든다.
+**새 페이지 만들기 (2026-11-22 개정 4)**: 본문이 커서 MCP `createConfluenceContent` 로 보낼 수 없을 때 `--create` 로 파일 본문을 그대로 새 페이지로 만든다.
+1. dry-run: `uv run python ~/.claude/scripts/confluence_patch_page.py --create --space <숫자 공간 ID> --parent <부모 ID> --title "<제목>" --body-file <저장 형식 파일>`. 검사(문체는 본문 전체)를 돌리고 **승인 줄을 얻는 정확한 명령**을 정규화된 값으로 찍는다. 부모는 페이지나 폴더의 ID 이고, 빼면 공간 홈 아래에 만든다.
 2. 찍힌 `confluence_publish_approve.py question --new …` 명령으로 승인 줄을 얻어 §3 4) 의 AskUserQuestion 승인을 받는다.
 3. 같은 명령에 `--apply` 를 붙인다. 검토 관문 · 골격 스탬프(그 파일로 `confluence_skeleton_check.py`) · 승인이 걸리고 POST 는 한 번만 보낸다. 생성은 알림을 끌 수 없어 `--minor` 와 함께 쓸 수 없고 `--message` 는 실리지 않는다.
 4. 출력의 `PAGE_ID=<ID>` 를 확인한다(다음 하위 페이지의 `--parent` 로 쓴다). 시간 초과 · 연결 오류로 끝나면 만들어졌는지 모르므로 같은 제목 페이지가 생겼는지 먼저 확인한다.

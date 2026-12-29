@@ -96,8 +96,8 @@ Level 4 페이지 생성 시 해당 날짜 활동을 Mem0에서 자동 수집:
 
 ```
 해당 레벨 페이지 존재?
-  YES → getConfluencePage 읽기 → updateConfluencePage
-  NO  → 부모 페이지 하위에 createConfluencePage
+  YES → getConfluenceContent 읽기 → updateConfluenceContent
+  NO  → 부모 페이지 하위에 createConfluenceContent
 (도구 접두: mcp__claude_ai_Atlassian__)
 ```
 
@@ -108,7 +108,7 @@ Level 4 페이지 생성 시 해당 날짜 활동을 Mem0에서 자동 수집:
 | Level 2 | Level 1 (전체) | 📆 |
 | Level 1 | 사용자 지정 (이미 존재 전제) | 📚 |
 
-**페이지 이모지 (MANDATORY)**: `createConfluencePage` 시 `emoji` 파라미터 필수. `updateConfluencePage` 시 기존 이모지 없으면 추가. 사용자 지정 이모지 최우선.
+**페이지 이모지 (MANDATORY)**: 새 페이지와 이모지가 없는 기존 페이지에는 위 표의 이모지를 둔다. 지금 도구(`createConfluenceContent` · `updateConfluenceContent`)에는 이모지 칸이 없고 `emoji` 를 넣으면 훅이 막는다. 그래서 게시 뒤 최종 보고에 페이지와 이모지를 적어 사용자에게 웹에서 넣어 달라고 안내한다. 사용자 지정 이모지 최우선.
 
 **중간 레벨 부재 시**: Level 4 생성 시 Level 3 없으면 Level 3부터 순차 생성.
 
@@ -214,14 +214,14 @@ Level 4 페이지 생성 시 해당 날짜 활동을 Mem0에서 자동 수집:
 **수식 플러그인**: LaTeX Math for Confluence 사용.
 **매크로명 하드코딩 금지**: 첫 사용 시 기존 수식 포함 페이지 storage format에서 `ac:name` 값 확인 → `long-term/feedback.md`에 기록 → 이후 참조.
 
-### ★확정: your-company wiki LaTeX inline 매크로 (실측 2026-07-08, MCP createConfluencePage/updateConfluencePage용)
+### ★확정: your-company wiki LaTeX inline 매크로 (실측 2026-07-08, 당시 MCP createConfluencePage/updateConfluencePage, 지금 이름은 createConfluenceContent/updateConfluenceContent)
 
 - **inline 매크로 = Forge 앱 `latex-math-inline`** (Stiltsoft `mathinline`/`com.atlassian.macro.core` 아님 — 그건 "확장 로드 오류"남). HTML+ 형식:
   ```
   <span data-type="inline-extension" data-extension-key="90117453-3cec-45bc-9ac2-5a6b76f0375b/da350fb4-aa69-4acb-8f14-b6eaa7d05c18/static/latex-math-inline" data-extension-type="com.atlassian.ecosystem" data-parameters="{&quot;layout&quot;:&quot;inlineExtension&quot;,&quot;guestParams&quot;:{&quot;body&quot;:&quot;<FORMULA>&quot;,&quot;alignment&quot;:&quot;center&quot;},&quot;localId&quot;:&quot;<고유id>&quot;}">LaTex Math Inline</span>
   ```
 - **★escaping (핵심)**: `<FORMULA>`는 **자연 LaTeX(백슬래시 1개)를 타이핑 시 `\\`(2개)로** 씀 → MCP가 HTML속성 JSON 1회 언이스케이프 → 저장 `\`(1개) → MathJax 정상. 예 `\mathbf{W}` = `\\mathbf{W}`로 입력. ⚠️ `\\\\`(4개)는 저장 `\\`(2개)=MathJax가 literal 처리해 **명령 사라짐(깨짐)** — 금지. contentFormat=html 왕복도 동일(2개 입력).
-- **⚠️ read-back 백슬래시 수는 correctness 지표 아님 (2026-07-18 검증)**: getConfluencePage(html)로 다시 읽으면 스팬 body가 4개(또는 페이지별 16개)로 과이스케이프돼 보이지만 이는 **직렬화 표현일 뿐**이고 실제 MathJax는 정상 렌더. 페이지마다 read-back 백슬래시 수가 달라도 **당황 말 것** — 입력은 항상 2개(`\\`) 규칙 고정, 렌더 확인은 read-back 카운트가 아니라 실제 화면(사용자 스크린샷)으로.
+- **⚠️ read-back 백슬래시 수는 correctness 지표 아님 (2026-07-18 검증)**: getConfluenceContent(html)로 다시 읽으면 스팬 body가 4개(또는 페이지별 16개)로 과이스케이프돼 보이지만 이는 **직렬화 표현일 뿐**이고 실제 MathJax는 정상 렌더. 페이지마다 read-back 백슬래시 수가 달라도 **당황 말 것** — 입력은 항상 2개(`\\`) 규칙 고정, 렌더 확인은 read-back 카운트가 아니라 실제 화면(사용자 스크린샷)으로.
 - **★모든 수식·수학 표현은 매번 `latex-math-inline`으로 렌더한다 (2026-07-18 사용자 지시 — 유니코드/코드 텍스트 대체 금지).** 등식·행렬·연산(예: `Q = U Vᵀ`, `M = U Σ Vᵀ`, `aligned(f)=(f−μ_s)@M+μ_t`)·기호 모두 위 inline 매크로 사용. 산문 속 단발 변수 언급("가중치 W" 같은 서술)까지 강제하진 않되 **수식·등식으로 쓰이는 순간 latex-inline 필수**(과거 `Q=UVᵀ`를 코드텍스트로 넣던 관행 폐기). escaping은 위 ★escaping 규칙 준수. block은 `mathblock`(extension-key=mathblock, com.atlassian.macro.core).
 
 | 구분 | 사용 조건 |

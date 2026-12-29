@@ -106,25 +106,28 @@ test('/feedback-review: 이 세션 id 끝에 줄바꿈이 붙어 있으면 스�
   expect(runs.length).toBe(0)
 })
 
-test('건수 줄: 유형별 건수와 자동 집계 줄 수 · 횟수 합을 따로 보이고, 모바일 글은 한 줄에 세 선택지와 미룸 명령을 싣는다', () => {
+test('건수 줄: 유형별 건수만 보이고 자동 집계의 횟수 합은 없으며, 모바일 글은 한 줄에 세 선택지와 미룸 명령을 싣는다', () => {
   const p = parseReviewStatus(statusJson({ owner: null, due: true, claimOk: true }))!.pending
-  expect(reviewCountLines(p)).toEqual(['교정 3건 · 반복 패턴 1건 · 에이전트 신호 2건', '자동 집계 4줄(횟수 합 17회)'])
+  expect(reviewCountLines(p)).toEqual(['교정 3건 · 반복 패턴 1건 · 에이전트 신호 2건'])
   expect(reviewCountLines(null)[0]).toContain('세지 못했습니다')
   const t = reviewMobileText(parseReviewStatus(statusJson({ owner: SELF, due: true, claimOk: true }))!, SELF)
   expect(t.startsWith('[피드백 검토 물음]')).toBe(true)
   expect(t.includes('\n')).toBe(false)
-  for (const s of ['교정 3건', '자동 집계 4줄(횟수 합 17회)', '지금 이 세션에서 진행', '다른 세션에서 진행', '미룸', '분 · 시간 · 일 · 월', `--sid ${SELF}`]) expect(t).toContain(s)
+  for (const s of ['교정 3건', '지금 이 세션에서 진행', '다른 세션에서 진행', '미룸', '분 · 시간 · 일 · 월', `--sid ${SELF}`]) expect(t).toContain(s)
 })
 
-test('건수 줄(2026-12-08 개정 1 개-6): 계열 건수가 오면 첫 줄에 판정 대상 · 처리됨 · 계열 밖을 보이고, 없으면 종전 두 줄', () => {
+test('건수 줄(2026-12-08 개정 1 개-6): 계열 건수가 오면 첫 줄에 판정 대상 · 처리됨 · 계열 밖을, 끝줄에 원인을 안 붙인 새 실패를 보이고, 없으면 유형별 건수 한 줄', () => {
   const raw = JSON.parse(statusJson({ owner: SELF, due: true, claimOk: true }))
-  const st = parseReviewStatus(JSON.stringify({ ...raw, families: { targets: 4, processed: 1, unassigned: 2 } }))!
-  expect(st.families).toEqual({ targets: 4, processed: 1, unassigned: 2 })
-  expect(reviewCountLines(st.pending, st.families)).toEqual(['판정 대상 4계열 · 처리됨 1계열 · 계열 밖 후보 2건', '교정 3건 · 반복 패턴 1건 · 에이전트 신호 2건', '자동 집계 4줄(횟수 합 17회)'])
-  expect(reviewMobileText(st, SELF)).toContain('판정 대상 4계열 · 처리됨 1계열')
+  const st = parseReviewStatus(JSON.stringify({ ...raw, families: { targets: 4, processed: 1, unassigned: 2, unattached: 5 } }))!
+  expect(st.families).toEqual({ targets: 4, processed: 1, unassigned: 2, unattached: 5 })
+  expect(reviewCountLines(st.pending, st.families)).toEqual(['판정 대상 4계열 · 처리됨 1계열 · 계열 밖 후보 2건', '교정 3건 · 반복 패턴 1건 · 에이전트 신호 2건', '원인을 안 붙인 새 실패 5건'])
+  const t = reviewMobileText(st, SELF)
+  expect(t).toContain('판정 대상 4계열 · 처리됨 1계열')
+  expect(t).toContain('원인을 안 붙인 새 실패 5건')
+  expect(/자동 집계|횟수 합|17/.test(t)).toBe(false)
   expect(parseReviewStatus(JSON.stringify({ ...raw, families: null }))!.families).toBeNull()
-  expect(parseReviewStatus(JSON.stringify({ ...raw, families: { targets: -1, processed: 'x' } }))!.families).toEqual({ targets: 0, processed: 0, unassigned: 0 })
-  expect(reviewCountLines(null, st.families)[0]).toBe('판정 대상 4계열 · 처리됨 1계열 · 계열 밖 후보 2건')
+  expect(parseReviewStatus(JSON.stringify({ ...raw, families: { targets: -1, processed: 'x' } }))!.families).toEqual({ targets: 0, processed: 0, unassigned: 0, unattached: 0 })
+  expect(reviewCountLines(null, st.families)).toEqual(['판정 대상 4계열 · 처리됨 1계열 · 계열 밖 후보 2건', '대기 후보를 세지 못했습니다(후보 대장을 읽지 못함)', '원인을 안 붙인 새 실패 5건'])
 })
 
 test('/feedback-review: 시점이 지났고 맡은 세션이 없으면 살아 있는 세션 목록으로 맡은 뒤 창을 열고 건수를 보인다', async ($, on) => {
@@ -135,7 +138,7 @@ test('/feedback-review: 시점이 지났고 맡은 세션이 없으면 살아 �
   expect(reviewOpens(opens)).toBe(1)
   const ui = await $.ui.mount({ ...RPANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /교정 3건 · 반복 패턴 1건 · 에이전트 신호 2건/ })).toBeTruthy()
-  expect(await ui.find({ type: 'Text', text: /자동 집계 4줄\(횟수 합 17회\)/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /자동 집계|횟수 합/ })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: /2027-01-07 14:21 \(Asia\/Seoul\)/ })).toBeTruthy()
   await ui.unmount()
 })
@@ -213,7 +216,7 @@ for (const [label, key, cmd] of [['미룸', 'rv-defer-ok', 'defer'], ['다른 �
 
 test('/feedback-review: 답이 오지 않은 결정 팝업이 있으면 스크립트를 부르지 않고 돌아간다', async ($, on) => {
   const { runs } = await startReview($, on, { owner: null, due: true, claimOk: true })
-  await $.tool.call({ tool: 'mcp__decision-popup__ask', title: '열린 팝업', items: [{ id: 'Q1', title: 't', scenario: 's', options: [{ label: '가', example: 'e' }, { label: '나', example: 'e' }] }] })
+  await $.tool.call({ tool: 'mcp__decision-popup__ask', title: '열린 팝업', items: [{ id: 'Q1', title: 't', prior: '없음', scenario: 's', options: [{ label: '가', example: 'e' }, { label: '나', example: 'e' }] }] })
   expect((await $.command.run({ command: 'feedback-review' })).text).toContain('결정 팝업 · 양식이 있어')
   expect(runs.length).toBe(0)
 })

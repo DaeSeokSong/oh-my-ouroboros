@@ -18,8 +18,8 @@ python3 ~/.claude/scripts/cost-breakdown.py --reset
 2. 출력된 삭제 대상(`~/.cache/coralline/cost-ledger`, `~/.cache/claude-cost/detail`)을 사용자에게 보여주고 **명시적 확인**을 받는다.
 3. 사용자가 확인하면, 실제 삭제(파괴적·상태변경)는 **AI가 실행하지 않고 사용자에게 실행 명령서를 출력**한다(code-execution.md: 파괴적 명령은 사용자 직접):
 ```
-실행 명령 (사용자 직접 실행):
-  python3 ~/.claude/scripts/cost-breakdown.py --reset --yes
+일반 터미널에서 실행해 주십시오:
+  bash {하네스의 절대 경로}/scripts/user-run.sh python3 {하네스의 절대 경로}/scripts/cost-breakdown.py --reset --yes
 ```
 
 > **AI가 `--yes`를 직접 실행 금지** — 되돌릴 수 없는 삭제. dry-run(read-only)까지만 AI가 하고, `--yes`는 명령서로 넘겨 사용자가 실행한다.

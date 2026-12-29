@@ -68,7 +68,9 @@
   · Artifact: action 이 artifact_read_actions(list · read · open · quickstart) 밖이면 바꾸는 것. action 이 없으면 게시로 본다.
   · Bash · Monitor(command 칸): 확정 전 통과는 두 가지뿐이다(2026-11-11 사용자 확정 «확정 전 Bash 는 정확 일치 목록만 통과, 잘못 막힌 조회는
     쓰면서 목록에 더해 보완»).
-    - 정확 일치: 앞뒤 공백만 뗀 명령 글 전체가 설정 bash_exact 의 문장 하나와 글자까지 같다.
+    - 정확 일치: 앞뒤 공백만 뗀 명령 글 전체가 설정 bash_exact 의 문장 하나와 글자까지 같다. 이 목록에서 상태를 바꾸는 것은 온톨로지 커밋 명령
+      (scripts/ontology_auto_commit.py) 하나뿐이고(2026-12-28 사용자 확정), 인자를 붙이면 통과하지 않으며, 그 명령은 graphify-out/ 밖을 커밋하지
+      않는 것이 조건이다.
     - 기록용 명령: 명령 글이 record_commands 의 정확한 경로(«~/…» · «$HOME/…» 꼴 · 펼친 경로 · 실제 경로)로 시작하고, 그 뒤 인자 어디에도
       (따옴표 안 포함) RECORD_ARG_FORBIDDEN 문자(명령을 잇거나 바꿔 넣는 ; | & $ ` < > ( ) { } \\ # 개행 복귀)가 없다.
     - 그 밖은 전부 바꾸는 것이다. 명령을 풀어 읽지 않는다.
@@ -78,12 +80,17 @@
 
 ■ 기록용 쓰기 (계획 2.4)
   cwd 의 git 뿌리 아래 .scratch/ · ~/.claude/config/scratch-root 가 가리키는 곳 · 경로 꼴 ~/.claude/projects/<한 칸>/memory/ 아래 ·
-  ~/.claude/jobs/<잡>/tmp/ 아래 · 결정 기록 파일(config/hosts/<호스트>.json 의 paths.short_term_root + decisions.md, rules-lazy/memory-write.md),
+  ~/.claude/jobs/<잡>/tmp/ 아래 · 결정 기록 파일(config/hosts/<호스트>.json 의 paths.short_term_root + decisions.md, rules-lazy/memory-write.md) ·
+  정확한 파일 셋: 외부 링크 검토 대장(~/.claude/knowledge/harness/external-link-review-ledger.md, intent/2026-12-23-link-review-skill.md) ·
+  피드백 원인 표(~/.claude/knowledge/harness/feedback-causes.md) · 평가 과제 대기 목록(~/.claude/_evolve/spec-eval/waiting.tsv)(뒤의 둘은
+  intent/2026-12-24-feedback-fires-per-cause.md 성공 기준 6). 셋 모두 git commit 은 여전히 확정이 있어야 한다.
   Bash 는 record_commands(감시 서명 oversight-append.sh · 피드백 계열 등록부 feedback_family.py, 2026-12-08 개정 1 가-6 · 띠의 논문 목록 band_papers.py, docs/superpowers/specs/2026-12-23-band-paper-list.md FR-8) 만.
   band_papers.py 는 어느 명령도 _usage/ 의 band-papers.json · band-papers.lock · band-papers.json.tmp 밖을 쓰지 않는 것이 이 통과의 조건이다(그 파일 머리 «쓰는 곳»).
   feedback_family.py 는 어느 명령도 _evolve/feedback-families.json(+ 그 잠금 · 임시 파일)과 결정 기록 _audit/feedback-log/families.jsonl 덧붙이기
   밖을 쓰지 않는 것이 이 통과의 조건이다(그 파일 머리의 설계 근거. 덧붙이기는 2026-12-16 의뢰서 intent/2026-12-08-monthly-feedback-review.md 개정 5).
-  그 명령 분기는 읽기 · notice · 묶기 · 요약 쓰기 · 기각/보류 답뿐이고, 물음 맡기 · 채택 답 · 반영 커밋 잇기는 확정 전에 막히는
+  예외 둘(2026-12-24 의뢰서 intent/2026-12-24-feedback-fires-per-cause.md): reports 는 ~/.claude/.scratch/feedback-reports/ 아래 새 폴더에 보고를 뽑고,
+  attach 와 원인 계열의 answer 는 audit-history-autocommit.sh 를 인자 causes 로 불러 원인 표 한 파일을 커밋한다(push 없음).
+  그 명령 분기는 읽기 · notice · 묶기 · 요약 쓰기 · 기각/보류 답 · 원인 붙이기(reports · attach)뿐이고, 물음 맡기 · 채택 답 · 반영 커밋 잇기는 확정 전에 막히는
   feedback_review.py family-* 에만 있다(2026-12-08 1차 검수 차단 A). 경로는 실제 경로로 풀어 비교한다(.. · 링크로 벗어나면 기록용이 아니다).
   실제 경로의 어느 요소든 «.git» 이면 기록용이 아니다(기록용 폴더 안에 git 설정 폴더를 만들면 그 폴더의 git 조회가 설정의 실행 항목을 돌린다, 2026-11-11 security 상).
   훅 상태 폴더(~/.claude/_usage/plan-confirm-gate/)는 등록 시각 · «잘못된 막힘» 표시를 담으므로 도구 쓰기를 언제나 막는다.
@@ -189,6 +196,8 @@ SHELL_TOOLS = ("Bash", "Monitor")
 ALWAYS_CHANGING = ("Workflow", "CronCreate", "CronDelete", "RemoteTrigger", "ScheduleWakeup", "TeamCreate", "EnterWorktree", "ExitWorktree")
 END_REASONS = ("end_turn", "stop_sequence")
 STATE_MARK = "_usage/plan-confirm-gate"
+# REF: intent/2026-12-23-link-review-skill.md 4절 · intent/2026-12-24-feedback-fires-per-cause.md 성공 기준 6(실제 경로가 이 파일들과 글자까지 같을 때만 통과).
+RECORD_FILES = ("knowledge/harness/external-link-review-ledger.md", "knowledge/harness/feedback-causes.md", "_evolve/spec-eval/waiting.tsv")
 RECORD_ARG_FORBIDDEN = frozenset(";|&$`<>(){}\\#\n\r")
 
 ANSWER_PART = re.compile(r": (\d+|직접 입력)\) ")
@@ -332,7 +341,9 @@ def is_record_path(rp: str, cwd: str) -> bool:
         pass
     if any(under(rp, r) and rp != r for r in roots):
         return True
-    return _under_pattern(rp, home / "projects", "memory") or _under_pattern(rp, home / "jobs", "tmp") or rp == decisions_file()
+    # NEVER: RECORD_FILES 의 경로 자체를 realpath 로 풀어 비교하지 않는다. 그 이름이 링크면 링크 대상이 통과한다(intent/2026-12-23-link-review-skill.md 2절 성공 기준 4).
+    return (_under_pattern(rp, home / "projects", "memory") or _under_pattern(rp, home / "jobs", "tmp") or rp == decisions_file()
+            or rp in {os.path.join(os.path.realpath(home), f) for f in RECORD_FILES})
 
 
 def _record_prefixes(cfg: dict) -> set[str]:

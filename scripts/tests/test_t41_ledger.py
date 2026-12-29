@@ -468,9 +468,12 @@ def test_compat():
         check("6 호환: id 붙은 3줄 준비", len(t41) == 3 and all(len(ID_TAG.findall(x)) == 1 for x in t41), str(t41))
         uhome, proj = usage_env(tmp)
         (uhome / ".claude/_audit/history.md").write_text(hist, encoding="utf-8")
+        with open(uhome / ".claude/_evolve/candidates.tsv", "a", encoding="utf-8") as f:
+            f.write(f"T41-u\tT41\t{datetime.fromtimestamp(time.time() - 86400):%Y-%m-%d}\t-\tpending\tunattributed/구현 정확성: 지어낸 수기 기록\t\n")
         r = subprocess.run(["bash", str(uhome / ".claude/scripts/harness-usage-check.sh")], capture_output=True, text=True,
                            env=dict(os.environ, HOME=str(uhome)), cwd=str(proj), timeout=90, check=False)
-        check("6 호환: T41_REPEAT «unattributed/구현 정확성 ×3» 그대로", "T41_REPEAT: unattributed/구현 정확성 ×3" in r.stdout, r.stdout[-600:])
+        note = (uhome / ".claude/_evolve/candidates.tsv").read_text(encoding="utf-8").rstrip("\n").split("\t")[-1]
+        check("6 호환: id 붙은 줄도 «unattributed/구현 정확성» 축의 재발로 센다", note == "effect:recurred k=3" and "T41_REPEAT" not in r.stdout, note + r.stdout[-600:])
         cand = (home / ".claude/_evolve/candidates.tsv").read_text(encoding="utf-8")
         check("6 호환: 후보 요약에 id 가 없다(자동 기록은 월별 집계 1줄 ×3, 2026-12-08)", "t41id" not in cand and cand.count("unattributed/구현 정확성:") == 1 and " ×3\t" in cand, cand)
         key = (home / ".claude/_usage/t41-recent.tsv").read_text(encoding="utf-8")

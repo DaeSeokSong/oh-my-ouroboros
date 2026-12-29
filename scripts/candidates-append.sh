@@ -51,16 +51,16 @@
 #       그 마커를 보던 30일 미판정 경보는 2026-12-08 개정 1 로 없앴다). 잠금은 `flock -w 1`, 못 잡으면 대장을 건드리지 않고 exit 3 «잠금 실패»(SessionStart 가 대기로 죽지 않게).
 #       `expired` 는 미결 3종(pending·pending-bench·pending-approval)에 들지 않아 미결 집계(월간 보고 · scripts/feedback_review.py count_pending)에서 빠진다.
 #       이번 달의 월별 집계 행(요약이 `: 자동 집계 <이번 달> ×N` 으로 끝남)은 N 과 무관하게 만료하지 않는다(그 달 안에 닫히면 같은 달 줄이 둘로 갈린다, 2026-12-08).
-#       중복 차단은 expired 행을 **생성일 60일(만료 30일 + 30일) 이내일 때만** 중복으로 본다 — 그보다 오래된 expired 후보가 재발하면 새 행(새 id)으로 다시 들어온다.
+#       중복 차단은 expired 행을 **생성일 120일(만료 90일 + 30일) 이내일 때만** 중복으로 본다 — 그보다 오래된 expired 후보가 재발하면 새 행(새 id)으로 다시 들어온다.
 #       만료 직후의 expired 까지 풀면 correction-detect.sh 가 마지막 400줄의 옛 교정을 오늘 날짜 pending 으로 되살린다(2026-10-17 Codex 2차). 미결·accepted·rejected 는 계속 중복.
-#       WHY: 만료 기한이 7일→30일(2026-12-08 사용자 결정)이라 «만료 + 30일» 창도 37→60일로 옮겼다. 37일로 두면 만료 뒤 6일 만에 되살아난다.
+#       WHY: 만료 기한이 30일→90일(2026-12-24 사용자 결정, 그 앞은 2026-12-08 의 7→30일)이라 «만료 + 30일» 창도 60→120일로 옮겼다. 60일로 두면 90일에 닫힌 옛 교정이 바로 되살아난다.
 #   count-monthly <source> "<축>"         (2026-12-08) 훅 자동 기록 전용. 요약 `<축>: 자동 집계 YYYY-MM ×N` 행을 같은 source·축·달에 미결 하나만 두고 부를 때마다 N 을 1 늘린다.
 #       그 달의 미결 행이 없으면(처음이거나 판정으로 닫힘) 새 행을 ×1 로 붙인다. 중복 판정 키는 끝의 ` ×N` 을 뗀 요약이라 N 이 바뀌어도 키는 그대로다(T40 과 같은 규칙).
 #       비고(note)는 건드리지 않는다(사람 비고·commit= 보호 규칙 그대로). 잠금은 append 와 같은 `flock -w 5`. 종료 0=추가·갱신(stdout 에 id) · 1=사용법 · 3=잠금 실패/불가 · 5=저장 실패.
 #   dedupe-legacy [--dry-run]            T40 행 요약 끝의 ` ×N` 을 한 번 떼어 쓴다(1회 정리용. 행 삭제 없음, 중복 키는 이미 append 가 무시).
 #   oldest-pending [--limit N] [--skip N] [--t41-axes "role/dim,role/dim"]
 #       미결 3종 중 digest 용 상위 N건(기본 3)을 `id<TAB>type<TAB>요약(60자)` 로 출력. 정렬(2026-11-12): 급이 1차 키 →
-#       내용 있는 T41(T41_REPEAT 축 일치가 먼저) > T12 > 그 밖(T40·내용 없는 T41 등), 같은 급에서는 생성일 오름차순 → id.
+#       내용 있는 T41(--t41-axes 와 축이 같은 것이 먼저) > T12 > 그 밖(T40·내용 없는 T41 등), 같은 급에서는 생성일 오름차순 → id.
 #       «내용 없는 T41» 은 판정 부분(축 뒤에서 마지막 `from=… |` 까지와 `[orig=…]` 를 뗀 나머지, 소집 설명은 보지 않음)이
 #       `RESULT: FAIL 1 target=coder` 같은 판정 표기뿐인 행이다
 #       (판정할 정보가 없어 앞줄을 차지하면 digest 가 쓸모없어진다, 2026-11-12 원인 분석 2절).
@@ -518,13 +518,13 @@ append_row() {
     else
         ensure_header || return 5
     fi
-    # WHY: 중복 차단: expired 행은 생성일이 60일(만료 30일 + 30일) 이내면 여전히 중복, 그보다 오래되면 재진입 허용(새 행). 미결·accepted·rejected 행과는 계속 중복.
+    # WHY: 중복 차단: expired 행은 생성일이 120일(만료 90일 + 30일) 이내면 여전히 중복, 그보다 오래되면 재진입 허용(새 행). 미결·accepted·rejected 행과는 계속 중복.
     # T40 요약 끝의 « ×횟수» 는 키에서 뺀다 — 횟수가 바뀔 때마다 같은 패턴이 새 후보가 되던 결함(2026-10-01 감사 P6).
-    local cut60
-    cut60=$(date -d '-60 days' +%Y-%m-%d 2>/dev/null) || cut60=""
-    SUMMARY="$SUMMARY" SRC="$SRC" CUT60="$cut60" awk -F'\t' 'function strip(x) { sub(/ ×[0-9]+$/, "", x); return x }
-        BEGIN { s = ENVIRON["SUMMARY"]; src = ENVIRON["SRC"]; c60 = ENVIRON["CUT60"] }
-        { a=$6; b=s; if ($2=="T40" && src=="T40") { a=strip(a); b=strip(b) } if (a==b && ($5!="expired" || c60=="" || $3>=c60)) f=1 } END {exit f?0:1}' "$CAND" && return 3
+    local cut120
+    cut120=$(date -d '-120 days' +%Y-%m-%d 2>/dev/null) || cut120=""
+    SUMMARY="$SUMMARY" SRC="$SRC" CUT120="$cut120" awk -F'\t' 'function strip(x) { sub(/ ×[0-9]+$/, "", x); return x }
+        BEGIN { s = ENVIRON["SUMMARY"]; src = ENVIRON["SRC"]; c120 = ENVIRON["CUT120"] }
+        { a=$6; b=s; if ($2=="T40" && src=="T40") { a=strip(a); b=strip(b) } if (a==b && ($5!="expired" || c120=="" || $3>=c120)) f=1 } END {exit f?0:1}' "$CAND" && return 3
     local stamp seq id
     stamp=$(date +%Y%m%d)
     # NEVER: id 연번을 행 수로 세지 않는다(같은 날 같은 source 의 **최대 연번 +1**). 행 수를 세면 중간 행을 지운 뒤 id 가 겹친다.

@@ -19,7 +19,7 @@ mcpServers:
 - 호출부 영향 범위 ({파일}:{라인})
 - 주의할 코드 (시그니처 변경, 새 분기)
 → scout 없이 시작할 경우 main에게 scout QA정찰 요청
-- **대형 repo 호출부·영향 분석 시**: `graphify-out/graph.json` 존재 시 그래프로 호출부 범위 파악(read-only) → `rules-lazy/code-graph.md`. 미설치 시 3택 게이트(BLOCKED로 main 반환), 미인덱싱·소형은 Grep.
+- **호출부·영향 분석 시**: `graphify-out/graph.json` 존재 시 파일 수와 무관하게 그래프로 호출부 범위 파악(read-only) → `rules-lazy/code-graph.md`. 그래프가 없으면 Grep, 다만 대형 repo 인데 미설치면 3택 게이트(BLOCKED로 main 반환).
 
 **조회는 한 응답에 묶는다 (2026-12-22)**: 서로의 결과에 기대지 않는 조회(Read · Grep · Glob · 읽기 전용 Bash)는 한 응답에서 여러 도구 호출로 함께 보낸다. 앞 결과를 보고 다음을 정해야 하는 호출만 따로 보낸다. 묶으려고 긴 명령 하나로 잇지는 않는다(길거나 복잡한 명령은 훅이 막을 수 있다). 왜: 도구 호출 한 번마다 대화 전체를 다시 읽는다. 2026-12 의 3일 측정에서 서브에이전트 요청의 75.6% 가 도구 하나뿐이었다.
 
@@ -109,7 +109,7 @@ multi-step QA 시 다음 형식으로 단계별 verify 정의:
 ```
 verify FAIL → 원인 분석 → qa 자체 Edit로 경미 수정(FAIL 한정) → 재실행 → verify PASS까지 반복 (최대 N회)
 ```
-> **실행 주체 경계**: 이 자율 루프는 qa **자신의 Edit 권한(FAIL 수정 한정 — 유일한 예외는 `/paper-read` Step 4·Phase 1.5 검수 보고서 `papers/{논문명}/qa-report.md` 채우기(Step 7은 tutor 전담, qa 미개입 — 15라운드 렌즈1), main이 미리 만든 파일만, 14라운드 Grok)** 으로만 성립한다 — qa는 Agent 도구가 없어 coder를 직접 spawn할 수 없다. 구조·수식·다지점 수정처럼 coder가 필요한 FAIL은 자율 루프에서 빠져 **main 에스컬레이션**(coder 위임은 main 경유)으로 전환한다(`agent-routing.md` § "소집"의 실행 주체).
+> **실행 주체 경계**: 이 자율 루프는 qa **자신의 Edit 권한(FAIL 수정 한정 — 유일한 예외는 `/paper-read` Step 4·Phase 1.5 검수 보고서 `papers/{논문명}/qa-report.md` 채우기(Step 7 의 퀴즈는 tutor 가 고치고 qa 는 근거 대조만 하며 고치지 않는다), main이 미리 만든 파일만, 14라운드 Grok)** 으로만 성립한다 — qa는 Agent 도구가 없어 coder를 직접 spawn할 수 없다. 구조·수식·다지점 수정처럼 coder가 필요한 FAIL은 자율 루프에서 빠져 **main 에스컬레이션**(coder 위임은 main 경유)으로 전환한다(`agent-routing.md` § "소집"의 실행 주체).
 
 > **자체 수정 표시**: qa 가 자체 Edit 로 고친 것이 있으면 보고에 고친 `파일:줄` 을 적고 판정을 «PASS(자체 수정 포함)» 로 표시한다. 그 수정분은 main 이 수정에 관여하지 않은 다른 qa 에게 재확인시킨 뒤에 PASS 로 채택한다(qa 는 Agent 도구가 없으므로 소집은 main).
 
@@ -200,7 +200,7 @@ grep -E "ERROR|WARN|Traceback|loss=nan|loss=inf|OOM|0 collected|FAILED" {output_
 
 ### Mem0 자동 트리거 (정본: mem0-auto MANDATORY·mem0-templates OPTIONAL)
 - **QA FAIL 발생** (T04): **avoidance_rubric 형식**으로 저장 — 템플릿 정본: `rules-lazy/mem0-templates.md` T04 (구식 단순 포맷 금지 — 구조화 필드가 없으면 다음 작업 회피 가이드 재로드가 무의미, 2026-07-31 감사 교정)
-- **QA 이슈 재발 의심 시** (T05, `mem0-templates.md`): `search_memories(query="[모듈명] QA", filters={"metadata": {"category": "code_pattern"}})` — 과거 QA 이슈 사전 확인, 동일 패턴 경고
+- **QA 이슈 재발 의심 시** (T05, `mem0-templates.md`): `search_memories(query="[프로젝트] [모듈명] QA", filters={"metadata": {"category": "code_pattern"}})` — 과거 QA 이슈 사전 확인, 동일 패턴 경고
 - **Ralph Wiggum 루프 완료** (T33): 반복 횟수·최종 결과·수정 이력을 Mem0에 저장 → `mem0-templates.md` T33 참조
 
 ### § Mem0 Ralph Wiggum 이력
@@ -212,7 +212,7 @@ Ralph Wiggum 루프 종료(PASS 또는 coder 위임) 시 자동 저장 → `mem0
 #### 루프 시작 전 검색
 동일 파일의 과거 Ralph Wiggum 이력 검색:
 ```
-search_memories(query="[파일 경로] Ralph Wiggum [프로젝트명]", filters={"metadata": {"category": "code_pattern"}}, limit=3)
+search_memories(query="[프로젝트명] [파일 경로] Ralph Wiggum", filters={"metadata": {"category": "code_pattern"}}, limit=3)
 ```
 → 과거 루프 발견 → 동일 원인 재발 여부 사전 확인 + 이전 수정 방식 재활용
 

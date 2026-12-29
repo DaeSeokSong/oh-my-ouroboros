@@ -19,10 +19,8 @@ command -v jq >/dev/null 2>&1 || exit 0
 # WHY: 프롬프트 로그 실측에서 뽑은 표면형이고(2026-09-14 확정) 후보 표시가 목적이라 재현율을 우선하고 오탐은 모델 판정에 맡긴다.
 # `매번|항상|다시는|앞으로도` 는 rules-lazy/learner.md 의 룰 업데이트 표지와 같은 목록이다.
 PATTERNS_CORE='하지 ?마|앞으로는|앞으로도|매번|항상|다시는|왜 .{0,20}(했|하고|하지)|잘못|말라고'
-# WHY: 재요청형(«다시 출력해»·«다시 보고해»)을 빼지 않으면 일상 지시가 교정 후보로 쌓여 7일 경보가 소음이 된다.
-# grep -E 에 부정 예견이 없어 두 단계로 가른다.
-RETRY_RX='다시 .{0,10}해'
-RETRY_EXCL='다시 ?(출력|보고|확인|알려|보여|정리|설명|검토)'
+# WHY: «다시 …해» 는 2026-12-24 에 뺐다. 10-17 부터 이 낱말만으로 잡힌 41건 가운데 교정에 가까운 것은 어림으로 두세 건이었다.
+# 되살리지 않는다(intent/2026-09-14-self-improvement-loop-close.md 개정 1).
 # WHY: 핵심 표지가 «잘못» 하나뿐이고 이 식에 맞으면 사용자 본인 실수라 교정이 아니다(«프롬프트 잘못 입력했어» T12-20261112-09).
 # 주어가 사용자 자신인 꼴(«내가·제가 잘못 …»)과 입력 행위(«잘못 입력했·눌렀·붙여»)만 넘긴다.
 SELF_RX='(내가|제가) ?잘못|잘못 ?(입력했|눌렀|붙여)'
@@ -30,13 +28,9 @@ SELF_RX='(내가|제가) ?잘못|잘못 ?(입력했|눌렀|붙여)'
 # NEVER: `printf | grep -q` 로 먹이지 않는다. grep 이 첫 매치에서 끝나 printf 가 SIGPIPE(141)로 죽고
 # pipefail 이 그 141 을 결과로 삼아 매치인데 불일치로 읽힌다(2026-09-14 테스트에서 재현).
 is_correction() {
-  if LC_ALL=C.utf8 grep -qE "$PATTERNS_CORE" <<< "$1"; then
-    [ "$(LC_ALL=C.utf8 grep -oE "$PATTERNS_CORE" <<< "$1" | sort -u)" = "잘못" ] \
-      && LC_ALL=C.utf8 grep -qE "$SELF_RX" <<< "$1" || return 0
-  fi
-  LC_ALL=C.utf8 grep -qE "$RETRY_RX" <<< "$1" || return 1
-  LC_ALL=C.utf8 grep -qE "$RETRY_EXCL" <<< "$1" && return 1
-  return 0
+  LC_ALL=C.utf8 grep -qE "$PATTERNS_CORE" <<< "$1" || return 1
+  [ "$(LC_ALL=C.utf8 grep -oE "$PATTERNS_CORE" <<< "$1" | LC_ALL=C.utf8 sort -u)" = "잘못" ] || return 0
+  ! LC_ALL=C.utf8 grep -qE "$SELF_RX" <<< "$1"
 }
 
 # WHY: prompt-log.sh 는 훅·예약 메시지도 그대로 적어 미판정 128건 중 103건이 잡음이었다(2026-11-12 실측). 로그 자체는 APPROVED 인용 대조에 쓰여 고치지 않는다.
@@ -57,20 +51,18 @@ PROMPTS=$(tail -n "$SCAN_LINES" "$LOG" 2>/dev/null \
 # NEVER: 매칭 키워드를 요약 열에 섞지 않는다. 중복 판정 키가 바뀌어 같은 발화가 새 후보가 된다(2026-10-17 G2).
 MATCHED=$(printf '%s\n' "$PROMPTS" | python3 -c '
 import re, sys
-core, retry, excl, selfm = (re.compile(p) for p in sys.argv[1:5])
+core, selfm = (re.compile(p) for p in sys.argv[1:3])
 for l in sys.stdin:
     l = l.rstrip("\n")
     m = core.search(l)
     if m and {x.group(0) for x in core.finditer(l)} == {"잘못"} and selfm.search(l):
         m = None
-    if not m and not excl.search(l):
-        m = retry.search(l)
     if m:
         print(m.group(0).replace("\t", " ") + "\t" + l)
-' "$PATTERNS_CORE" "$RETRY_RX" "$RETRY_EXCL" "$SELF_RX" 2>/dev/null) \
+' "$PATTERNS_CORE" "$SELF_RX" 2>/dev/null) \
   || MATCHED=$(while IFS= read -r l; do
        is_correction "$l" || continue
-       kw=$(LC_ALL=C.utf8 grep -oE "$PATTERNS_CORE" <<< "$l" | head -1); [ -n "$kw" ] || kw=$(LC_ALL=C.utf8 grep -oE "$RETRY_RX" <<< "$l" | head -1)
+       kw=$(LC_ALL=C.utf8 grep -oE "$PATTERNS_CORE" <<< "$l" | head -1)
        printf '%s\t%s\n' "${kw:--}" "$l"
      done <<< "$PROMPTS")
 [ -n "$MATCHED" ] || exit 0

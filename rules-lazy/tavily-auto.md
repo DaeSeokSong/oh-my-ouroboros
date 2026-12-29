@@ -266,13 +266,13 @@ Tavily 직접 호출 3주체(**main / searcher / citation-verifier**) 모두 적
 
 ```
 [SKILL_DEPTH: 0] [MCP 가용: TAVILY/SCIENTIFIC-PAPERS — MEM0 unavailable(격리, 2026-07-15)]
-V{번호}: {쿼리 템플릿}
-파라미터: {search_depth, domains}
-완료 후 T22 payload(핵심 결과·출처 URL·날짜, category=decision, source=searcher)를 구조화 반환.
-저장은 main이 수행 — searcher는 Mem0에 직접 쓰지 않는다.
+목표(objective): {무엇을 알아내려는가} (V{번호})
+도구 · 자료(tools/sources): {쿼리 템플릿} · 파라미터 {search_depth, domains}
+출력 형식(output_format): T22 payload(핵심 결과·출처 URL·날짜, category=decision, source=searcher)를 구조화 반환
+경계(task_boundary): 읽기만 한다. 저장은 main이 수행하고 searcher는 Mem0에 직접 쓰지 않는다
 ```
 
-> **필수 보존 필드**: SKILL_DEPTH / MCP 상태 / V번호 / 쿼리 (3팀 Round 2 합의).
+> **필수 보존 필드**: SKILL_DEPTH / MCP 상태 / V번호 / 쿼리 (3팀 Round 2 합의). 네 이름표가 빠지면 소집이 막힌다(`rules-lazy/agent-routing-mcp.md` § 표지 문자열. searcher 는 사용자 지시 원문 칸이 면제다).
 
 ---
 

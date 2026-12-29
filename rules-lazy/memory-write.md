@@ -54,7 +54,7 @@
 실행 절차:
 ```
 1. ToolSearch("select:mcp__mem0__add_memory,mcp__mem0__search_memories") — 세션당 1회
-2. 중복 검색: search_memories(query="[결정 키워드]", filters={"metadata": {"category": "decision"}}, limit=3)
+2. 중복 검색: search_memories(query="[프로젝트] [결정 키워드]", filters={"metadata": {"category": "decision"}}, limit=3)
 3. 유사 항목 존재 → update_memory(memory_id="[기존 ID]", text="[갱신 내용]")
    미존재 → add_memory(text="[날짜] [프로젝트] 합의: [내용]", metadata={"category": "decision", "source": "memory-write"})
 4. Mem0 불가 시: mcp-fallback-mem0.md § Mem0 Fallback 적용 (파일 기록만으로 진행 — 스킵 금지)

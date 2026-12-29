@@ -112,7 +112,9 @@ fi
 
 if command -v systemctl >/dev/null 2>&1; then
     if ! systemctl --user is-enabled claude-ontology-refresh.timer >/dev/null 2>&1; then
-        warn "TIMER_UNSET: 온톨로지 타이머 미활성 → mem0 결정 확인 후 3택 게이트 (code-graph.md §8)"
+        # WHY: 온톨로지 빌더는 서버 하나에만 둔다(2026-07-10 결정, rules-lazy/code-graph.md §7.1). 다른 서버의 꺼진 타이머는 정상이라 알리지 않는다.
+        [ "$(python3 -I "$CLAUDE_DIR/scripts/harness_registry.py" host graphify.builder --default false 2>/dev/null)" = true ] \
+            && warn "TIMER_UNSET: 온톨로지 타이머 미활성 → mem0 결정 확인 후 3택 게이트 (code-graph.md §8)"
     else
         # WHY: "성공 존재 여부"가 아니라 "마지막 성공의
         # 시점"으로 판정 — 존재 여부로 통과시키면 과거 성공 1회가 이후 연속 실패를 영구히
@@ -169,9 +171,9 @@ if git -C "$CLAUDE_DIR" rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1; th
     fi
 fi
 
-# WHY: 나이틀리는 스테이징+메시지 준비까지만 한다(2026-08-05 자동 커밋 폐지).
+# WHY: 밤 작업(ontology-refresh.sh)이 스테이징 뒤 ontology_auto_commit.py 로 스스로 커밋하므로(2026-12-29 사용자 확정), 변경이 남아 있으면 커밋하지 못했거나 커밋이 도는 중이다. 못 한 날은 매니저 세션이 같은 명령으로 이어받는다.
 if [ -f "$CLAUDE_DIR/graphify-out/.commit-msg" ] && ! git -C "$CLAUDE_DIR" diff --quiet HEAD -- graphify-out/ 2>/dev/null; then
-    warn "ONTOLOGY_COMMIT_PENDING: 나이틀리 산출물 커밋 대기 → git pull 확인 후 git commit -F graphify-out/.commit-msg -- graphify-out/ && git push"
+    warn "ONTOLOGY_COMMIT_PENDING: 밤 작업이 온톨로지를 커밋하지 못했거나 지금 커밋하는 중(까닭은 ontology-refresh.log 끝) → 하네스 매니저 세션이 묻지 않고 python3 -I ~/.claude/scripts/ontology_auto_commit.py 를 백그라운드로 돌립니다(다른 세션은 돌리지 않습니다). push 는 사용자"
 fi
 
 # WHY: 원격 실비교 우선(2026-07-10 사용자 제안). fetch 는 비대화형·5초 제한(세션 시작 지연 방지)이고,
@@ -279,7 +281,7 @@ fi
 CAND_FILE="$CLAUDE_DIR/_evolve/candidates.tsv"
 SPAWN_LOG="$CLAUDE_DIR/_audit/agent-spawn.log"
 T41_HIST="$CLAUDE_DIR/_audit/history.md"
-# WHY: 순서는 «재시도 큐 배수 → T41 효과 기록 → 30일 만료» 다(2026-10-17 Grok 2차·Codex 3차, 기한은 2026-12-08 7→30일). 큐에 남은 id 는 만료에서 제외한다(만료가 큐를 앞지르지 않게).
+# WHY: 순서는 «재시도 큐 배수 → T41 효과 기록 → 90일 만료» 다(2026-10-17 Grok 2차·Codex 3차, 기한은 2026-12-08 7→30일 · 2026-12-24 30→90일). 큐에 남은 id 는 만료에서 제외한다(만료가 큐를 앞지르지 않게).
 #     세션당 최대 2줄만 처리한다(바깥 훅 15초 안에 들게: 줄당 timeout 2초 × 2 + 효과 기록 ≤10초 = 14초).
 RETRY_F="$USAGE_DIR/candidates-attach-retry.tsv"
 RETRY_LOCK="$USAGE_DIR/candidates-attach-retry.lock"
@@ -347,7 +349,7 @@ if [ -s "$RETRY_F" ] && [ -f "$CAND_FILE" ] && [ -r "$CAND_FILE" ]; then
     fi
 fi
 
-# WHY: T41 효과 기록은 아래 30일 자동 만료보다 먼저 돈다(2026-10-17 Codex 2차). 만료가 먼저면 기한을 넘긴 quiet 행이 재발을 기록하기 전에
+# WHY: T41 효과 기록은 아래 90일 자동 만료보다 먼저 돈다(2026-10-17 Codex 2차). 만료가 먼저면 기한을 넘긴 quiet 행이 재발을 기록하기 전에
 #     expired 가 되어 effect:recurred 만료 보호가 무의미해진다.
 # WHY: 14일 침묵 자동 종결은 폐기했다(2026-10-17 G2: 침묵을 보상하고, qa FAIL 이 전부 coder 로 귀속되는 구조라 역할마다 치우친다).
 #     대신 미결 T41 후보의 note 에 사실만 적고 판정은 스킬에서 사람이 한다.
@@ -361,7 +363,7 @@ if [ "${T41_PEND:-0}" -ge 1 ] 2>/dev/null && effect_claim; then
     CUT14D=$(date -d '-14 days' +%Y-%m-%d 2>/dev/null || date -v-14d +%Y-%m-%d 2>/dev/null || echo "")
     if [ -n "$CUT14D" ]; then
         # WHY: grep 종료 코드를 따로 받는다(2026-10-17 Grok 7차): 0=매치·1=매치 없음(빈 history 로 본다)·2 이상=읽기 실패(파일 없음·권한 0).
-        # 읽기 실패를 빈 결과로 흘리면 재발 수 k=0 → effect:quiet → done → 30일 뒤 만료되는 fail-open 이 된다.
+        # 읽기 실패를 빈 결과로 흘리면 재발 수 k=0 → effect:quiet → done → 90일 뒤 만료되는 fail-open 이 된다.
         T41_RAW=$(grep -E '^- [0-9]{4}-[0-9]{2}-[0-9]{2} T41: ' "$T41_HIST" 2>/dev/null); T41_GREP_RC=$?
         T41_ALL=$(printf '%s\n' "$T41_RAW" | sed -E 's/^- ([0-9]{4}-[0-9]{2}-[0-9]{2}) T41: /\1\t/; s/ — .*$//; s/[[:space:]]+$//')
         T_NS=$(now_ns)
@@ -478,17 +480,17 @@ if { [ -e "$USAGE_DIR/t41-effect-$TODAY.d/failed" ] && [ ! -e "$USAGE_DIR/t41-ef
     if [ "$EXPIRE_OK" = 1 ] && [ -n "$EXPIRE_FORCE" ]; then
         warn "T41_EFFECT_FAIL(${EFF_FAIL_WHY}): T41 효과 기록이 실패함 → _usage/maintenance.log 확인. 이번 세션은 승계 뒤 재실패라 만료를 허용함(10분 뒤 다음 세션이 다시 시도)"
     else
-        warn "T41_EFFECT_FAIL(${EFF_FAIL_WHY}): T41 효과 기록이 실패함 → _usage/maintenance.log 확인, 10분 뒤 다음 세션이 다시 시도하고 그때까지 30일 만료는 보류됨"
+        warn "T41_EFFECT_FAIL(${EFF_FAIL_WHY}): T41 효과 기록이 실패함 → _usage/maintenance.log 확인, 10분 뒤 다음 세션이 다시 시도하고 그때까지 90일 만료는 보류됨"
     fi
 fi
 if [ -f "$CAND_FILE" ] && [ "$EXPIRE_OK" = 1 ]; then
     T_NS=$(now_ns)
-    EXP_OUT=$(bash "$CLAUDE_DIR/scripts/candidates-append.sh" expire --older-than-days 30 ${RETRY_IDS:+--skip-ids "$RETRY_IDS"} ${EXPIRE_FORCE:+--force} 2>&1); EXP_RC=$?
+    EXP_OUT=$(bash "$CLAUDE_DIR/scripts/candidates-append.sh" expire --older-than-days 90 ${RETRY_IDS:+--skip-ids "$RETRY_IDS"} ${EXPIRE_FORCE:+--force} 2>&1); EXP_RC=$?
     ADDED_NS=$((ADDED_NS + $(now_ns) - T_NS))
     printf '%s expire rc=%s %s\n' "$(date -Is)" "$EXP_RC" "$EXP_OUT" >> "$MAINT_LOG" 2>/dev/null
     if [ "$EXP_RC" -eq 0 ]; then
         EXP_N=$(printf '%s' "$EXP_OUT" | sed -n 's/^expire: \([0-9][0-9]*\)건.*/\1/p')
-        [ "${EXP_N:-0}" -gt 0 ] && echo "ℹ CANDIDATES_EXPIRED(${EXP_N}건): 30일 초과 pending 후보를 expired 로 자동 만료함 (사람 비고·effect:recurred 행 제외, 삭제 없음)"
+        [ "${EXP_N:-0}" -gt 0 ] && echo "ℹ CANDIDATES_EXPIRED(${EXP_N}건): 90일 초과 pending 후보를 expired 로 자동 만료함 (사람 비고·effect:recurred 행 제외, 삭제 없음)"
     elif [ "$EXP_RC" -ne 3 ] && [ "$EXP_RC" -ne 4 ]; then   # WHY: 3=잠금 실패, 4=효과 기록 전이라 만료 보류: 조용히 건너뛰고 위 maintenance.log 줄만 남긴다
         warn "CANDIDATES_EXPIRE_FAIL(rc=${EXP_RC}): 후보 자동 만료 실패 → _usage/maintenance.log 확인"
     fi
@@ -513,6 +515,9 @@ if [ -f "$CAND_FILE" ] && [ -f "$FAM_PY" ]; then
     # WHY: 등록부가 깨지면 계열 횟수 · 물음 · 알림이 모두 멈춘다(2026-12-08 1차 검수 차단 B). 일간 보고가 아니라 고장 알림이라 경보(⚠)로 낸다.
     FAM_BROKEN=$(printf '%s\n' "$FAM_OUT" | grep -m1 '^FEEDBACK_FAMILY_BROKEN: ')
     [ -n "$FAM_BROKEN" ] && warn "$FAM_BROKEN"
+    # WHY: 원인 표를 다 읽지 못하면 그 원인의 3회 물음과 원인 붙이기가 멈춘다(intent/2026-12-24-feedback-fires-per-cause.md 4절). 할 일 줄과 함께 나올 수 있어 따로 찾는다.
+    FAM_UNREAD=$(printf '%s\n' "$FAM_OUT" | grep -m1 '^FEEDBACK_CAUSES_UNREAD: ')
+    [ -n "$FAM_UNREAD" ] && warn "$FAM_UNREAD"
 fi
 
 # WHY: 30건 문턱: 주 30회 미만 소집이면 표본이 작아 0건이 정상일 수 있어 경보를 내지 않는다(2026-09-14 신설, 09-14 실측 분모 652 / 분자 0).
@@ -525,23 +530,6 @@ if [ -f "$SPAWN_LOG" ]; then
         if [ "$POST_N" -ge 30 ] 2>/dev/null && [ "$T41_N" -eq 0 ] 2>/dev/null; then
             warn "T41_SILENT(최근 7일 소집 ${POST_N}건 / T41 기록 0건): 에이전트 약점 루프 정지 → agent-spawn-log.sh 자동 호출·scripts/t41-append.sh 점검"
         fi
-    fi
-fi
-
-# WHY: 창은 30일(agent-eval §1.5 창 정본, 2026-09-14 신설). 무제한 누적이면 한 번 3회를
-#     넘긴 축이 영구히 경보를 내 배경 소음이 되고, 개선 반영 뒤 조용해진 사실도 드러나지 않는다.
-T41_REP=""
-if [ -f "$T41_HIST" ]; then
-    CUT30D=$(date -d '-30 days' +%Y-%m-%d 2>/dev/null || date -v-30d +%Y-%m-%d 2>/dev/null || echo "")
-    # WHY: 축 키는 공백을 포함한다 — agent-eval §2 차원 이름이 «구현 정확성»·«범위 준수» 처럼 두 낱말이다
-    # (2026-09-14: 훅이 쓰던 `auto` 를 실제 차원으로 바꾸면서). 종전 `[^ ]+/[^ ]+` 는 첫 낱말에서 잘려
-    # 경보 문구가 «coder/구현» 으로 나왔다. 날짜와 축만 남기고 신호 본문(« — » 뒤)은 떼어 센다.
-    T41_REP=$(grep -E '^- [0-9]{4}-[0-9]{2}-[0-9]{2} T41: ' "$T41_HIST" 2>/dev/null \
-        | sed -E 's/^- ([0-9]{4}-[0-9]{2}-[0-9]{2}) T41: /\1\t/; s/ — .*$//; s/[[:space:]]+$//' \
-        | awk -F'\t' -v c="$CUT30D" '{ if (c == "" || $1 >= c) n[$2]++ } END { for (k in n) if (n[k] >= 3) print k " ×" n[k] }' \
-        | sort | head -5 | paste -sd, - 2>/dev/null)
-    if [ -n "$T41_REP" ]; then
-        warn "T41_REPEAT: ${T41_REP} (최근 30일) → agent-eval §3 개선 제안 게이트 진입 대상 (agents/*.md 회피 가이드 제안)"
     fi
 fi
 

@@ -1,4 +1,4 @@
-"""pattern-detect.sh 가 mod 가 넣은 글(피드백 계열 물음 · 결정 팝업 확인 · 양식 팝업 확인)을 세지 않는지 확인.
+"""pattern-detect.sh 가 mod 가 넣은 글(피드백 계열 물음 · 원인 붙이기 · 결정 팝업 확인 · 양식 팝업 확인)을 세지 않는지 확인.
 
 격리: 임시 HOME 에 .claude/{_evolve,_audit,_usage} 를 짓고 scripts/ 는 실제 폴더로 심볼릭 링크한다.
       실제 ~/.claude 원장은 읽지도 쓰지도 않는다(test_loop_wiring.py 와 같은 방식).
@@ -47,7 +47,7 @@ def detect(prompts):
 
 
 def test_all():
-    markers = ["[피드백 계열 물음]", "[결정 팝업 확인]", "[양식 팝업 확인]"]
+    markers = ["[피드백 계열 물음]", "[원인 붙이기]", "[결정 팝업 확인]", "[양식 팝업 확인]"]
 
     for m in markers:
         out, rows = detect([f"{m} 확정 채택 감지기가 자동 글을 세지 않게 고침 안건"] * 4)

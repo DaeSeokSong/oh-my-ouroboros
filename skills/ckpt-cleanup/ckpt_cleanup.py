@@ -11,7 +11,7 @@
   (DELETE 후보)로 간주. 전제가 없으면 켜지 말 것 — 무태그가 곧 비유의미라는 보장이
   없어 오분류한다.
 - 삭제 단위 기본값은 ckpt 파일(run 디렉토리에 log·config가 남을 수 있다). 디렉토리째
-  삭제는 --purge-run-dir 명시 시만.
+  삭제는 --purge-run-dir 명시 시만. 그때도 스캔 루트이거나 다른 run 디렉토리를 품은 디렉토리는 파일 단위다.
 
 사용:
   python3 ckpt_cleanup.py --root outputs/ \
@@ -24,6 +24,7 @@
 import argparse
 import json
 import os
+import shlex
 import stat
 import sys
 import time
@@ -184,18 +185,39 @@ def main():
              "# ckpt-cleanup 삭제 계획 — 반드시 내용을 검토한 뒤 직접 실행하십시오.",
              f"# 근거: {plan_path.name} / 회수 예상: {human(tier_bytes['DELETE'])}",
              "set -euo pipefail", ""]
+    run_dirs = [Path(r["run_dir"]) for r in rows]
+    demoted = 0
     for r in delete_rows:
-        lines.append(f"# {Path(r['run_dir']).name} — {r['reason']}, {human(r['bytes'])}")
+        # NEVER: 폴더 이름을 주석 줄에 그대로 넣지 않는다. 개행 뒤의 글자가 bash 명령으로 실행된다.
+        name = "".join(c if c.isprintable() else repr(c)[1:-1] for c in Path(r["run_dir"]).name)
+        # NEVER: 스캔 뿌리이거나 다른 실행 폴더를 품은 폴더에 rm -rf 를 내지 않는다. 뿌리의 다른 파일과 KEEP · HOLD 실행까지 지워진다.
+        why = ""
         if args.purge_run_dir:
-            lines.append(f"rm -rf {json.dumps(r['run_dir'])}")
+            run_dir = Path(r["run_dir"])
+            if run_dir == root:
+                why = ", 파일 단위(스캔 뿌리)"
+            elif any(run_dir in other.parents for other in run_dirs):
+                why = ", 파일 단위(다른 실행 폴더를 품음)"
+        demoted += bool(why)
+        lines.append(f"# {name} — {r['reason']}, {human(r['bytes'])}{why}")
+        if args.purge_run_dir and not why:
+            lines.append(f"rm -rf {shlex.quote(r['run_dir'])}")
         else:
-            lines.extend(f"rm -f {json.dumps(f)}" for f in r["files"])
+            lines.extend(f"rm -f {shlex.quote(f)}" for f in r["files"])
         lines.append("")
-    sh_path.write_text("\n".join(lines))
-    sh_path.chmod(sh_path.stat().st_mode | stat.S_IXUSR)
+    # NEVER: sh_path 에 바로 쓰지 않는다. 쓰다 끊기면 경로가 잘린 rm 줄이 남는다(2026-12-25 검수).
+    tmp_path = out / f".{sh_path.name}.{os.getpid()}.tmp"
+    try:
+        tmp_path.write_text("\n".join(lines))
+        tmp_path.chmod(tmp_path.stat().st_mode | stat.S_IXUSR)
+        os.replace(tmp_path, sh_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
     print(f"\n산출: {plan_path}\n      {sh_path} (DELETE {len(delete_rows)}건, "
           f"{human(tier_bytes['DELETE'])})\n실행은 검토 후 사용자 직접: bash {sh_path}")
+    if demoted:
+        print(f"  ⚠️ --purge-run-dir: {demoted}건은 폴더째 대신 파일 단위로 내렸습니다(스캔 뿌리이거나 다른 실행 폴더를 품음)")
 
 
 if __name__ == "__main__":

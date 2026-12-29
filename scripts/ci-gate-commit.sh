@@ -36,6 +36,12 @@ AS_LIST=$(git diff --cached -z --name-status --no-renames 2>/dev/null | awk 'BEG
     $0=="AGENTS.md"&&s!="D"{h=1;next} /^agents\/[^\/]+\.md$/||$0=="rules/agent-routing.md"{if(++n<=3)l=l (l?", ":"") $0}
     END{if(!h&&n)print l (n>3?" 외 " n-3 "개":"")}') || true
 [ -n "$AS_LIST" ] && echo "⚠️  [AGENTS.MD SYNC · 경고] ${AS_LIST} 를 바꿨는데 AGENTS.md 가 이 커밋에 없음 — 다른 에이전트용 요약본에도 걸리는 변경이면 같은 커밋에서 맞춘다 (이 경고만으로는 막지 않음)"
+# WHY: README.md · RULES.md 의 개수가 2026-11-12 감사에서 고친 뒤 다시 어긋나 커밋 때 견준다(2026-12-27 사용자 결정, intent 2026-12-25 개정 1).
+# 경고만 하며 종료 코드는 버린다. 삭제만 든 커밋도 개수를 바꾸므로 아래 FILES 조기 종료보다 앞에 둔다.
+DC_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || DC_ROOT=""
+if [ -n "$DC_ROOT" ] && [ -f "$DC_ROOT/scripts/doc_counts_check.py" ] && command -v uv &>/dev/null; then
+    uv run --offline --no-project python3 "$DC_ROOT/scripts/doc_counts_check.py" "$DC_ROOT" </dev/null || true
+fi
 if [ -z "$FILES" ]; then
     if [ "$FAIL" -eq 1 ]; then echo "❌ ci-gate-commit FAILED — commit blocked"; echo -e "$REPORT"; exit 1; fi
     exit 0

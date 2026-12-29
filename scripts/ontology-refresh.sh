@@ -2,9 +2,11 @@
 # ontology-refresh.sh — 하네스 온톨로지 무인 갱신 오케스트레이터 (systemd timer 진입점)
 #
 # 흐름: pipeline detect → (uncached 있으면) 헤드리스 Claude로 시맨틱 추출 → pipeline finalize
+#       → (finalize 가 0이면) ontology_auto_commit.py 가 확인을 거쳐 graphify-out/ 커밋 → 결과 알림 한 번
+#       커밋 결과는 종료 코드를 바꾸지 않는다 (2026-12-29 사용자 확정, intent/2026-12-28-ontology-standing-commit.md 개정 1).
 #
 # 권한 설계 (2026-07-09 사용자 승인):
-#   - bash 단계(detect/finalize)는 systemd가 직접 실행 — Claude 도구 훅과 무관 (restore-bg-sessions.sh 선례)
+#   - bash 단계(detect/finalize/커밋)는 systemd가 직접 실행 — Claude 도구 훅과 무관 (restore-bg-sessions.sh 선례)
 #   - Claude는 추출 단계만 헤드리스 참여. 편집 허용은 이 호출의 플래그(acceptEdits)에만 존재 —
 #     settings 상시 예외 없음, 훅 수정 없음. 프롬프트가 Bash 사용 금지 + graphify-out/ 밖 쓰기 금지를 지시.
 #   - git push 없음 (파이프라인 전 구간).
@@ -57,7 +59,7 @@ bash "$CLAUDE_DIR/scripts/ontology-pipeline.sh" detect
 DRC=$?
 if [ "$DRC" -eq 2 ]; then
     # NEVER: 미push 백로그 스킵(exit 2)에서 finalize로 진행하지 않는다. detect 산출물 부재로 크래시한다.
-    log "이번 주기 skip (미push 백로그 — pipeline이 ntfy로 push 필요 알림 발송함)"
+    log "이번 주기 skip (까닭은 바로 위 [pipeline] 줄)"
     exit 0
 elif [ "$DRC" -ne 0 ]; then
     # WHY: pipeline detect 단계는 실패 직전 log()로 구체 사유를 [pipeline] 줄에 이미 남기므로
@@ -112,7 +114,7 @@ if [ "$N" -gt 0 ]; then
     fi
     # WHY: 추출 프롬프트가 동기 dispatch(run_in_background:false)를 강제하지만, 모델이 그래도 백그라운드를
     # 쓰면 -p 모드의 기본 600s 대기 상한이 에이전트를 죽여 청크 0개가 된다(2026-07-13 첫 타이머 실사고).
-    # 안전핀으로 상한을 30분으로 — 전체 상한은 unit TimeoutStartSec=3600이 관장하므로 무한 대기 아님.
+    # 안전핀으로 상한을 30분으로 — 전체 상한은 unit TimeoutStartSec=7200이 관장하므로 무한 대기 아님.
     export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=1800000
     # WHY: T40 수집층 오염 방지 (2026-07-16): 이 헤드리스 추출 프롬프트가 UserPromptSubmit 훅에
     # 잡혀 _evolve에 축적되던 것 제외 — prompt-log.sh가 이 변수를 보고 스킵
@@ -234,5 +236,31 @@ fi
 bash "$CLAUDE_DIR/scripts/ontology-pipeline.sh" finalize
 RC=$?
 [ "$RC" -ne 0 ] && notify_fail "finalize 단계 (빌드/export)"
+
+if [ "$RC" -eq 0 ]; then
+    # NEVER: 이 블록의 로그 글에 «finalize 완료» · «이번 주기 skip» · «갱신 시작» 을 넣지 않는다. scripts/harness-usage-check.sh 가 그 글자로 성공과 실행 횟수를 센다.
+    log "커밋 단계: ontology_auto_commit.py 실행"
+    COMMIT_OUT=$(python3 -I "$CLAUDE_DIR/scripts/ontology_auto_commit.py" 2>&1)
+    CRC=$?
+    printf '%s\n' "$COMMIT_OUT" | tee_log
+    log "커밋 단계 끝 (종료 코드 $CRC)"
+    HASH=$(printf '%s\n' "$COMMIT_OUT" | awk '/^커밋 완료:/ {print $3; exit}')
+    # WHY: 까닭으로 싣는 출력은 AUTO: STOP 이나 ❌ 로 시작하는 줄뿐이다. 알림이 바깥 서버(ntfy)로 나가고, scripts/ci-gate-commit.sh 가 막을 때의 마지막 줄은 까닭이 아니라 안내 문장이다(2026-12-29 검수).
+    # REF: 3 · 4 · 6 은 scripts/ontology-commit.sh 머리 «종료 코드»
+    case "$CRC" in
+        3) CAUSE="다른 커밋이 도는 중" ;;
+        4) CAUSE="커밋 메시지 파일이 없거나 비었거나 링크임" ;;
+        6) CAUSE="스테이징 뒤 바뀐 파일이 있음" ;;
+        *) CAUSE=$(printf '%s\n' "$COMMIT_OUT" | awk '/^(AUTO: STOP|❌)/ {l=$0} END {print l}') ;;
+    esac
+    case "$CRC" in
+        0) MSG="${HASH:+온톨로지 커밋 완료: $HASH. push 는 사용자가 직접}" ;;
+        # REF: scripts/ontology-commit.sh 머리 «종료 코드» 의 5
+        5) MSG="온톨로지 커밋은 됐으나 감시 서명이 빠짐: $HASH (종료 코드 5, 로그: ontology-refresh.log). push 는 사용자가 직접" ;;
+        *) MSG="온톨로지 커밋 안 됨: ${CAUSE:-git 이나 파이썬 오류} (종료 코드 $CRC, 로그: ontology-refresh.log)" ;;
+    esac
+    # WHY: stdout 도 버린다. claude-notify.sh 의 터미널 벨(printf '\a')이 로그에 섞이면 usage-check 의 시각 읽기가 깨진다(2026-08-15 실사고).
+    [ -n "$MSG" ] && { bash "$CLAUDE_DIR/scripts/claude-notify.sh" "ontology" "$MSG" >/dev/null 2>&1 || true; }
+fi
 log "===== 갱신 종료 (exit $RC) ====="
 exit $RC

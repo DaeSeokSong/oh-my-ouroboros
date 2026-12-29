@@ -29,7 +29,7 @@ sub-agent spawn 전 R(심문)·L(검증) 2-렌즈 통과 후 분해·라우팅 �
 | **docs** | Confluence·Jira 문서 초안 | sonnet | Read, Write, Edit | Agent (subagent) |
 | **gitops** | git 전문 — 커밋·브랜치·diff·log | sonnet | Bash(git), Read | Agent (subagent) |
 | **citation-verifier** | 논문 인용 신뢰도 검증 — 철회/정정 감지 + 원문 수치 대조 (scite 대체) | sonnet | WebFetch, WebSearch, scientific-papers/arxiv-latex/tavily MCP | Agent (subagent) |
-| **tutor** | 사용자 이해 전담 선생 — 출제→진단→재설명→재출제(전 문항 정답까지), 웹 직접 접근 없음 — 상세 `agents/tutor.md` | opus | Read, Grep, Glob, Write·Edit(재료 폴더의 quiz.md·quiz-key.md·primer.md·math-notes.md 한정) | Agent (subagent, main이 SendMessage로 라운드 연결) |
+| **tutor** | 사용자 이해 전담 선생 — 출제→진단→재설명→재출제(통과 기준까지), 웹 직접 접근 없음 — 상세 `agents/tutor.md` | opus | Read, Grep, Glob, Write·Edit(재료 폴더의 quiz.md·quiz-key.md·primer.md·math-notes.md 한정) | Agent (subagent, main이 SendMessage로 라운드 연결) |
 
 ## 소집 도구 선택 기준
 
@@ -51,7 +51,7 @@ sub-agent spawn 전 R(심문)·L(검증) 2-렌즈 통과 후 분해·라우팅 �
 
 ## Spawn prompt 5요소 강제 (MANDATORY)
 
-모든 subagent/teammate spawn prompt에 objective·output_format·tools/sources·task_boundary·사용자 지시 원문(인용·경로, 조회 전용 면제) 5요소를 명시한다. 상세: `rules-lazy/agent-routing-mcp.md` § Spawn prompt 5요소 강제. **소집 전 게이트 점검(MANDATORY)**: 걸릴 훅 게이트를 먼저 푼다. **명세 점검(MANDATORY)**: 코드를 고치는 coder 소집은 다섯 항목을 채운다. **검수 소집(MANDATORY)**: qa · reviewer · security 지시문에 대상과 만든 쪽을 적는다.
+모든 subagent/teammate spawn prompt에 objective·output_format·tools/sources·task_boundary·사용자 지시 원문(인용·경로, 조회 전용 면제) 5요소를 명시한다(정해진 이름표가 빠지면 훅이 소집을 막는다). 상세: `rules-lazy/agent-routing-mcp.md` § Spawn prompt 5요소 강제. **소집 전 게이트 점검(MANDATORY)**: 걸릴 훅 게이트를 먼저 푼다. **명세 점검(MANDATORY)**: 코드를 고치는 coder 소집은 다섯 항목을 채운다. **검수 소집(MANDATORY)**: qa · reviewer · security 지시문에 대상과 만든 쪽을 적는다.
 
 ## 라우팅 테이블 (MANDATORY)
 

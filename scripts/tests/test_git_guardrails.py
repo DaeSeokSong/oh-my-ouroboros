@@ -628,10 +628,37 @@ N6_CASES = [
     ("gitops 셸 -c 페이로드 x19", GITOPS, "bash -c 'git status' " * 19, "pass"),
 ]
 SUB_CASES += N6_CASES
+# WHY: 2026-12-28 — 글에 git 이 없는 온톨로지 커밋 두 명령. 서브 에이전트만 막고(마커로도 안 풀림) 읽기 · 검사 · 미리보기는 통과한다.
+AUTOMSG = f"[git 차단] {SUBMSG}. 바꾼 파일 목록과 커밋 메시지 안을 main 에 돌려주십시오(커밋은 main 이나 gitops 가 합니다)."
+AUTO_RUN = "python3 -I ~/.claude/scripts/ontology_auto_commit.py"
+SH_APPLY = "bash scripts/ontology-commit.sh --apply --reason x"
+REVIEWER = {"agent_id": "a1b2c3d4", "agent_type": "reviewer"}
+NOTYPE = {"agent_id": "a1b2c3d4"}
+AUTO_DENY = [AUTO_RUN, AUTO_RUN + " ", AUTO_RUN + "\n", AUTO_RUN + " 2>&1", AUTO_RUN + " 2>&1 | tail -5", AUTO_RUN + " > /tmp/x",
+             AUTO_RUN + "; ls", AUTO_RUN + " && echo ok", AUTO_RUN + " | cat", AUTO_RUN + " &", f"({AUTO_RUN})",
+             "ls\ncd /x && python3 -I scripts/ontology_auto_commit.py", "python scripts/ontology_auto_commit.py",
+             "uv run python3 /a/b/ontology_auto_commit.py", "/usr/bin/python3.10 -I -B ontology_auto_commit.py",
+             'python3 -I "$HOME/.claude/scripts/ontology_auto_commit.py"', AQ + AUTO_RUN, SH_APPLY, AQ + SH_APPLY,
+             "scripts/ontology-commit.sh --apply", "bash ~/.claude/scripts/ontology-commit.sh --reason x --apply",
+             'bash "scripts/ontology-commit.sh" "--apply" --reason "r"',
+             "uv run scripts/ontology_auto_commit.py", AUTO_RUN + " # 설명"]
+AUTO_PASS = ["uv run -q --offline --no-project --with pytest python -m pytest scripts/tests/test_ontology_auto_commit.py -q",
+             "uv run -q --offline --no-project python scripts/lint_changed.py scripts/ontology_auto_commit.py",
+             AUTO_RUN + " --check", AUTO_RUN + " --check 2>&1", "cat scripts/ontology_auto_commit.py", "cat scripts/ontology-commit.sh",
+             "grep -n def scripts/ontology_auto_commit.py", "grep -n -- --apply scripts/ontology-commit.sh",
+             "git diff -- scripts/ontology_auto_commit.py scripts/ontology-commit.sh", "bash -n scripts/ontology-commit.sh",
+             "python3 -I scripts/lint_changed.py scripts/ontology_auto_commit.py", "python -m pytest scripts/tests/test_ontology_auto_commit.py",
+             "python3 -m py_compile scripts/ontology_auto_commit.py", "python3 -I scripts/tests/test_ontology_auto_commit.py",
+             "bash scripts/ontology-commit.sh", "bash scripts/ontology-commit.sh; echo --apply", "bash scripts/ontology-commit.sh | grep -- --apply"]
+SUB_CASES += [(f"coder 자동 커밋 거부 {c!r}", CODER, c, "auto") for c in AUTO_DENY]
+SUB_CASES += [(f"{w} 자동 커밋 거부 {c!r}", who, c, "auto") for w, who in (("reviewer", REVIEWER), ("agent_type 없음", NOTYPE))
+              for c in (AUTO_RUN, SH_APPLY)]
+SUB_CASES += [(f"coder 통과 {c!r}", CODER, c, "pass") for c in AUTO_PASS]
+SUB_CASES += [(f"{w} 통과 {c!r}", who, c, "pass") for w, who in (("main", MAIN), ("gitops", GITOPS)) for c in (AUTO_RUN, SH_APPLY)]
 for name, who, cmd, want in SUB_CASES:
     r = reason_as(cmd, who)
     ok = {"sub": SUBMSG in r and STRICT not in r and "'# APPROVED'로 재실행" not in r, "pq": r == PQMSG,
-          "deny": r != "", "pass": r == ""}[want]
+          "auto": r == AUTOMSG, "deny": r != "", "pass": r == ""}[want]
     fail += 0 if ok else 1
     print(f"{'OK ' if ok else 'FAIL'} N1 {name}: {r[:60] or '통과'} (기대 {want})")
 for name, cmd, _ in CASES[:40]:

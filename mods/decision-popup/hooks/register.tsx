@@ -9,7 +9,11 @@ import type { DecisionExperiment, DecisionItem, DecisionRequest, FormCell, FormC
 // 확정하지 않고 닫으면 «확정하지 않고 닫음»만 알린다.
 // 항목 페이지 차례(2026-12-08 사용자 결정, intent/2026-12-08-decision-popup-tabs-form-screen.md 성공 기준 1 · 2, 디자인 허가 판 5):
 // 제목 → 탭 줄(«선택» · «예시» · «용어 N», experiments 가 있으면 «실험 N») → 고른 탭의 본문 → 장단점 표(어느 탭에서나 맨 아래, 강조 줄에 배경색) → 이동 줄.
-// 선택 탭 = 문제(문단마다 한 줄) · 번호 선택지 · «직접 입력» 칸, 예시 탭 = «예시(문제)» 와 들여 쓴 «선택지별 예시»(강조 줄에 배경색),
+// 용어가 있는 항목의 용어 탭은 한 번 열 때까지 바탕색으로 칠한다(같은 의뢰서 개정 4). 기억은 창마다 새로 시작하고, 항목이 붙거나 /decision 으로 다시 열면 이어진다.
+// 앞선 지시(prior, 같은 개정): 모델이 넘기는 항목마다 필수이고 관련된 사용자 원문을 « » 안에 옮긴 글이거나 «없음» 으로 시작하는 글이다. 아니면 창을 띄우지 않는다.
+// mod 가 만드는 정리 질문에는 이 칸이 없다.
+// 계획 확인 양식도 맨 위 칸 prior 가 필수, 일반 양식은 선택이고 안내 글 아래에 보인다. 답 글과 닫힘 글에는 싣지 않는다(그 글을 읽는 검사가 모델 글을 사용자 답으로 읽지 않게).
+// 선택 탭 = 앞선 지시 · 문제(문단마다 한 줄) · 번호 선택지 · «직접 입력» 칸, 예시 탭 = «예시(문제)» 와 들여 쓴 «선택지별 예시»(강조 줄에 배경색),
 // 강조 줄(같은 의뢰서 개정 2 개-7): 키보드 커서(ui.focus)가 이 항목의 선택지 버튼에 있으면 그 선택지 줄, 커서가 선택지 밖이면 고른 선택지 줄, 고른 것도 없으면 없음.
 // 이미 답한 항목에서 다시 고르면(단축키 포함) 강조도 누른 선택지로 옮기고, 그 뒤 커서를 옮기면 다시 커서를 따른다.
 // 처음 고르면 바로 다음 항목으로 넘어가 고른 줄 강조는 볼 틈이 없어서 고르기 전 커서 기준으로 바꿨다. 선택지의 ● · ○ 와 primary 는 종전대로 고른 것을 가리킨다.
@@ -97,6 +101,9 @@ const answers = atom({ plugin: 'decision-popup', key: 'answers' } as const, {} a
 const texts = atom({ plugin: 'decision-popup', key: 'texts' } as const, {} as Record<string, string>)
 const page = atom({ plugin: 'decision-popup', key: 'page' } as const, 0)
 const tab = atom({ plugin: 'decision-popup', key: 'tab' } as const, 'pick')
+// WHY: 용어 탭을 연 항목의 자리 번호(0부터). id 가 아니라 자리로 두는 까닭은 한 호출 안에 같은 id 가 둘일 수 있고(겹침 검사 없음) 항목은 뒤에만 붙어
+// 자리가 바뀌지 않기 때문이다(intent/2026-12-08-decision-popup-tabs-form-screen.md 개정 4). 새 창을 여는 두 곳에서 비운다.
+const termsSeen = atom({ plugin: 'decision-popup', key: 'termsSeen' } as const, [] as number[])
 // WHY: 결정 화면 키보드 커서가 놓인 요소 key(ui.focus). 페이지를 넘기거나 창을 새로 열면 비워 앞 항목의 커서 강조가 남지 않게 한다
 // (intent/2026-12-08-decision-popup-tabs-form-screen.md 개정 2 개-7). 양식의 formFocus 와 따로 둔다.
 const cursor = atom({ plugin: 'decision-popup', key: 'cursor' } as const, '')
@@ -684,6 +691,7 @@ export function replaceSmallNumbers(v: unknown): { value: unknown; count: number
   return { value, count }
 }
 
+const PRIOR_ABOUT = '앞선 지시: 관련된 사용자 원문을 이 대화 · 의뢰서 · 메모리에서 찾아 « » 안에 글자 그대로 옮긴다(요약하거나 기억으로 지어 쓰지 않는다). 찾아봐도 없으면 «없음» 으로 시작하고 찾아본 곳을 적는다. 500자까지, 문단은 줄바꿈(\\n)으로 나눈다. 답 글에는 실리지 않는다.'
 const INPUT_SCHEMA = {
   type: 'object',
   required: ['title', 'items'],
@@ -695,10 +703,11 @@ const INPUT_SCHEMA = {
       maxItems: 9,
       items: {
         type: 'object',
-        required: ['id', 'title', 'scenario', 'options'],
+        required: ['id', 'title', 'prior', 'scenario', 'options'],
         properties: {
           id: { type: 'string', description: '항목 표지(예: Q1)' },
           title: { type: 'string', description: '항목 제목 한 줄' },
+          prior: { type: 'string', description: `${PRIOR_ABOUT} 안이 그 지시와 어긋나면 problem 첫머리에서 먼저 밝힌다` },
           problem: { type: 'string', description: '무엇이 문제인지. 문단은 줄바꿈(\\n)으로 나눈다. 용어 정의는 terms 칸에' },
           scenario: { type: 'string', description: '문제 자체의 구체 예시: 이 문제가 실제로 어떤 장면에서 생기는지(수치·파일·장면). 선택지 example 은 이 장면에서 그 선택지를 고르면 어떻게 되는지로 쓴다' },
           terms: {
@@ -758,6 +767,7 @@ const FORM_SCHEMA = {
   properties: {
     title: { type: 'string', description: '양식 제목(예: 계획 확인)' },
     note: { type: 'string', description: '제목 아래 안내 글. 문단은 줄바꿈(\\n)으로 나눈다' },
+    prior: { type: 'string', description: `${PRIOR_ABOUT} 계획 확인(kind: plan)은 필수, 그 밖의 양식은 선택(넣으면 같은 꼴을 지킨다). 안내 글 아래에 보인다` },
     kind: { type: 'string', enum: ['plan'], description: '계획 확인 꼴: 계획 목록(multi) 하나와 preview 만 받고, 계획마다 details 에 who · when · where · what · how · why · example 이 있어야 한다' },
     fields: {
       type: 'array',
@@ -946,6 +956,9 @@ function validate(raw: unknown, runNames: readonly RegExp[] = []): DecisionReque
     if (!scenario) {
       return `${it.id}: scenario(문제 자체의 구체 예시 한 줄: 이 문제가 실제로 생기는 장면)가 필요합니다`
     }
+    const checked = checkPrior(it.id, it.prior)
+    if (typeof checked === 'string') return checked
+    const { prior } = checked
     // 용어 칸(개정 19): 선택. 있으면 원소마다 term·meaning 이 비어 있지 않아야 한다.
     const rawTerms: unknown = (it as { terms?: unknown }).terms
     if (rawTerms !== undefined && (!Array.isArray(rawTerms) || rawTerms.length > 8)) {
@@ -990,12 +1003,12 @@ function validate(raw: unknown, runNames: readonly RegExp[] = []): DecisionReque
     const runs = (s: string) => runNames.flatMap(re => s.match(re) ?? [])
     const lc = (s: string) => s.toLowerCase()
     const known = new Set(experiments.flatMap(x => [lc(x.name), ...runs(x.name).map(lc), ...runs(lc(x.name)).map(lc)]))
-    const fields = [clean(it.title), problem ?? '', scenario, ...terms.flatMap(t => [t.term, t.meaning]), ...options.flatMap(o => [o.label, o.detail ?? '', o.pros ?? '', o.cons ?? '', o.example])]
+    const fields = [clean(it.title), prior, problem ?? '', scenario, ...terms.flatMap(t => [t.term, t.meaning]), ...options.flatMap(o => [o.label, o.detail ?? '', o.pros ?? '', o.cons ?? '', o.example])]
     const lost = [...new Set(fields.flatMap(runs))].filter(n => !known.has(lc(n)))
     if (lost.length > 0) {
       return `${it.id}: 실험 정리 표(experiments)에 없는 판: ${lost.join(', ')} — 항목에 나오는 판·별칭마다 무엇을·어떻게·왜 한 줄씩 넣으십시오`
     }
-    items.push({ id: clean(it.id), title: clean(it.title), problem, scenario, ...(terms.length > 0 ? { terms } : {}), options, ...(experiments.length > 0 ? { experiments } : {}) })
+    items.push({ id: clean(it.id), title: clean(it.title), prior, problem, scenario, ...(terms.length > 0 ? { terms } : {}), options, ...(experiments.length > 0 ? { experiments } : {}) })
   }
 
   return { title: clean(r.title), items }
@@ -1034,23 +1047,25 @@ const optClean = (s: string | undefined) => (typeof s === 'string' ? clean(s) : 
 type Palette = {
   title: string; id: string; problem: string; label: string; picked: string; unpicked: string; detail: string
   detailFg: string; detailBg: string; border: string; pros: string; cons: string; nav: string; missing: string; hitFg: string; hitBg: string
+  // WHY: 아직 안 연 용어 탭의 글자색 · 바탕색. 고른 탭 · 강조 줄 · 설명 바탕과 겹치지 않는 값이다(2026-12-25 사용자 확정 «용어 탭을 눈에 띄게»).
+  freshFg: string; freshBg: string
 }
 const PALETTES: Record<'dark' | 'light', Palette> = {
   dark: { title: '#A9D8FF', id: '#FFC4A3', problem: '#F6E3A1', label: '#ECEBF5', picked: '#A8E6C1', unpicked: '#C9B8FF', detail: '#8D8AA6',
     detailFg: '#FFE7B3', detailBg: '#353A5C', border: '#6B6F8E', pros: '#A8E6C1', cons: '#FFA8C5', nav: '#FFC4A3', missing: '#FFA8C5',
-    hitFg: '#F2FFF6', hitBg: '#2F5A43' },
+    hitFg: '#F2FFF6', hitBg: '#2F5A43', freshFg: '#2A1E00', freshBg: '#FFC94D' },
   light: { title: '#2F6FA8', id: '#B5582B', problem: '#94740F', label: '#242132', picked: '#2E8A57', unpicked: '#6A4FC0', detail: '#8A879C',
     detailFg: '#3A2E6E', detailBg: '#E6E1F7', border: '#B7B2CC', pros: '#2E8A57', cons: '#C23B6A', nav: '#B5582B', missing: '#C23B6A',
-    hitFg: '#14301F', hitBg: '#CDEBD8' },
+    hitFg: '#14301F', hitBg: '#CDEBD8', freshFg: '#2A1E00', freshBg: '#F5A800' },
 }
 
 // WHY: 창 높이는 머리 · 탭 · 빈 줄 3줄 + 가장 긴 탭 본문 + 장단점 표(테두리 2 · 머리 1 · 선택지마다 2: 행 + 구분선) + 이동 2줄이다.
-// 탭 본문: 선택 = 문제 문단마다 2 + 1 + 선택지마다 2(이름 · 설명) + 직접 입력 1, 예시 = 3 + 선택지 수, 용어 · 실험 = 행마다 2 + 3.
-// 40줄을 넘으면 창이 스크롤한다(2026-10-21 상한, 2026-12-08 탭 개편 뒤 같은 상한).
+// 탭 본문: 선택 = 앞선 지시(있으면 문단 수 + 이름 · 빈 줄 2) + 문제 문단마다 2 + 1 + 선택지마다 2(이름 · 설명) + 직접 입력 1, 예시 = 3 + 선택지 수, 용어 · 실험 = 행마다 2 + 3.
+// 40줄을 넘으면 창이 스크롤한다(2026-10-21 상한, 2026-12-08 탭 개편 뒤 같은 상한). 긴 문단이 접혀 늘어나는 줄은 세지 않는다.
 function wantedRows(req: DecisionRequest): number {
   const per = req.items.map(it => {
     const n = it.options.length
-    const body = Math.max(paragraphs(it.problem).length * 2 + 1 + n * 2 + 1, 3 + n,
+    const body = Math.max((it.prior ? paragraphs(it.prior).length + 2 : 0) + paragraphs(it.problem).length * 2 + 1 + n * 2 + 1, 3 + n,
       it.terms ? it.terms.length * 2 + 3 : 1, it.experiments ? it.experiments.length * 2 + 3 : 0)
 
     return 3 + body + (it.options.some(o => o.pros || o.cons) ? n * 2 + 3 : 0) + 2
@@ -1128,6 +1143,21 @@ const DIRECT_MARK = '직접 입력)'
 const PLAN_FIX: FormField = { id: 'fix', label: '고칠 곳', type: 'text', value: '', placeholder: '고칠 곳이 있으면 적어 주십시오' }
 const W6: Array<[keyof FormDetail, string]> = [['who', '누가'], ['when', '언제'], ['where', '어디서'], ['what', '무엇을'], ['how', '어떻게'], ['why', '왜']]
 const DETAIL_KEYS: Array<keyof FormDetail> = [...W6.map(([k]) => k), 'example']
+
+// WHY: «앞선 지시» 칸 검사(intent/2026-12-08-decision-popup-tabs-form-screen.md 개정 4). 받는 꼴은 속이 있는 « » 인용이 든 글이나 «없음» 으로 시작하는 글 둘뿐이고,
+// 적은 원문이 진짜 사용자 글인지는 대조하지 않는다(개정 4 «범위 밖»). 길이를 꼴보다 먼저 보아 넘치는 글을 자르지 않고 글자 수로 알린다.
+// 거부 글에 두 꼴과 예시를 다 싣는 까닭은 떠 있는 세션이 이 칸이 없는 옛 도구 설명을 볼 수 있어서다. 받은 글은 거부 글에 되싣지 않는다.
+const PRIOR_MAX = 500
+const PRIOR_QUOTE = /«[^«»]*[^«»\s\p{Cf}][^«»]*»/u
+const PRIOR_HELP = `prior(앞선 지시) 칸에는 두 꼴 가운데 하나를 ${PRIOR_MAX}자 안으로 적어야 합니다. ` +
+  '1) 이 결정과 관련된 사용자 원문을 이 대화 · 의뢰서 · 메모리에서 찾아 « » 안에 글자 그대로 옮긴 글 2) 찾아봐도 없으면 «없음» 으로 시작하고 찾아본 곳을 적은 글. ' +
+  '예: prior: "2026-12-25 «용어 탭을 눈에 띄게»" 또는 prior: "없음: 이 대화 · 의뢰서 · 메모리에서 찾지 못함"'
+function checkPrior(at: string, v: unknown): { prior: string } | string {
+  const prior = typeof v === 'string' ? cleanPara(v) : ''
+  if (tooLong(prior, PRIOR_MAX)) return `${lenError(at, 'prior', prior, PRIOR_MAX)}. ${PRIOR_HELP}`
+
+  return prior.startsWith('없음') || PRIOR_QUOTE.test(prior) ? { prior } : `${at}: ${PRIOR_HELP}`
+}
 
 type Raw = Record<string, unknown>
 const isObj = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -1354,8 +1384,12 @@ export function validateForm(raw: unknown): FormRequest | string {
   // NEVER: 모델이 정한 글에 «직접 입력)» 을 받지 않는다. scripts/correction-detect.sh 가 «: 직접 입력) » 뒤를 사용자 글로 읽는다(2026-12-08 둘째 판 검수 비차단 P2).
   if (JSON.stringify(form).includes(DIRECT_MARK)) return `양식의 글(제목 · 안내 · 칸 이름 · 선택지 · 버튼 · 처음 글 · 미리보기 · 설명)에 «${DIRECT_MARK}» 을 쓸 수 없습니다(사용자가 직접 적은 글의 표시입니다)`
 
-  // WHY: refs 는 답 글에 실리지 않아 위 «직접 입력)» 검사 밖에 둔다. 빈 배열이면 refs 를 두지 않아 화면이 종전과 같다.
-  return refs.length > 0 ? { ...form, refs } : form
+  // WHY: refs 와 prior 는 답 글에 실리지 않아 위 «직접 입력)» 검사 밖에 둔다. prior 는 «직접 입력)» 이 든 옛 답도 원문으로 인용한다(개정 4).
+  // 빈 배열이면 refs 를 두지 않고 일반 양식에서 칸을 뺐으면 prior 를 두지 않아 화면이 종전과 같다.
+  const checked = plan || raw.prior !== undefined ? checkPrior('양식 맨 위', raw.prior) : {}
+  if (typeof checked === 'string') return plan ? checked : `${checked}. 일반 양식은 이 칸을 빼도 됩니다`
+
+  return { ...form, ...checked, ...(refs.length > 0 ? { refs } : {}) }
 }
 
 function initialFormValues(req: FormRequest): Record<string, FormValue> {
@@ -1409,9 +1443,9 @@ export function formAnswerText(req: FormRequest, vals: Record<string, FormValue>
   return lines.join('\n')
 }
 
-// WHY: 양식 창 높이 = 머리 · 안내 문단 · 빈 줄 + 칸마다(이름 1 · 빈 줄 1 + 본문) + 버튼 2줄, 결정 화면과 같은 14 ~ 40줄(2026-12-08).
+// WHY: 양식 창 높이 = 머리 · 안내 문단 · 앞선 지시(있으면 이름 1 + 문단 수) · 빈 줄 + 칸마다(이름 1 · 빈 줄 1 + 본문) + 버튼 2줄, 결정 화면과 같은 14 ~ 40줄(2026-12-08).
 function wantedFormRows(req: FormRequest): number {
-  let rows = 2 + paragraphs(req.note).length + 2
+  let rows = 2 + paragraphs(req.note).length + (req.prior ? paragraphs(req.prior).length + 1 : 0) + 2
   for (const f of req.fields) {
     rows += 2 + (f.type === 'multi' ? f.options.length + (f.details ? 9 : 0)
       : f.type === 'rows' ? f.rows.length * (1 + f.columns.length)
@@ -1569,16 +1603,17 @@ export function parseReviewStatus(text: string): ReviewStatus | null {
     phase: o.phase === 'asking' || o.phase === 'running' ? o.phase : null,
     retrySeconds: nat(o.retry_seconds),
     pending: p ? { correction: nat(p.correction), pattern: nat(p.pattern), agent: nat(p.agent), other: nat(p.other), aggRows: nat(p.agg_rows), aggTotal: nat(p.agg_total), total: nat(p.total) } : null,
-    families: f ? { targets: nat(f.targets), processed: nat(f.processed), unassigned: nat(f.unassigned) } : null,
+    families: f ? { targets: nat(f.targets), processed: nat(f.processed), unassigned: nat(f.unassigned), unattached: nat(f.unattached) } : null,
   }
 }
 
-// WHY: 2026-12-08 개정 1(intent/2026-12-08-monthly-feedback-review.md 개-6)로 판정 단위는 계열이다. 계열 건수(판정 대상 · 처리됨 · 계열 밖)를 첫 줄에 두고 대장의 미결 줄 수는 보조로 그대로 보인다.
+// WHY: 2026-12-08 개정 1(intent/2026-12-08-monthly-feedback-review.md 개-6)로 판정 단위는 계열이다. 계열 건수(판정 대상 · 처리됨 · 계열 밖)를 첫 줄에 두고 대장의 미결 줄 수(교정 · 반복 패턴 · 에이전트 신호)는 보조로 보인다.
+//   자동 집계 줄의 횟수 합은 역할과 축의 합계라 2026-12-24(intent/2026-12-24-feedback-fires-per-cause.md)에 뺐다. 대신 계열 건수가 올 때 원인을 안 붙인 새 실패의 수를 끝줄에 보인다.
 export function reviewCountLines(p: ReviewPending | null, fam?: ReviewFamilies | null): string[] {
   const head = fam ? [`판정 대상 ${fam.targets}계열 · 처리됨 ${fam.processed}계열 · 계열 밖 후보 ${fam.unassigned}건`] : []
-  if (!p) return [...head, '대기 후보를 세지 못했습니다(후보 대장을 읽지 못함)']
+  const rows = p ? `교정 ${p.correction}건 · 반복 패턴 ${p.pattern}건 · 에이전트 신호 ${p.agent}건${p.other ? ` · 그 밖 ${p.other}건` : ''}` : '대기 후보를 세지 못했습니다(후보 대장을 읽지 못함)'
 
-  return [...head, `교정 ${p.correction}건 · 반복 패턴 ${p.pattern}건 · 에이전트 신호 ${p.agent}건${p.other ? ` · 그 밖 ${p.other}건` : ''}`, `자동 집계 ${p.aggRows}줄(횟수 합 ${p.aggTotal}회)`]
+  return [...head, rows, ...(fam ? [`원인을 안 붙인 새 실패 ${fam.unattached}건`] : [])]
 }
 
 export function reviewMobileText(st: ReviewStatus, sid: string): string {
@@ -1639,7 +1674,8 @@ export const register: Register = on => {
     await $.tool.register({
       name: TOOL,
       description:
-        '사용자에게 결정 항목(각 2~5개 선택지)을 팝업으로 띄운다. 항목 화면은 «선택» · «예시» · «용어» 탭(실험 칸이 있으면 «실험» 탭)이고 장단점 표는 늘 맨 아래에서 커서를 댄 선택지 줄(커서가 선택지 밖이면 고른 선택지 줄)이 강조된다. 항목마다 scenario(문제 자체의 구체 예시)는 필수이고, ' +
+        '사용자에게 결정 항목(각 2~5개 선택지)을 팝업으로 띄운다. 항목 화면은 «선택» · «예시» · «용어» 탭(실험 칸이 있으면 «실험» 탭)이고 장단점 표는 늘 맨 아래에서 커서를 댄 선택지 줄(커서가 선택지 밖이면 고른 선택지 줄)이 강조된다. 항목마다 prior(앞선 지시)는 필수이고 선택 탭 맨 위에 보인다: 관련된 사용자 원문을 찾아 « » 안에 그대로 옮기고, 찾아봐도 없으면 «없음» 으로 시작해 찾아본 곳을 적는다. ' +
+        '항목마다 scenario(문제 자체의 구체 예시)는 필수이고, ' +
         '선택지 example 은 그 장면에서 고르면 어떻게 되는지 적는다(예시 탭에 «예시(문제)» 와 그 하위 선택지별 예시로 보인다). 항목마다 사용자가 글로 답하는 «직접 입력» 칸이 ' +
         '번호 선택지 바로 뒤에 붙는다(답 메시지에 «직접 입력) 글» 로 들어온다). 사용자가 항목마다 고른 뒤 확인하면 ' +
         '답이 «[결정 팝업 확인]» 메시지로 이 세션에 들어온다. 호출한 뒤에는 턴을 끝내고 그 메시지를 기다린다. ' +
@@ -1660,6 +1696,7 @@ export const register: Register = on => {
         '양식 화면을 띄운다(값 입력 · 승인 · 목록 고르기. 장단점이 필요한 결정은 ask). 칸: rows · choice · multi · number · text · preview, ' +
         'showWhen 으로 앞 칸 값에 따라 숨김(숨은 칸은 답에서 빠짐). buttons 이름은 «확정:» 으로 시작할 수 없다. ' +
         '계획 확인은 kind: plan 에 계획 목록(multi) 하나를 두고 계획마다 details 에 who · when · where · what · how · why · example 을 적는다(버튼과 «고칠 곳» 칸은 mod 가 붙인다). ' +
+        '계획 확인은 맨 위 칸 prior(앞선 지시)도 필수다: 관련된 사용자 원문을 찾아 « » 안에 그대로 옮기고, 찾아봐도 없으면 «없음» 으로 시작해 찾아본 곳을 적는다. ' +
         '참고 문서는 안내 글(note)에 적지 말고 refs 에 넣는다. 화면의 참고 문서 탭에 문서마다 경로와 무엇을 · 어떻게 · 왜 세 줄로 보인다(계획 확인 꼴에서도 받는다). ' +
         '버튼을 누르면 «[양식 팝업 확인]» 답이 온다. 부른 뒤 턴을 끝내고 기다린다. 열린 결정 팝업 · 양식이 있거나 모바일 모드면 거부된다.',
       inputSchema: FORM_SCHEMA,
@@ -1751,8 +1788,10 @@ export const register: Register = on => {
     let note = runOff.length === 0 ? ''
       : runNames.length === 0 ? ` 판 이름 검사가 꺼져 있음: ${runOff.join(' · ')}.`
         : ` 판 이름 꼴 ${runOff.length}건을 버리고 남은 꼴 ${runNames.length}개로 검사함: ${runOff.join(' · ')}.`
-    if (fixed.count > 0) {
-      note += ` 작은 번호 글자 ${fixed.count}건을 (n) 꼴로 바꿔 띄웠습니다. 다음부터 1) · 판1 처럼 일반 글자로 쓰십시오(rules-lazy/answer-detail.md § 원문자 금지).`
+    // WHY: prior 는 사용자 원문을 옮긴 글이라 그 안의 원문자는 화면에서만 바꾸고 main 의 실패로 세지 않는다(2026-12-25 개정 4)
+    const small = fixed.count - replaceSmallNumbers((e as unknown as { items: DecisionItem[] }).items.map(i => i.prior)).count
+    if (small > 0) {
+      note += ` 작은 번호 글자 ${small}건을 (n) 꼴로 바꿔 띄웠습니다. 다음부터 1) · 판1 처럼 일반 글자로 쓰십시오(rules-lazy/answer-detail.md § 원문자 금지).`
       // T41 적립(역할 main, 차원 지시 준수). 실제로 띄운 팝업만, 세션당 T41_CAP 회까지 적는다:
       // 거부된 입력이나 일부러 반복한 호출이 T41 반복 문턱을 헛되이 넘기지 않게(2026-10-27 security 낮음).
       // 실패·시간 초과는 팝업을 막지 않는다(fail-open), 3초 상한.
@@ -1762,7 +1801,7 @@ export const register: Register = on => {
         if (logged < T41_CAP && home.startsWith('/')) {
           await update($, t41Logged, n => n + 1)
           await $.process.run(
-            ['bash', `${home}/.claude/scripts/t41-append.sh`, 'main', '지시 준수', `결정 팝업에 작은 번호 글자 ${fixed.count}건(자동 치환): ${clean(req.title).slice(0, 40)}`],
+            ['bash', `${home}/.claude/scripts/t41-append.sh`, 'main', '지시 준수', `결정 팝업에 작은 번호 글자 ${small}건(자동 치환): ${clean(req.title).slice(0, 40)}`],
             { timeoutMs: 3000 },
           )
         }
@@ -1799,6 +1838,7 @@ export const register: Register = on => {
       await update($, texts, () => ({}))
       await update($, page, () => 0)
       await update($, tab, () => 'pick')
+      await update($, termsSeen, () => [])
       await update($, cursor, () => '')
       await update($, cleanup, () => ({}))
     }
@@ -1850,7 +1890,8 @@ export const register: Register = on => {
     await update($, formFocus, () => ({}))
     await update($, formTab, () => 'form')
     const opened = await $.ui.open({ id: FORM_PANE, title: `양식: ${req.title}`, focus: true, closeOnEscape: true, holdToasts: true, rows: wantedFormRows(req) })
-    let note = fixed.count > 0 ? ` 작은 번호 글자 ${fixed.count}건을 (n) 꼴로 바꿔 띄웠습니다. 다음부터 1) · 판1 처럼 일반 글자로 쓰십시오(rules-lazy/answer-detail.md § 원문자 금지).` : ''
+    const small = fixed.count - replaceSmallNumbers((e as { prior?: unknown }).prior).count
+    let note = small > 0 ? ` 작은 번호 글자 ${small}건을 (n) 꼴로 바꿔 띄웠습니다. 다음부터 1) · 판1 처럼 일반 글자로 쓰십시오(rules-lazy/answer-detail.md § 원문자 금지).` : ''
     if (req.plan && (e as { buttons?: unknown }).buttons !== undefined) note += ' 계획 확인 꼴의 버튼은 mod 가 정하므로 보낸 buttons 는 쓰지 않았습니다.'
     if (!opened.isPlaced) {
       return { result: `양식 팝업을 아직 그리지 못했습니다(${opened.reason}). 터미널을 넓히거나 /decision 으로 다시 열 수 있습니다. 버튼을 누르면 «[양식 팝업 확인]» 메시지가 들어옵니다.${note}` }
@@ -2095,6 +2136,7 @@ export const register: Register = on => {
             await update($, texts, () => ({}))
             await update($, page, () => 0)
             await update($, tab, () => 'pick')
+            await update($, termsSeen, () => [])
             await update($, cursor, () => '')
             await update($, cleanup, () => Object.fromEntries(lines))
           }
@@ -2239,6 +2281,7 @@ export const register: Register = on => {
         ...(exps.length > 0 ? [['exp', `실험 ${exps.length}`, 'x'] as [string, string, string]] : [])]
       const savedTab = await read($, tab)
       const cur = tabs.some(([k]) => k === savedTab) ? savedTab : 'pick'
+      const fresh = terms.length > 0 && cur !== 'terms' && !(await read($, termsSeen)).includes(at)
       // WHY: 줄 강조는 커서를 댄 선택지 → 없으면 고른 선택지 → 없으면 없음(개정 2 개-7). 처음 고르면 바로 다음 항목으로 넘어가 고른 줄 강조는 볼 틈이 없었다.
       // 커서 key 는 이 항목의 선택지 버튼 key 와 통째로 같을 때만 친다(앞 항목 · 탭 · 이동 줄 · 직접 입력 칸이면 고른 줄로 돌아간다).
       const aimed = await read($, cursor)
@@ -2258,13 +2301,25 @@ export const register: Register = on => {
           </Box>
           <Box key={`tabs-${it.id}`} flexDirection="row" columnGap={2}>
             {tabs.map(([k, label, hotkey]) => (
-              <Button key={`tab-${k}`} plain hotkey={hotkey} onPress={() => update($, tab, () => k)}>
-                <Text color={cur === k ? c.picked : c.unpicked} bold={cur === k}>{cur === k ? `[${label}]` : ` ${label} `}</Text>
+              <Button key={`tab-${k}`} plain hotkey={hotkey} onPress={async () => {
+                if (k === 'terms') await update($, termsSeen, s => (s.includes(at) ? s : [...s, at]))
+                await update($, tab, () => k)
+              }}>
+                {k === 'terms' && fresh
+                  ? <Text color={c.freshFg} backgroundColor={c.freshBg} bold>{` ${label} `}</Text>
+                  : <Text color={cur === k ? c.picked : c.unpicked} bold={cur === k}>{cur === k ? `[${label}]` : ` ${label} `}</Text>}
               </Button>
             ))}
           </Box>
           <Text> </Text>
           {cur === 'pick' ? (<Box key={`body-pick-${it.id}`} flexDirection="column">
+          {it.prior ? (
+            <Box key={`prior-${it.id}`} flexDirection="column">
+              <Text color={c.id} bold>앞선 지시</Text>
+              {paragraphs(it.prior).map((para, k) => <Text key={`prior-${it.id}-${k}`} color={c.label}>{para}</Text>)}
+              <Text> </Text>
+            </Box>
+          ) : null}
           {paragraphs(it.problem).map((para, k) => (
             <Box key={`pa-${it.id}-${k}`} flexDirection="column">
               {k > 0 ? <Text> </Text> : null}
@@ -2708,6 +2763,12 @@ export const register: Register = on => {
           </Box>
         ) : null}
         {onRefs ? null : paragraphs(req.note).map((p, k) => <Text key={`note-${k}`} color={c.problem}>{p}</Text>)}
+        {onRefs || !req.prior ? null : (
+          <Box key="b-prior" flexDirection="column">
+            <Text color={c.id} bold>앞선 지시</Text>
+            {paragraphs(req.prior).map((p, k) => <Text key={`prior-${k}`} color={c.label}>{p}</Text>)}
+          </Box>
+        )}
         {onRefs ? null : <Text> </Text>}
         {onRefs ? (
           <Box key="b-refs" flexDirection="column">

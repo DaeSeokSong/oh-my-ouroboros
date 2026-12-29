@@ -530,7 +530,9 @@ def test_spawn_warn_log_created_by_real_hook_passes(tmp_path):
     (s.home / "_usage/agent-spawn-warn.tsv").unlink()
     t2 = s.tdir / ".spawn-tree-w"
     assert s.sh("snapshot", str(t2), str(s.home)).returncode == 0
-    ti = {"subagent_type": "qa", "prompt": "`rm a`\n- git push\n", "description": "d"}
+    # WHY: this runs the real hook with the shipped config (enforce since 2026-12-25), so the prompt carries every required label
+    labels = "objective: a\nuser_request: b\ntools/sources: c\noutput_format: d\ntask_boundary: e\n"
+    ti = {"subagent_type": "qa", "prompt": labels + "`rm a`\n- git push\n", "description": "d"}
     r = subprocess.run(["python3", str(SCRIPT.parent / "agent-prompt-gate.py")], check=False, capture_output=True, text=True,
                        input=json.dumps({"tool_name": "Agent", "session_id": "abcdef1234", "tool_input": ti}),
                        env={**os.environ, "HOME": str(s.home.parent)})

@@ -204,9 +204,10 @@ def test_row_13_readonly_agent_vs_writing_agent(g):
 
 def test_row_14_exact_sentence_vs_other_bash(g):
     g.write([human("상태 보여 주세요")])
-    for cmd in ("pwd", "ls -la", "git status --short", "git log --oneline -5", "nvidia-smi", "tmux ls", "  df -h  "):
+    for cmd in ("pwd", "ls -la", "git status --short", "git log --oneline -5", "nvidia-smi", "tmux ls", "  df -h  ",
+                "ls -t ~/.claude/.scratch/user-runs"):
         assert g.bash(cmd)[0] == "allow", cmd
-    for cmd in ("python3 scripts/x.py", "cat a.txt", "git log --oneline -7", "find . -name '*.py'", "rg x"):
+    for cmd in ("ls -t ~/.claude/.scratch", "python3 scripts/x.py", "cat a.txt", "git log --oneline -7", "find . -name '*.py'", "rg x"):
         assert g.bash(cmd)[0] == "deny", cmd
 
 
@@ -214,6 +215,16 @@ def test_extra_exact_match_variants_blocked(g):
     g.write([human("상태 보여 주세요")])
     for cmd in ("lsx", "ls -lah", "ls  -la", "pwd\ntouch x", "pwd\r\ntouch x", "A=1 ls", "GIT_DIR=x git status", "ls; touch x",
                 "ls && touch x", "ls | tee x", "ls # x", "git status 2>/dev/null", "'ls'", "\\ls"):
+        assert g.bash(cmd)[0] == "deny", repr(cmd)
+
+
+def test_extra_ontology_auto_commit_passes_only_as_the_exact_sentence(g):
+    # REF: 2026-12-28 사용자 확정(scripts/ontology_auto_commit.py). 상태를 바꾸는 명령이라 앞뒤 공백 밖의 글자가 다르면 확정이 필요하다.
+    g.write([human("상태만 보여 주세요")])
+    run = "python3 -I ~/.claude/scripts/ontology_auto_commit.py"
+    assert g.bash(run)[0] == "allow"
+    for cmd in (f"{run} --check", f"cd x && {run}", f"{run}; ls", f"{run}\nls", "python3 ~/.claude/scripts/ontology_auto_commit.py",
+                "~/.claude/scripts/ontology_auto_commit.py", "bash scripts/ontology-commit.sh --apply --reason x"):
         assert g.bash(cmd)[0] == "deny", repr(cmd)
 
 
@@ -441,6 +452,74 @@ def test_extra_memory_path_shape(g):
     assert g.edit(g.home / ".claude/projects/new-slug/notmemory/note.md")[0] == "deny"
     assert g.edit(g.home / ".claude/projects/new-slug/s.jsonl")[0] == "deny"
     assert g.edit(g.home / ".claude/projects/memory/x.md")[0] == "deny"
+
+
+# REF: intent/2026-12-23-link-review-skill.md 2절 성공 기준 4 · 4절 제약, 뒤의 두 파일은 intent/2026-12-24-feedback-fires-per-cause.md 성공 기준 6.
+RECORD_RELS = pytest.mark.parametrize("rel", ["knowledge/harness/external-link-review-ledger.md", "knowledge/harness/feedback-causes.md", "_evolve/spec-eval/waiting.tsv"])
+
+
+@RECORD_RELS
+def test_extra_link_ledger_write_and_edit_pass(g, rel):
+    g.write([human("링크를 검토해 주세요")])
+    ledger = g.home / ".claude" / rel
+    for exists in (False, True):
+        if exists:
+            ledger.parent.mkdir(parents=True)
+            ledger.write_text("x\n", encoding="utf-8")
+        assert g.run("Write", {"file_path": str(ledger), "content": "x"})[0] == "allow", exists
+        assert g.edit(ledger)[0] == "allow", exists
+
+
+@RECORD_RELS
+def test_extra_link_ledger_passes_through_linked_home(g, rel):
+    real_claude = g.tmp / "real_claude"
+    real_claude.mkdir()
+    (g.home / ".claude").rmdir()
+    (g.home / ".claude").symlink_to(real_claude, target_is_directory=True)
+    g.write([human("링크를 검토해 주세요")])
+    assert g.edit(g.home / ".claude" / rel)[0] == "allow"
+    assert g.edit(real_claude / rel)[0] == "allow"
+
+
+@RECORD_RELS
+def test_extra_link_ledger_neighbours_and_commit_blocked(g, rel):
+    g.write([human("링크를 검토해 주세요")])
+    ledger = g.home / ".claude" / rel
+    assert g.edit(ledger)[0] == "allow"
+    tree = g.tmp / "worktree"
+    tree.mkdir()
+    (tree / ".git").write_text("gitdir: /x\n", encoding="utf-8")
+    for p in (ledger.parent / "INDEX.md", ledger.parent / "other-note.md", ledger.parent / (ledger.name + ".bak"), g.proj / rel, tree / rel, ledger.parent, ledger / "x",
+              ledger.parent / ".." / "elsewhere" / ledger.name, f"{ledger.parent}/../{ledger.name}"):
+        assert g.edit(p)[0] == "deny", p
+    assert g.edit(f"{ledger.parent}/../{ledger.parent.name}/{ledger.name}")[0] == "allow"
+    assert g.bash(f"git commit -q -m x -- {rel}")[0] == "deny"
+    assert g.bash(f"sed -i s/a/b/ {ledger}")[0] == "deny"
+
+
+@RECORD_RELS
+def test_extra_link_ledger_symlinked_file_blocked(g, rel):
+    g.write([human("링크를 검토해 주세요")])
+    ledger = g.home / ".claude" / rel
+    ledger.parent.mkdir(parents=True)
+    for other in (g.proj / "a.py", ledger.parent / "INDEX.md"):
+        other.write_text("x\n", encoding="utf-8")
+        ledger.symlink_to(other)
+        assert g.edit(ledger)[0] == "deny", other
+        assert g.edit(other)[0] == "deny", other
+        ledger.unlink()
+    assert g.edit(ledger)[0] == "allow"
+
+
+@RECORD_RELS
+def test_extra_link_ledger_linked_knowledge_folder_blocked(g, rel):
+    g.write([human("링크를 검토해 주세요")])
+    outside = g.tmp / "outside"
+    top, sub, name = rel.split("/")
+    (outside / sub).mkdir(parents=True)
+    (g.home / ".claude" / top).symlink_to(outside, target_is_directory=True)
+    assert g.edit(g.home / ".claude" / rel)[0] == "deny"
+    assert g.edit(outside / sub / name)[0] == "deny"
 
 
 def test_extra_bad_stdin_fails_closed(g):
@@ -834,7 +913,8 @@ def test_extra_feedback_family_record_command_is_narrow(g):
     g.write([human("상태만 보여 주세요")])
     for cmd in ("~/.claude/scripts/feedback_family.py describe fam-1 '검증 빠뜨림' '시험을 건너뛰어 FAIL · 증거 없이 통과 선언' '예시 하나'",
                 '$HOME/.claude/scripts/feedback_family.py new T12-20261208-01', f"{g.home}/.claude/scripts/feedback_family.py todo",
-                "~/.claude/scripts/feedback_family.py answer fam-1 3 adopt"):
+                "~/.claude/scripts/feedback_family.py answer fam-1 3 adopt",
+                "~/.claude/scripts/feedback_family.py attach fam-1 C074 none", "~/.claude/scripts/feedback_family.py reports fam-1"):
         assert g.bash(cmd)[0] == "allow", cmd
     for ch in (";", "|", "&", "$", "`", "<", ">", "(", ")", "{", "}", "\\", "#", "\n"):
         assert g.bash(f"~/.claude/scripts/feedback_family.py describe fam-1 'a{ch}b' c d")[0] == "deny", repr(ch)
@@ -868,13 +948,17 @@ def test_extra_band_papers_record_command_is_narrow(g):
         assert g.bash(cmd)[0] == "deny", cmd
 
 
-def test_extra_feedback_family_ask_line_is_neither_grant_nor_revoke(g):
-    # REF: 2026-12-08 피드백 계열 개정 1 main 제약 9: 띠(mods/harness-mod/hooks/band/feedback.js askLine)가 세션에 넣는 물음 글은 확정으로 읽히지 않는다.
+@pytest.mark.parametrize("line", [
+    "${FAMILY_ASK_HEAD} ${claim.family} · ${c}회(${m}회 물음) · 제재 ${stageOf(m)}단계${block} · ${FAMILY_SECTION} 절차대로 feedback_family.py show ${claim.family} 를 읽고 채택 · 기각 · 보류를 묻습니다.",
+    "${FAMILY_ASK_HEAD} 원인 ${claim.cause} · ${c}회(${m}회 물음) · 제재 ${stageOf(m)}단계${block} · ${FAMILY_SECTION} 절차대로 feedback_family.py show ${claim.family} 출력과 원인 표의 ${claim.cause} 줄을 읽고 고칠지 정합니다.",
+    "${SIGNAL_HEAD} ${claim.family} · 새 실패 ${claim.signal}건 · ${SIGNAL_SECTION} 절차대로 원인 표에 더합니다. 사용자에게 묻지 않습니다."])
+def test_extra_feedback_family_ask_line_is_neither_grant_nor_revoke(g, line):
+    # REF: 2026-12-08 피드백 계열 개정 1 main 제약 9: 띠(mods/harness-mod/hooks/band/feedback.js askLine)가 세션에 넣는 글 셋은 확정으로도 중단으로도 읽히지 않는다.
     src = (HARNESS / "mods/harness-mod/hooks/band/feedback.js").read_text(encoding="utf-8")
-    head = re.search(r"export const FAMILY_ASK_HEAD = '([^']+)'", src).group(1)
-    section = re.search(r"export const FAMILY_SECTION = '([^']+)'", src).group(1)
-    text = f"{head} fam-3 · 13회(12회 물음) · 제재 3단계 · 경고를 차단으로 올리는 안 포함 · {section} 절차대로 feedback_family.py show fam-3 를 읽고 채택 · 기각 · 보류를 묻습니다."
-    assert "${FAMILY_ASK_HEAD} ${claim.family} · ${c}회(${m}회 물음) · 제재 ${stageOf(m)}단계${block} · ${FAMILY_SECTION} 절차대로" in src
+    assert f"`{line}`" in src
+    values = {"claim.family": "fam-3", "claim.cause": "C028", "claim.signal": "12", "c": "13", "m": "12", "stageOf(m)": "3", "block": re.search(r"\? '( · 경고를[^']+)'", src).group(1),
+              **{k: re.search(rf"export const {k} = '([^']+)'", src).group(1) for k in ("FAMILY_ASK_HEAD", "FAMILY_SECTION", "SIGNAL_HEAD", "SIGNAL_SECTION")}}
+    text = re.sub(r"\$\{([^}]+)\}", lambda m: values[m.group(1)], line)
     harness = {"type": "user", "message": {"role": "user", "content": text}, "origin": {"kind": "plugin", "name": "harness-mod"},
                "promptSource": "system", "turnOrigin": "system"}
     for entry in (human(text), harness, queued(text)):

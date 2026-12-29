@@ -192,7 +192,7 @@ def test_unmatched_rule_warns_without_blocking_or_echoing_expr(ex):
 
 def test_j_rule_removes_hook_and_cleans_empty_groups(ex):
     import json
-    (ex.h / "settings.json").write_text(json.dumps({"model": "x", "hooks": {
+    (ex.h / "settings.json").write_text(json.dumps({"theme": "x", "hooks": {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "bash ~/a/secret-hook.sh"}]},
                        {"matcher": "Edit", "hooks": [{"type": "command", "command": "bash ~/a/keep.sh"}]}],
         "Stop": [{"hooks": [{"type": "command", "command": "bash ~/a/secret-hook.sh"}]}]}}))
@@ -201,7 +201,7 @@ def test_j_rule_removes_hook_and_cleans_empty_groups(ex):
     r = ex.run("--stage-out", str(out))
     assert r.returncode == 0, r.stdout + r.stderr
     data = json.loads((out / "settings.json").read_text())
-    assert data["model"] == "x" and "Stop" not in data["hooks"]
+    assert data["theme"] == "x" and "Stop" not in data["hooks"]
     assert [g["matcher"] for g in data["hooks"]["PreToolUse"]] == ["Edit"]
 
 
@@ -221,6 +221,110 @@ def test_d_rule_ere_may_contain_slash_and_hash(ex):
     r = ex.run("--stage-out", str(out))
     assert r.returncode == 0, r.stdout + r.stderr
     assert (out / "docs/a.md").read_text() == "keep\nkeep2\n"
+
+
+def settings_text(pairs):
+    return "{\n" + ",\n".join(f'  "{k}": {v}' for k, v in pairs) + "\n}\n"
+
+
+KEPT = [("env", '{\n    "model": "nested-stays"\n  }'), ("worktree", '"head"')]
+USER_KEYS = [("model", '"opus"'), ("effortLevel", '"high"')]
+
+
+@pytest.mark.parametrize("pairs", [
+    KEPT + USER_KEYS,
+    [KEPT[0], *USER_KEYS, KEPT[1]],
+    USER_KEYS + KEPT,
+    KEPT + USER_KEYS[:1],
+    KEPT + USER_KEYS[1:],
+    KEPT,
+], ids=["last", "middle", "first", "model-only", "effort-only", "none"])
+def test_user_keys_are_dropped_wherever_they_sit(ex, pairs):
+    import json
+    (ex.h / "settings.json").write_text(settings_text(pairs))
+    rules(ex, "")
+    out = ex.tmp / "s1"
+    r = ex.run("--stage-out", str(out))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (out / "settings.json").read_text() == settings_text([p for p in pairs if p not in USER_KEYS])
+    assert json.loads((out / "settings.json").read_text())["env"] == {"model": "nested-stays"}
+    assert not (out / "settings.json.tmp").exists()
+    assert (ex.h / "settings.json").read_text() == settings_text(pairs)
+
+
+@pytest.mark.parametrize("body", [
+    settings_text(KEPT + [("model", '{\n    "name": "x"\n  }')]),
+    '{"effortLevel": "high"}\n',
+    "\ufeff" + settings_text(KEPT + USER_KEYS),
+], ids=["object-value", "one-line-json", "bom"])
+def test_key_the_filter_cannot_drop_exits_2_and_leaves_target(ex, body):
+    (ex.h / "settings.json").write_text(body)
+    rules(ex, "")
+    target = ex.tmp / "mirror-s2"
+    r = ex.run("--publish", str(target))
+    assert r.returncode == 2 and "남았습니다" in r.stderr, r.stdout + r.stderr
+    assert not target.exists()
+
+
+def test_invalid_utf8_value_does_not_hide_the_user_keys(ex):
+    (ex.h / "settings.json").write_bytes(b'{\n  "note": "\xff",\n  "model": "x"\n}\n')
+    rules(ex, "")
+    target = ex.tmp / "mirror-s5"
+    r = ex.run("--publish", str(target))
+    assert r.returncode == 2 and "남았습니다" in r.stderr, r.stdout + r.stderr
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("body", ['{\n  "model": "opus",\n', '{"model":"opus"}\n{}\n'], ids=["broken", "two-values"])
+def test_settings_json_that_is_not_one_json_exits_2_and_leaves_target(ex, body):
+    (ex.h / "settings.json").write_text(body)
+    rules(ex, "")
+    target = ex.tmp / "mirror-s6"
+    r = ex.run("--publish", str(target))
+    assert r.returncode == 2 and "JSON 하나로 읽지 못해 키가 빠졌는지 확인할 수 없음" in r.stderr, r.stdout + r.stderr
+    assert "opus" not in r.stdout + r.stderr
+    assert not target.exists()
+
+
+def test_other_broken_json_is_still_caught_by_the_syntax_gate(ex):
+    (ex.h / "docs/bad.json").write_text('{\n  "a": 1,\n')
+    ex.commit()
+    r = ex.run()
+    assert r.returncode == 3 and "정제 뒤 문법 깨짐: docs/bad.json" in r.stdout
+
+
+def export_copy(ex, filter_body):
+    d = ex.tmp / "copy"
+    d.mkdir()
+    (d / "public-export.sh").write_text(SCRIPT.read_text())
+    if filter_body is not None:
+        (d / "settings_clean_filter.py").write_text(filter_body)
+    return str(d / "public-export.sh")
+
+
+@pytest.mark.parametrize("filter_body,msg", [(None, "필터가 없습니다"), ("raise SystemExit(1)\n", "실행에 실패")],
+                         ids=["missing", "fails"])
+def test_missing_or_failing_filter_exits_2(ex, filter_body, msg):
+    (ex.h / "settings.json").write_text(settings_text(KEPT))
+    rules(ex, "")
+    target = ex.tmp / "mirror-s3"
+    r = sh("bash", export_copy(ex, filter_body), "--publish", str(target), cwd=ex.tmp, env=ex.env)
+    assert r.returncode == 2 and msg in r.stderr, r.stdout + r.stderr
+    assert not target.exists()
+
+
+def test_filter_is_found_when_the_script_is_called_by_relative_path(ex):
+    (ex.h / "settings.json").write_text(settings_text(KEPT + USER_KEYS))
+    rules(ex, "")
+    export_copy(ex, (SCRIPT.parent / "settings_clean_filter.py").read_text())
+    r = sh("bash", "copy/public-export.sh", "--stage-out", "s4", cwd=ex.tmp, env=ex.env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (ex.tmp / "s4/settings.json").read_text() == settings_text(KEPT)
+
+
+def test_real_rules_file_has_no_line_rule_for_the_user_keys():
+    real = (SCRIPT.parent.parent / "config/public-export-rules.txt").read_text(encoding="utf-8")
+    assert not [ln for ln in real.splitlines() if ln.startswith("d|settings.json|")]
 
 
 TOKEN_README = (

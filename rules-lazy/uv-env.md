@@ -36,7 +36,7 @@ grep '^home' .venv/pyvenv.cfg
 - 값이 `~/.local/share/uv/python/` 아래면 통과.
 - 아니면(예: `/home/<user>/anaconda3/bin`) 사용자에게 **이전 제안만** 한다. venv 재구성은 환경 변경이라 자동 실행 금지(`rules/code-execution.md`).
 
-## 이전 절차 (사용자 실행 명령서 — AI 는 출력만)
+## 이전 절차 (사용자 실행 명령서 — AI 는 출력만, `.sh` 로 묶어 `scripts/user-run.sh` 로 감싸 준다)
 
 ```bash
 cd <프로젝트 루트>

@@ -4,7 +4,7 @@
 
 ■ 쓰는 곳
 게시 경로 두 곳이 이 검사를 요구한다:
-  · MCP `updateConfluencePage`·`createConfluencePage` → `scripts/skeleton-gate.sh` 가 `check` 를 부른다
+  · MCP `updateConfluenceContent`·`createConfluenceContent`(옛 이름 `updateConfluencePage`·`createConfluencePage`) → `scripts/skeleton-gate.sh` 가 `check` 를 부른다
   · `scripts/confluence_patch_page.py --apply` → 이 모듈의 `check_and_consume()` 을 부른다
     (`--create --apply` 새 페이지 만들기는 `check_and_consume_new()`, 2026-11-22 개정 4. 새 페이지 승인 줄 · 판정은 MCP 생성 경로와 같다)
 검사 규칙의 정본은 이 파일 하나다(두 경로가 같은 함수를 쓴다).
@@ -22,7 +22,8 @@
     판정은 해석한 필드끼리 비교한다(대상 · 알림 · 버전 설명 · 새 제목 · 새 부모가 전부 같아야 통과, 없는 것은 없는 것끼리).
     그래서 새 필드가 든 승인은 치환만 하는 호출 · 제목 · 부모를 바꾸지 않는 MCP 수정에 통과하지 않고, 그 반대도 같다.
     (MCP 경로: 2026-11-22 개정 3 부터 skeleton-gate.sh 가 updateConfluencePage 의 title · parentId 가 있으면 --set-title · --set-parent 로 넘기고,
-    spaceId 가 든 호출은 승인 검사 전에 막는다.)
+    spaceId 가 든 호출은 승인 검사 전에 막는다. 새 이름 updateConfluenceContent 는 title 만 --set-title 로 넘긴다.
+    새 이름에는 부모 · 공간 칸이 없고, 허용하지 않은 칸이 든 호출은 승인 검사 전에 막는다.)
     새 필드가 든 줄의 대상은 페이지 하나여야 하고(`page=1,2` 와 함께면 무효) 새 부모는 숫자 ID 만 받는다. 사용 장부 키는 그대로 `page:<ID>`.
     ★한 줄 = 한 해석: 버전 설명 `a» · 새 제목=«X` 와 «버전 설명 a + 새 제목 X» 는 같은 글자의 줄을 만든다. 그래서 버전 설명 · 새 제목에
     `» · 새 제목=«` · `» · 새 부모=` 가 든 값은 호출에서도 승인 줄에서도 거부한다. 남는 해석은 «새 필드가 있다» 하나뿐이다(사용자가 본 글자대로).

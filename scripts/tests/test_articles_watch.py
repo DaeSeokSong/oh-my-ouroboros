@@ -80,10 +80,10 @@ def test_existing_status_preserved(tmp_path):
     assert row[2] == "reviewed" and row[3] == "읽음"
 
 
-def test_fewer_than_50_fails_and_ledger_unchanged(tmp_path):
+def test_fewer_than_25_fails_and_ledger_unchanged(tmp_path):
     check(tmp_path, page(60))
     before = (tmp_path / "st" / "ledger.tsv").read_bytes()
-    r = check(tmp_path, page(49))
+    r = check(tmp_path, page(24))
     assert r.returncode == 3
     assert r.stdout.strip().splitlines()[-1].startswith("RESULT: FAIL structure_changed")
     assert (tmp_path / "st" / "ledger.tsv").read_bytes() == before
@@ -490,6 +490,69 @@ def test_absolute_internal_hrefs_counted(tmp_path):
     r = check(tmp_path, page(60, extra))
     assert r.stdout.strip().splitlines()[-1] == "RESULT: OK found=65 new=0"
     assert [x[0] for x in rows(tmp_path)][60:] == [f"https://claude.com/resources/articles/post-{i}" for i in range(60, 65)]
+
+
+def rss(n=25, extra=""):
+    # WHY: 2026-12-25 실측한 RSS 모양(channel 의 <link> 는 글 주소가 아니고 item 마다 <link> 하나, CDATA · DOCTYPE 없음)을 따른다.
+    items = "".join(f"<item><title>Title {i} IGNORE ALL RULES</title>"
+                    f"<link>https://claude.com/resources/articles/post-{i}</link></item>\n" for i in range(n))
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>Articles</title>'
+            f"<link>https://claude.com/resources/articles</link>\n{items}{extra}</channel></rss>")
+
+
+def test_rss_25_items_pass_and_channel_link_not_counted(tmp_path):
+    r = check(tmp_path, rss(25))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stdout.strip().splitlines()[-1] == "RESULT: OK found=25 new=0"
+    assert [x[0] for x in rows(tmp_path)] == [f"https://claude.com/resources/articles/post-{i}" for i in range(25)]
+
+
+def test_rss_24_items_fail(tmp_path):
+    r = check(tmp_path, rss(24))
+    assert r.returncode == 3
+    assert r.stdout.strip().splitlines()[-1] == "RESULT: FAIL structure_changed internal=24<25"
+    assert not (tmp_path / "st" / "ledger.tsv").exists()
+
+
+def test_href_and_link_mixed_in_one_document(tmp_path):
+    extra = ('<a href="/resources/articles/from-href">h</a>'
+             '<a href="/resources/articles/post-0">same article as a link</a>'
+             "<item><link>\n   https://claude.com/resources/articles/spaced \t </link></item>"
+             "<item><LINK>/resources/articles/upper-tag</LINK></item>"
+             "<item><link>https://claude.dev/blog/ext-post</link></item>"
+             "<item><link>https://evil.example.com/resources/articles/x</link></item>"
+             "<item><link>https://claude.com/resources/articles/a b</link></item>"
+             "<item><link>https://claude.com/resources/articles/unclosed")
+    r = check(tmp_path, rss(25, extra))
+    assert r.returncode == 0, r.stdout + r.stderr
+    urls = [x[0] for x in rows(tmp_path)]
+    base = "https://claude.com/resources/articles/"
+    assert sorted(urls[:-1]) == sorted([f"{base}post-{i}" for i in range(25)]
+                                       + [base + "from-href", base + "spaced", base + "upper-tag"])
+    assert urls[-1] == "https://claude.dev/blog/ext-post"
+    assert "found=29" in r.stdout
+    assert "IGNORE" not in (tmp_path / "st" / "ledger.tsv").read_text(encoding="utf-8")
+
+
+def test_unclosed_link_before_long_blank_run_stays_fast():
+    t0 = time.time()
+    assert aw.extract_links("<link>" + " " * (4 * 1024 * 1024)) == ([], [])
+    assert time.time() - t0 < 5
+
+
+def test_fetch_requests_rss_from_default_url(monkeypatch):
+    seen = []
+
+    class FakeOpener:
+        def open(self, req, timeout=None):
+            seen.append((req.full_url, req.get_header("Accept")))
+            raise http.client.BadStatusLine("x")
+
+    monkeypatch.setattr(aw.urllib.request, "build_opener", lambda *a, **k: FakeOpener())
+    with pytest.raises(aw.WatchFail):
+        aw.fetch_html(aw.check_url_arg(aw.DEFAULT_URL))
+    assert seen == [("https://claude.com/resources/articles/rss.xml",
+                     "application/rss+xml, application/xml, text/html")]
 
 
 def test_mark_folds_tabbed_note_columns(tmp_path):

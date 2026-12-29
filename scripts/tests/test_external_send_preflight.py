@@ -49,6 +49,30 @@ PASS_CASES = [
 ]
 
 
+# WHY: 2026-12-25 DICOM UID 패턴은 표준 공개 번호(1.2.840.10008 뿌리, 뒤 1~10마디 · 마디당 1~4자리)만 통과시킨다.
+_STD = "1.2.840.10008"
+_VENDOR = "1.2.840.113619.2.55.3"
+PASS_CASES += [(f"공개 번호 {why} → 통과", "note.txt", f"uid {uid}\n") for why, uid in (
+    ("전송 문법", _STD + ".1.2.4.50"),
+    ("9마디", _STD + ".5.1.4.1.1.77.1.5.1"),
+    ("문장 끝 마침표", _STD + ".1.2.1."),
+    ("뒤 말줄임표", _STD + ".1.2.1..."),
+    ("10마디", _STD + ".1" * 10),
+    ("4자리 마디", _STD + ".1.1234"),
+)]
+BLOCK_CASES += [(f"{why} → 차단", "note.txt", f"uid {text}\n") for why, text in (
+    ("뿌리 뒤 11마디", _STD + ".1" * 11),
+    ("5자리 마디", _STD + ".1.12345"),
+    ("첫 마디부터 5자리", _STD + ".12345.1"),
+    ("뿌리를 흉내 낸 100080", "1.2.840.100080.1.2.3"),
+    ("앞에 숫자가 붙은 11.2.840", "1" + _STD + ".1.2.4"),
+    ("제조사 번호", _VENDOR),
+    ("공개 번호와 제조사 번호 한 줄", f"{_STD}.1.2.4.50 {_VENDOR}"),
+    ("점 둘로 붙은 제조사 번호", f"{_STD}.1.2.4.50..{_VENDOR}"),
+    ("점 셋으로 붙은 제조사 번호", f"{_STD}.1.2.4.50...{_VENDOR}"),
+)]
+
+
 def verdict(content: str, filename: str) -> tuple[int, str]:
     with tempfile.TemporaryDirectory() as td:
         (Path(td) / filename).write_text(content, encoding="utf-8")
@@ -93,6 +117,7 @@ EXTRA = [
     ("이진 파일 → 미검사 차단", {"a.bin": b"\x00\x01\x02binary"}, (), "block", "미검사"),
     ("8MiB 초과 텍스트 → 미검사 차단", {"big.txt": b"a" * ((8 << 20) + 1)}, (), "block", "미검사"),
     ("파일 이름의 DICOM UID → 차단", {"1.2.840.113619.2.55.3.txt": b"ok\n"}, (), "block", ""),
+    ("파일 이름의 DICOM 공개 번호 → 통과", {"1.2.840.10008.1.2.4.50.txt": b"ok\n"}, (), "pass", ""),
     ("폴더 이름의 DICOM UID → 차단", {"1.2.840.113619.2.55.3/note.txt": b"ok\n"}, (), "block", ""),
     ("목록 밖 확장자의 깨끗한 텍스트 + 일반 텍스트 → 통과", {"app.conf": b"debug=true\n", "n.txt": b"ok\n"}, (), "pass", ""),
 ]

@@ -141,7 +141,7 @@
         ]
       },
       {
-        "matcher": "mcp__claude_ai_Atlassian__(update|create)ConfluencePage",
+        "matcher": "mcp__claude_ai_Atlassian__(updateConfluencePage|createConfluencePage|updateConfluenceContent|createConfluenceContent|executeWrite|executeDestructive|execute)$",
         "hooks": [
           {
             "type": "command",

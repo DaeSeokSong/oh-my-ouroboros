@@ -27,6 +27,8 @@ set -euo pipefail
 
 HARNESS="$HOME/.claude"
 RULES="$HARNESS/config/public-export-rules.txt"
+# WHY: 아래에서 하네스로 cd 하므로 형제 필터 경로를 지금 절대 경로로 고정한다(2026-12-25: 상대 경로로 부르면 cd 뒤에 못 찾는다).
+KEY_FILTER="$(realpath -m -- "$(dirname -- "${BASH_SOURCE[0]}")")/settings_clean_filter.py"
 MODE="${1:-dry-run}"
 # WHY: 아래에서 하네스로 cd 하므로 상대 경로 대상은 지금 절대 경로로 고정한다(2026-12-08 검수: 점검한 폴더와 발행된 폴더가 달라져 하네스 안에 폴더가 생겼다, scripts/public-publish-push.sh 참조).
 TARGET=$(realpath -m -- "${2:-$HOME/workspace/oh-my-ouroboros}")
@@ -124,6 +126,31 @@ apply_scoped() {
   done < <(find "$STAGE" -type f -print0)
   [ "$changed" -gt 0 ] || echo "⚠ 미적중 규칙: $kind|$glob"
 }
+# WHY: d| 규칙(줄 삭제)은 앞 줄 쉼표를 남겨 model · effortLevel 이 맨 끝이면 JSON 이 깨졌다(2026-12-25 감사) → 커밋 필터와 같은 코드로 뺀다.
+# NEVER: 이 단계를 d|·r| 규칙 뒤로 옮기지 않는다. 필터는 JSON 으로 읽히는 입력만 고친다(scripts/settings_clean_filter.py).
+if [ -f "$STAGE/settings.json" ]; then
+  [ -f "$KEY_FILTER" ] || { echo "ERROR: model · effortLevel 을 빼는 필터가 없습니다: $KEY_FILTER" >&2; exit 2; }
+  python3 -I "$KEY_FILTER" < "$STAGE/settings.json" > "$STAGE/settings.json.tmp" \
+    || { echo "ERROR: model · effortLevel 필터 실행에 실패했습니다: $KEY_FILTER" >&2; exit 2; }
+  mv "$STAGE/settings.json.tmp" "$STAGE/settings.json"
+  # WHY: 필터는 못 고치는 입력을 그대로 통과시키므로 결과를 따로 본다(scripts/settings_clean_filter.py).
+  # NEVER: JSON 하나로 못 읽은 파일을 문법 게이트에 넘기지 않는다. jq empty 는 값을 이어 붙인 글을 받아 키가 남은 채 exit 0 이 된다(2026-12-25 검수 재현).
+  # WHY: utf-8-sig · errors="replace" 는 jq 가 받는 BOM · 깨진 UTF-8 도 읽어 키를 확인한다(scripts/tests/test_public_export.py).
+  KEY_RC=0
+  python3 -I -c '
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8-sig", errors="replace"))
+except (ValueError, RecursionError):
+    sys.exit(3)
+sys.exit(1 if isinstance(data, dict) and {"model", "effortLevel"} & data.keys() else 0)
+' "$STAGE/settings.json" || KEY_RC=$?
+  case $KEY_RC in
+    0) ;;
+    1) echo "ERROR: settings.json 최상위에 model · effortLevel 이 남았습니다(한 줄 값이 아니면 필터가 못 뺍니다) — 발행하지 않습니다." >&2; exit 2 ;;
+    *) echo "ERROR: settings.json 을 JSON 하나로 읽지 못해 키가 빠졌는지 확인할 수 없음" >&2; exit 2 ;;
+  esac
+fi
 for kind in d r; do
   if [ "$kind" = d ]; then rules=("${DELS[@]:-}"); else rules=("${RSUBS[@]:-}"); fi
   for v in "${rules[@]}"; do

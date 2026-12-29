@@ -531,7 +531,9 @@ async function watchReview($) {
 }
 
 // REF: 피드백 계열(intent/2026-12-08-monthly-feedback-review.md 개정 1 개-3 · 개-5). 등록부는 scripts/feedback_family.py 로만 읽고, 물음 차례 · 글은 band/feedback.js 가 정한다.
-// WHY: 5초 다시 그리기마다 프로세스를 띄우지 않는다. 등록부와 후보 대장의 수정 시각 · 크기가 바뀌었거나 600000ms(10분)가 지났을 때만 status 를 다시 부른다(월간 검토 칸과 같은 방식).
+// WHY: 5초 다시 그리기마다 프로세스를 띄우지 않는다. 등록부 · 후보 대장 · 원인 표의 수정 시각 · 크기가 바뀌었거나 600000ms(10분)가 지났을 때만 status 를 다시 부른다(월간 검토 칸과 같은 방식).
+//   원인 표가 드는 까닭: 원인의 횟수가 그 표에만 있어 표를 고치면 물을 차례가 바뀐다(docs/superpowers/plans/2026-12-24-feedback-fires-per-cause.md 3.5).
+// NEVER: 등록부의 서명을 맨 앞에서 옮기지 않는다. 등록부가 없는지를 서명의 첫 글자로 본다.
 let families = null
 let famSig = ''
 let famAt = 0
@@ -545,7 +547,7 @@ async function runFamily($, args) {
 }
 
 async function loadFamilies($, force = false) {
-  const sig = (await statSig($, HARNESS + '/_evolve/feedback-families.json')) + '|' + (await statSig($, HARNESS + '/_evolve/candidates.tsv'))
+  const sig = (await statSig($, HARNESS + '/_evolve/feedback-families.json')) + '|' + (await statSig($, HARNESS + '/_evolve/candidates.tsv')) + '|' + (await statSig($, HARNESS + '/knowledge/harness/feedback-causes.md'))
   const now = await nowMs($)
   if (!force && sig === famSig && now - famAt < REVIEW_RELOAD_MS) return
   famSig = sig
@@ -588,7 +590,7 @@ async function loadCauses($) {
 }
 
 async function watchFamily($) {
-  if (famBusy || !families || families.askDue < 1) return
+  if (famBusy || !families || !(families.askDue + families.signalDue > 0)) return
   const now = await nowMs($)
   if (now - famTryAt < REVIEW_TRY_MS) return
   const sessions = server && Array.isArray(server.sessions) ? sessionsNow() : null
@@ -602,7 +604,7 @@ async function watchFamily($) {
       let r = null
       try { r = await $.process.run(['timeout', '4', 'python3', '-I', HARNESS + '/scripts/feedback_review.py', 'family-claim', selfSid]) } catch { r = null }
       const text = r && r.exitCode === 0 ? askLine(parseClaim(r.stdout)) : null
-      // NEVER: 맡지 못했거나(exit 3 · 실패) 글 꼴이 틀리면 세션에 아무것도 넣지 않는다. 물음 글은 계열 id · 배수만 담고 세션이 쓴 글은 싣지 않는다.
+      // NEVER: 맡지 못했거나(exit 3 · 실패) 글 꼴이 틀리면 세션에 아무것도 넣지 않는다. 넣는 글은 계열 id · 원인 번호 · 수만 담고 세션이 쓴 글은 싣지 않는다.
       if (text) void $.prompt.submit({ text })
       await loadFamilies($, true)
     } catch {

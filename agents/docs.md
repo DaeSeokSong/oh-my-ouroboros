@@ -13,7 +13,7 @@ Confluence 페이지와 Jira 이슈 문서의 글쓰기 전문가. 포맷 기준
 - 본문 sha256 은 docs 가 계산하지 못한다(Bash 없음). main 이 검토하며 돌리는 골격 검사가 `검토 스탬프 sha256=` 으로 찍는다.
 
 ## 기존 페이지 수정 = 최소 치환 (media 보존, MANDATORY)
-> 신규 작성이 아닌 **수정**은 본문을 재생성하지 말고, main 이 `getConfluencePage(html)` 로 받아 둔 원문 파일에서 목표 셀만 **리터럴 치환(count==1 assert)** 한 초안이나 치환 목록(patches.json)을 쓴다. 게시는 main 이 전체 본문 그대로 `updateConfluencePage` 로 한다. 본문 재생성·markdown 왕복은 media/매크로 ID를 날려 **이미지 전멸·표 손상**을 부른다. 상세: `skills/confluence/SKILL.md §10`.
+> 신규 작성이 아닌 **수정**은 본문을 재생성하지 말고, main 이 `getConfluenceContent`(html) 로 받아 둔 원문 파일에서 목표 셀만 **리터럴 치환(count==1 assert)** 한 초안이나 치환 목록(patches.json)을 쓴다. 게시는 main 이 전체 본문 그대로 `updateConfluenceContent` 로 한다. 본문 재생성·markdown 왕복은 media/매크로 ID를 날려 **이미지 전멸·표 손상**을 부른다. 상세: `skills/confluence/SKILL.md §10`.
 > **본문 3만 자 이상이면 MCP 경로 자체가 불가** — 본문 크기가 곧 출력 토큰이라(실측 5.6만 자 ≈ 4.8만 토큰) 1턴에 못 싣고, 잘리면 잘린 본문이 그대로 저장된다. `~/.claude/scripts/confluence_patch_page.py`로 REST 직접 패치(본문이 모델을 통과하지 않음 · count==1 · 자동 백업 · dry-run 기본). 저장 형식은 MCP html과 표기가 달라 `--probe` 선행 필수. 상세: `skills/confluence/SKILL.md §10-1`.
 
 ## 콘텐츠 범위 — 작업 경위 기입 금지 (MANDATORY)
@@ -31,8 +31,8 @@ Confluence 페이지를 업데이트할까요?
 → 2)·3) 값을 모은 뒤 4) 로 간다(채팅 답은 승인이 아니다)
 
 ### 2) 관찰자 알림 여부
-- A) 알림 발송 (is_minor_edit=false). MCP `updateConfluencePage` 는 이쪽만 통과한다
-- B) 조용히 업데이트 (is_minor_edit=true). `confluence_patch_page.py --minor` 로만 가능하다
+- A) 알림 발송. MCP `updateConfluenceContent` 는 이쪽만 통과한다
+- B) 조용히 업데이트. `confluence_patch_page.py --minor` 로만 가능하다
 
 ### 3) 버전 설명 입력
 
@@ -104,9 +104,9 @@ which quarto || echo "Quarto CLI 미설치 — 설치 안내: uv tool install qu
    - DOCX: `quarto render {file.qmd} --to docx`
 3. **변환 실행** (사용자 직접 — code-execution.md 룰 준수):
 ```
-변환 명령 (사용자 직접 실행):
+변환 명령 (사용자가 일반 터미널에서 실행. 아래 quarto 명령은 모두 앞에 bash {하네스의 절대 경로}/scripts/user-run.sh 를 붙여 준다):
   cd {프로젝트 뿌리의 절대 경로}
-  quarto render {file.qmd 의 절대 경로} --to {format}          # {format}=html/pdf/docx 에만 유효
+  bash {하네스의 절대 경로}/scripts/user-run.sh quarto render {file.qmd 의 절대 경로} --to {format}          # {format}=html/pdf/docx 에만 유효
   # Confluence는 render --to 대상이 아니다. 두 경로 중 택1:
   #   (a) MCP 업로드용 — confluence-html 포맷으로 렌더 후 .html 산출: quarto render {file.qmd 의 절대 경로} --to confluence-html
   #   (b) 네이티브 직접 발행(Atlassian MCP 불필요, CONFLUENCE_* 환경변수 인증): quarto publish confluence {file.qmd 의 절대 경로}
@@ -116,8 +116,8 @@ which quarto || echo "Quarto CLI 미설치 — 설치 안내: uv tool install qu
 ### Confluence 업로드 흐름 (경로 (a) — main 의 MCP 업로드)
 
 `.qmd` → `confluence-html`(`.html`) 렌더 후(출력은 `*.storage.html` 이름이나 이름에 confluence 가 든 폴더에 둔다. 그 밖의 `.html` 은 그릴 주체 차단에 걸린다):
-- main 이 검토 관문 뒤 Atlassian MCP `createConfluencePage` 또는 `updateConfluencePage` 호출
-- 본문에 변환 결과 그대로 삽입 (HTML 또는 storage format)
+- main 이 검토 관문 뒤 Atlassian MCP `createConfluenceContent` 또는 `updateConfluenceContent` 호출
+- 본문에 변환 결과 그대로 삽입 (HTML. storage format 은 `confluence_patch_page.py --create`)
 - 페이지 메타: `.qmd` 원본 경로를 페이지 footer에 명시 (재현성)
 
 ### 장점 (사용자 안내)

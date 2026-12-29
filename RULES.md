@@ -9,8 +9,8 @@ Rules are split into two tiers: **eager** (always loaded) and **lazy** (on-deman
 Context is finite. Loading every rule on every turn wastes ~30–50K tokens per session.
 
 ```
-rules/       ← 5 files, always loaded (CLAUDE.md + rules/*.md = 74,488B (2026-11-12 실측) — 예산 75,000B, 초과는 경고만)
-rules-lazy/  ← 53 files, loaded only when triggered
+rules/       ← 5 files, always loaded (CLAUDE.md + rules/*.md = 74,049B (2026-12-29 실측) — 예산 75,000B, 초과는 경고만)
+rules-lazy/  ← 56 files, loaded only when triggered
 ```
 
 A lazy rule loads only when its trigger condition fires within the current turn. After loading, it applies for that turn and is not re-loaded unless triggered again.
@@ -41,7 +41,7 @@ Three principles sit above individual rule files and gate every turn. Their full
 | `mem0-auto.md` | Always | Mem0 triggers are automatic — no user prompt needed | §1 metadata, §2 trigger table T01~T41, infer default (§1.1) |
 | `model-assignment.md` | Always | Non-Opus work → subagent by default | §1 Opus conditions, §2 Sonnet, §3 Haiku, §4 delegation rules |
 | `prompt-routing.md` | Always | Clarify before execute | Step 0~3: CLAUDE.md check, ground truth, clarification, model dispatch |
-| `code-execution.md` | Always | Write to file; user runs | Execution prohibition, auto-allow (read-only), closed list of 7 AI-execution exceptions |
+| `code-execution.md` | Always | Write to file; user runs | Execution prohibition, auto-allow (read-only), closed list of 8 AI-execution exceptions |
 
 ### `agent-routing.md`
 Defines all 12 agents, routing priority table (25 rows, 0.5–10), TeamCreate duplicate guard, SKILL_DEPTH propagation protocol, and `/discuss` recursion exception.
@@ -53,10 +53,10 @@ T01~T41 auto-triggers covering decision capture, compact backup, session restore
 Opus handles math, biology, architecture, cross-module deps, complex debug, and user consensus. Sonnet handles code implementation, docs, git. Haiku handles file search, simple edits, format conversion, test execution.
 
 ### `prompt-routing.md`
-Step 0: CLAUDE.md check. Step 0.5: Continuation ground truth. Step 1: Clarification (8 ambiguity patterns). Step 1.5: Model dispatch with pre-report. Step 1.7: Repeat-pattern preprocessing skip.
+Step 0: CLAUDE.md check. Step 0.5: Continuation ground truth. Step 1: Clarification (7 ambiguity patterns). Step 1.5: Model dispatch with pre-report. Step 1.7: Repeat-pattern preprocessing skip.
 
 ### `code-execution.md`
-Code → file → user runs. Read-only commands auto-allowed. AI-executable exceptions are the closed list (7 kinds) in `rules/code-execution.md`.
+Code → file → user runs. Read-only commands auto-allowed. AI-executable exceptions are the closed list (8 kinds) in `rules/code-execution.md`.
 
 ---
 
@@ -91,7 +91,7 @@ Code → file → user runs. Read-only commands auto-allowed. AI-executable exce
 | `security-scan-gate.md` | claude-security 플러그인 스캔 직전 (매회) | 깊이(Instant~max)·범위 선택 게이트 — max=754k+ 토큰 실사용 근거, 최초 실행 플랜 검증 절차 |
 | `notification-turn-reduction.md` | 알림 턴 처리 방침·보고 1회 규칙 근거 확인 시 | 프롬프트1회·알림 턴 감축의 근거·경위·실측 원문 (agent-routing 해당 § 상세) |
 | `knowledge-capture.md` | 대화 중 재사용 가능 지식 확정 시 (CLAUDE.md 10.5) | knowledge/<프로젝트>/ 노트 즉시 작성 → 일간 빌드가 온톨로지 편입 — 트리거·스키마·중복 방지 |
-| `agent-eval.md` | 재작업·부정 피드백·qa FAIL 신호 시 | T41 약점 축적 — 동일 약점 3회+ 시 agents 개선, 조정 2회 무효 시 구조 전환 게이트 |
+| `agent-eval.md` | 재작업·부정 피드백·qa FAIL 신호 시 | T41 약점 축적 — 같은 원인 3건+ 시 개선, 조정 2회 무효 시 구조 전환 게이트 |
 | `agent-personas.md` | 페르소나·비판 모드 커스터마이즈 시 | 페르소나 카탈로그 10종 × 3 (citation-verifier 는 자체 5모드) + 4 비판 모드 |
 | `doc-format-registry.md` | 프로젝트 관련 문서 작성·수정 전 (Confluence·연구 기록 등) | 프로젝트별 문서 양식 단일 인덱스 + 필수 조회 게이트 + 미등록 부트스트랩 |
 | `citation-verification-log.md` | 논문 검증 완료 후 기록 시 | 2층 저장(T21 요약+상세 로그) — 저장 주체는 main, verifier는 payload 반환만 |

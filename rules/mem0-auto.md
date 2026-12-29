@@ -76,7 +76,7 @@
 | T38 | 음성 결과 확정 시 (fix-then-retest 후에도 음성) / 인프라 실패 확정 시 | add | experiment or code_pattern | failure-analysis | T10 직후 실행 (형식: templates T38) |
 | T39 | 양성 결과 확정 시 (gate 기준 충족) | add | experiment | success-analysis | T10 직후 실행 (형식: templates T39) |
 | T11 | experiment Stage A 전 | search ×4 | experiment → paper → decision → discuss 순차 | — | — |
-| T12 | 사용자 교정 감지 ("이렇게 하지 마", "앞으로는") | add + search | feedback | learner | 저장 후 검색 → **3회+** 발견 시 `/learn-from-feedback` 자동 트리거 (룰 후보 제안). 이 자동 트리거는 스킬 자동 제안 「질문 먼저」의 명시 예외다(`/solve`와 같은 급). 훅 기록: templates T12 |
+| T12 | 사용자 교정 감지 ("이렇게 하지 마", "앞으로는") | add + search | feedback | learner | 되풀이 횟수로 하는 제안은 계열이 3의 배수에 닿은 물음과 월간 보고에서만 한다(`skills/learn-from-feedback/SKILL.md`). 1회에도 제안하는 때는 `rules-lazy/learner.md` 트리거 표. 훅 기록: templates T12 |
 | T40 | 반복 패턴 3회+ (SessionStart pattern-detect 주입) | add + search | feedback | pattern-detect | 일간 보고 없음(계열 3의 배수 물음 · 월간 보고). 후보 기록 훅: templates T40 |
 | T41 | 에이전트 작업 실패·재작업 신호 (`rules-lazy/agent-eval.md` §1) | add + search | code_pattern | agent-eval | 기록 명령·계수: templates T41 |
 

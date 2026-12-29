@@ -2,7 +2,7 @@
 // 세그먼트 = { text, tone }. tone: label base run runBold ok ask warn hot no noBadge workBadge srvBadge sep dim self btn (view.js 가 팔레트 색으로 바꾼다).
 // 규칙의 정본: intent/2026-10-15-harness-mods.md 개정 5·6-3·7, 시안 .scratch/0a1b2c3d/band_design/design.md 최종본.
 // REF: knowledge/harness/code-history/mods__harness-mod__hooks__band__model.js.md
-import { ASK_STEP, CAUSE_AGAIN, nextChecks } from './feedback.js'
+import { ASK_STEP, CAUSE_AGAIN, nextCauses } from './feedback.js'
 import { maskText } from './mask.js'
 import { paperGroups } from './papers.js'
 import { cellWidth, clip, lineWidth, splitAt } from './width.js'
@@ -17,7 +17,7 @@ export const TOGGLE_RESERVE = 9    // WHY: «상세 ▸»(칩 8) + 앞 간격 1.
 export const BTN_RESERVE = NEWS_RESERVE + MOBILE_RESERVE + MASK_RESERVE + TOGGLE_RESERVE
 export const DETAIL_BTN_RESERVE = MOBILE_RESERVE + MASK_RESERVE + 9 + TOGGLE_RESERVE // WHY: 펼친 보기 첫 줄 오른쪽 전체(뉴스 제외): 모바일 · 마스킹 · «크게 ⇱»(칩 8)+1 · «접기 ▾»(8) + 앞 간격 1. 오른쪽 반이 모자라면 detailButtons 가 줄인다
 export const MIN_RESERVE = TOGGLE_RESERVE
-export const CAUSE_ROWS = 12       // WHY: 펼친 피드백 보기의 원인은 모인 것과 두 번 난 것을 합쳐 12개까지, 나머지는 «외 N개» 한 줄이다(2026-12-23 계획 확인, intent/2026-12-23-band-cause-view.md 6절). 문장을 가리고 자르는 일도 이 12개에만 한다
+export const CAUSE_ROWS = 12       // WHY: 펼친 피드백 보기의 원인은 모인 것과 두 번 난 것을 합쳐 12개까지, 나머지는 «외 N개» 한 줄이다(2026-12-23 계획 확인, intent/2026-12-23-band-cause-view.md 6절). 문장을 가리고 자르는 일도 이 12개와 맨 아래 줄의 다음 물음 셋에만 한다
 export const FEED_MAX = 10         // WHY: 원인 표가 없거나 못 읽었을 때의 펼친 피드백 보기는 계열 10개까지 보이고(작게는 계열당 요약 · 예시 두 줄이라 줄 20, «크게» 는 긴 글을 펴서 그보다 많을 수 있다) 나머지는 «외 N계열» 한 줄로 줄인다. 더 많은 줄은 띠의 높이 · 스크롤 규칙(windowBand)이 맡는다
 const FEED_TEXT = 160              // WHY: 피드백 보기의 글 칸 하나는 한 줄이다(2026-12-08 개정 1 개-5). 넓은 터미널(약 160열)에서도 한 칸 글이 한 줄을 넘지 않을 만큼만 남기고, 줄 폭 맞춤은 clip 이 다시 한다(«상세 + 크게» 는 spreadRow 가 같은 160자를 여러 줄로 편다)
 const MIN_WORK = 14
@@ -618,17 +618,15 @@ export function feedbackRows(fb, maskOn, width, spread = false) {
   if (rest > 0) rows.push(clip([S('  '), S(`외 ${rest}계열`, 'dim')], width))
   return rows
 }
-// WHY: 지금 볼 차례인 계열의 수는 askDue 로 센다. status 의 계열 배열은 100개에서 잘려 온다(scripts/feedback_family.py STATUS_MAX). 이름이 길어 줄이 잘려도 그 수가 남도록 이름보다 앞에 둔다.
-function familyLine(fb, maskOn) {
+// REF: 맨 아래 한 줄의 칸과 글자는 docs/superpowers/plans/2026-12-24-feedback-fires-per-cause.md 2.3 · 3.4 가 정한다. 역할과 축의 합계는 싣지 않는다.
+// WHY: 지금 볼 차례(사용자에게 묻는 원인 · 계열의 수)는 askDue 로 센다. status 의 계열 배열은 100개에서 잘려 온다(scripts/feedback_family.py STATUS_MAX). 원인 문장이 길어 줄이 잘려도 수가 남도록 문장보다 앞에 둔다.
+function familyLine(causes, fb, maskOn) {
   if (!fb) return [S('피드백 계열 없음', 'dim')]
-  const fresh = fb.families.reduce((n, f) => n + Math.max(0, f.count - f.asked), 0)
-  const name = f => [f.title, f.text, f.id].map(v => feedText(v, maskOn).trim()).find(Boolean) || '이름 없음'
-  const next = nextChecks(fb.families).map(({ f, left }) => `${left}건 뒤 ${name(f)}`)
-  return joinSegs([[S(`계열 ${fb.total}`)], ...(fb.askDue ? [[S(`지금 볼 차례 ${fb.askDue}`, 'warn')]] : []),
-    ...(fb.total ? [[S(`새로 쌓인 ${fresh}건${fb.total > fb.families.length ? ' 이상' : ''}`)]] : []), ...(fb.unassigned ? [[S(`계열 밖 ${fb.unassigned}건`)]] : []),
-    ...(next.length ? [[S(`다음 확인: ${next.join(' · ')}`, 'dim')]] : [])], () => S(' · ', 'dim'))
+  const next = nextCauses(causes, fb.families).map(({ c, left }) => `${left}건 뒤 ${c.id} ${feedText(c.sentence, maskOn)}`)
+  return joinSegs([...(fb.askDue ? [[S(`지금 볼 차례 ${fb.askDue}`, 'warn')]] : []), [S(`원인을 안 붙인 새 실패 ${fb.unattached}건`)],
+    ...(fb.unassigned ? [[S(`계열 밖 ${fb.unassigned}건`)]] : []), ...(next.length ? [[S(`다음 물음: ${next.join(' · ')}`, 'dim')]] : [])], () => S(' · ', 'dim'))
 }
-// REF: 원인을 먼저, 계열은 맨 아래 한 줄(2026-12-23 결정, intent/2026-12-23-band-cause-view.md 2절). causes 는 band/feedback.js parseCauses 의 값이다.
+// REF: 원인을 먼저, 남은 일과 다음 물음은 맨 아래 한 줄(2026-12-23 결정, intent/2026-12-23-band-cause-view.md 2절). causes 는 band/feedback.js parseCauses 의 값이다.
 // NEVER: 노란색(warn · ask)을 «되풀이됨» 과 «지금 볼 차례» 밖에 쓰지 않는다(같은 의뢰서 성공 기준 4).
 export function causeRows(causes, fb, maskOn, width, spread = false) {
   const all = [...causes.gathered, ...causes.twice], shown = all.slice(0, CAUSE_ROWS)
@@ -638,7 +636,7 @@ export function causeRows(causes, fb, maskOn, width, spread = false) {
     [S(feedText(c.sentence, maskOn))], width, spread))
   if (all.length > shown.length) rows.push(clip([S('  '), S(`외 ${all.length - shown.length}개`, 'dim')], width))
   if (causes.bad) rows.push(clip([S('  '), S(`원인 표에서 못 읽은 줄 ${causes.bad}`, 'hot')], width))
-  return fb && fb.broken ? rows : [...rows, ...feedLines([S('  ')], familyLine(fb, maskOn), width, spread)]
+  return fb && fb.broken ? rows : [...rows, ...feedLines([S('  ')], familyLine(causes, fb, maskOn), width, spread)]
 }
 // WHY: 피드백 보기(켬)의 버튼 사다리(2026-12-08 1차 검수 차단 D). 뉴스 · 모바일만 빼고 📝 · 마스킹 · 상세는 남긴다. 그래도 안 들어가는 폭에서만 📝 · 상세 둘이다.
 //   📝 칩은 되돌아갈 길이라 어느 폭에서도 빼지 않는다. 놓는 차례는 📝 · 뉴스 · 모바일 · 마스킹 · 크게 · 접기다

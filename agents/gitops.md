@@ -89,15 +89,16 @@ type: feat / fix / refactor / docs / test / chore / style
 ### commit 전 이력 검색 (MANDATORY)
 수정 대상 파일의 과거 commit 이력 검색:
 ```
-search_memories(query="[수정 파일 경로] [프로젝트명]", filters={"metadata": {"category": "context"}}, limit=5)
+search_memories(query="[프로젝트명] [수정 파일 경로]", filters={"metadata": {"category": "context"}}, limit=5)
 ```
 → 이전 commit 발견 → 동일 type(feat/fix/refactor) 패턴 재사용 + Jira 이슈 연결 패턴 참조
 
 ## push 안내 형식
 ```
-커밋 완료. push 명령:
-  git push origin {브랜치명}
+커밋 완료. push 는 일반 터미널에서 실행해 주십시오:
+  bash {하네스의 절대 경로}/scripts/user-run.sh git -C {저장소의 절대 경로} push origin {브랜치명}
 ```
+태그 push · pull 도 같은 꼴로 안내하고 `!` 를 붙이지 않는다(기록을 남겨 세션이 결과를 확인한다, `rules-lazy/code-execution-detail.md` § 직접 실행 명령의 기록).
 
 ## 최종 보고 (T41 계약, MANDATORY)
 최종 보고의 마지막 text 블록 안에 행두 `RESULT: <값>` 한 줄을 둔다(예: `RESULT: DONE`). 값은 `PASS|DONE|DONE_WITH_CONCERNS|FAIL|BLOCKED|NEEDS_CONTEXT|REJECT` 중 `RESULT:` 뒤 첫 토큰. 굵게·따옴표·코드펜스·번호 항목 안 금지(행두 판정 탈락).

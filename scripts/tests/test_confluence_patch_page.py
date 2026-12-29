@@ -228,7 +228,13 @@ def server(tmp_path, monkeypatch):
              "100": {"title": "부모A", "spaceId": "S1", "parentId": None, "version": 1, "body": ""},
              "200": {"title": "부모B", "spaceId": "S1", "parentId": None, "version": 1, "body": ""},
              "300": {"title": "다른 공간", "spaceId": "S2", "parentId": None, "version": 1, "body": ""}}
-    st = {"pages": pages, "puts": [], "calls": [], "honor_parent": True, "keep_parent_on_title": True}
+    st = {"pages": pages, "puts": [], "calls": [], "honor_parent": True, "keep_parent_on_title": True,
+          "folders": {"600": {"title": "폴더A", "spaceId": "S1", "status": "current"},
+                      "601": {"title": "다른 공간 폴더", "spaceId": "S2", "status": "current"},
+                      "602": {"title": "지운 폴더", "spaceId": "S1", "status": "trashed"},
+                      "603": {"title": "공간 모를 폴더", "spaceId": None, "status": "current"},
+                      "604": {"title": "상태 모를 폴더", "spaceId": "S1", "status": None}}}
+    monkeypatch.setattr(cpp, "get_folder_info", lambda fid: st["folders"].get(fid))
 
     def get_page(pid):
         p = pages[pid]
@@ -438,7 +444,13 @@ def creator(tmp_path, monkeypatch):
     pages = {"100": {"title": "부모A", "spaceId": "77", "parentId": None, "version": 1, "body": ""},
              "300": {"title": "다른 공간", "spaceId": "88", "parentId": None, "version": 1, "body": ""},
              "400": {"title": "공간 모름", "spaceId": None, "parentId": None, "version": 1, "body": ""}}
-    st = {"pages": pages, "posts": [], "calls": [], "server_title": None, "server_body_suffix": ""}
+    st = {"pages": pages, "posts": [], "calls": [], "server_title": None, "server_body_suffix": "",
+          "folders": {"600": {"title": "폴더A", "spaceId": "77", "status": "current"},
+                      "601": {"title": "다른 공간 폴더", "spaceId": "88", "status": "current"},
+                      "602": {"title": "지운 폴더", "spaceId": "77", "status": "trashed"},
+                      "603": {"title": "공간 모를 폴더", "spaceId": None, "status": "current"},
+                      "604": {"title": "상태 모를 폴더", "spaceId": "77", "status": None}}}
+    monkeypatch.setattr(cpp, "get_folder_info", lambda fid: st["folders"].get(fid))
 
     def get_page_info(pid, with_body=False):
         p = pages.get(str(pid))
@@ -673,3 +685,98 @@ def test_create_body_hash_difference_only_warns(creator, capsys):
     creator["server_body_suffix"] = " "
     creator["run"]()
     assert "★경고: 재조회 본문이 파일과 다름" in capsys.readouterr().out
+
+
+FOLDER_BASE = ("--space", "77", "--parent", "600", "--title", "새 페이지")
+BAD_FOLDERS = [("601", "다른 공간"), ("602", "current 가 아니다(status trashed)"), ("603", "공간을 확인할 수 없어"),
+               ("604", "current 가 아니다(status 없음)"), ("699", "조회 실패")]
+
+
+def test_create_under_folder_runs_every_gate_then_posts_the_folder_id(creator, capsys):
+    creator["approve"](parent="600")
+    creator["run"](base=FOLDER_BASE)
+    assert creator["posts"] == [{"space": "77", "parent": "600", "title": "새 페이지", "body": CREATE_BODY}]
+    assert creator["calls"] == ["style", ("review", "새 페이지"), "skeleton"]
+    assert "부모: 600(폴더A)" in capsys.readouterr().out
+    creator["posts"].clear()
+    assert "이미" in _create_stops(creator, base=FOLDER_BASE)
+
+
+def test_create_under_folder_without_approval_stops(creator):
+    creator["approve"](parent="100")
+    assert "AskUserQuestion" in _create_stops(creator, base=FOLDER_BASE)
+
+
+@pytest.mark.parametrize("which", ["style", "review", "skeleton"])
+def test_create_under_folder_body_check_blocks_without_consuming(creator, monkeypatch, which):
+    creator["approve"](parent="600")
+    if which == "style":
+        monkeypatch.setattr(ksc, "report", lambda *a, **k: 1)
+    elif which == "review":
+        monkeypatch.setattr(crg, "scan", lambda text: ["토큰 꼴 (3행)"])
+    else:
+        monkeypatch.setattr(cpp, "_skeleton_stamp_ok", lambda body: False)
+    _create_stops(creator, base=FOLDER_BASE)
+    assert not creator["ledger"].exists()
+
+
+@pytest.mark.parametrize("parent, hint", BAD_FOLDERS)
+def test_create_bad_folder_stops_before_the_approval(creator, parent, hint):
+    creator["approve"](parent=parent)
+    assert hint in _create_stops(creator, base=("--space", "77", "--parent", parent, "--title", "새 페이지"))
+    assert not creator["ledger"].exists()
+
+
+def test_change_parent_to_folder_and_back_to_page(server, capsys):
+    server["approve"](parent="600")
+    server["run"]("--parent", "600")
+    assert server["puts"][-1]["parent_id"] == "600" and "100(부모A) → 600(폴더A)" in capsys.readouterr().out
+    server["approve"](parent="200")
+    server["run"]("--parent", "200")
+    assert server["puts"][-1]["parent_id"] == "200" and "600(폴더A) → 200(부모B)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("parent, hint", BAD_FOLDERS)
+def test_change_parent_to_bad_folder_stops_before_the_approval(server, parent, hint):
+    server["approve"](parent=parent)
+    assert hint in _stops(server, "--parent", parent)
+    assert not server["ledger"].exists()
+
+
+def test_change_title_works_when_the_current_folder_is_not_current(server, capsys):
+    server["pages"]["9"]["parentId"] = "602"
+    server["approve"](title="새 이름")
+    server["run"]("--title", "새 이름")
+    assert server["puts"][0]["parent_id"] is None and "그대로 602(지운 폴더)" in capsys.readouterr().out
+
+
+FOLDER_JSON = {"id": "600", "type": "folder", "status": "current", "title": "폴더A", "spaceId": 77, "parentId": "5", "parentType": "page",
+               "position": 1, "authorId": "a", "ownerId": "a", "createdAt": "2026-12-25T00:00:00Z", "version": {"number": 1}}
+
+
+@pytest.mark.parametrize("page_code, folder_code, want", [
+    (404, 200, {"title": "폴더A", "spaceId": "77", "status": "current"}), (404, 404, None), (500, 403, None)])
+def test_parent_lookup_asks_pages_then_folders(monkeypatch, page_code, folder_code, want):
+    urls = []
+
+    def get(url, **k):
+        urls.append(url)
+        return _Resp(folder_code, data=FOLDER_JSON) if "/folders/" in url else _Resp(page_code)
+    monkeypatch.setattr(cpp, "SITE", "https://a.atlassian.net")
+    monkeypatch.setattr(cpp, "auth", lambda: ("u", "fake"))
+    monkeypatch.setattr(cpp.requests, "get", get)
+    assert cpp.get_parent_info("600") == want
+    assert urls == ["https://a.atlassian.net/wiki/api/v2/pages/600", "https://a.atlassian.net/wiki/api/v2/folders/600"]
+
+
+def test_parent_lookup_stops_at_a_found_page(monkeypatch):
+    monkeypatch.setattr(cpp, "get_page_info", lambda pid: {"title": "부모A"})
+    monkeypatch.setattr(cpp, "get_folder_info", lambda fid: pytest.fail("a found page must not be asked again as a folder"))
+    assert cpp.get_parent_info("100") == {"title": "부모A"}
+
+
+def test_target_page_is_never_looked_up_as_a_folder(server, monkeypatch):
+    del server["pages"]["9"]
+    server["folders"]["9"] = {"title": "폴더", "spaceId": "S1", "status": "current"}
+    monkeypatch.setattr(cpp, "get_page", lambda pid: ("T", 3, BODY0))
+    assert "페이지 9 의 공간 · 부모 조회 실패" in _stops(server, "--title", "새 이름")

@@ -14,6 +14,7 @@
 #     -c 키/값의 변수 확장($HOME 표기 포함) / git 이 든 세그먼트의 ANSI-C 인용. config 의 읽기·해제 형태(--get·--list·--unset 등)는 통과.
 #   확장 검사(scripts/git_guard_ext.py, 맨 끝에서 호출): -c 허용 목록 · 같은 효과의 환경 변수 · 이력 삭제 하위 명령 · 커밋 안 된 경로의 복구 ·
 #     셸 페이로드 재귀 · 데이터 손실 · ref 삭제 · 프로그램 실행 계열. 목록과 근거 표는 git_guard_ext.py docstring 규칙 11. 판정 불가 · 실행 실패는 차단.
+#   다른 세션이 맡은 프로젝트에 하는 commit 도 확장 검사가 막는다(규칙 13, 2026-12-28). 이 규칙만은 판정 불가 · 실행 실패가 통과이고 승인 마커로 풀린다.
 # 승인 마커: 첫 줄 "# APPROVED"(정확 매칭) 또는 정확히 "# MOBILE-BANG"(2026-12-21, 모바일 «!» 글 승인). 마커 줄을 떼고 모든 검사를 돌린다.
 #   승인 출처 검사(APPROVED 의 인용 실재, MOBILE-BANG 의 조건 13개 · 1회용)는 이 훅이 아니라 같은 체인의 bash-write-check.sh 가 한다.
 #   deny 는 마커로 풀린다(하위 명령이 확정됐고 push · pull 이 아닌 차단, 확장 검사의 ok=True). deny_strict 는 안 풀린다(push · pull 과 그 계열,
@@ -21,6 +22,7 @@
 # 서브 에이전트: 훅 입력에 agent_id 가 있고 agent_type 이 gitops 가 아니면(비었거나 못 읽어도) commit·commit-tree·cherry-pick·revert·merge·rebase·am·
 #   update-ref·fast-import · HEAD 를 옮기는 reset · propagate-queue.sh 실행을 막는다(마커로도 안 풀림). SUBG · SUBR 는 세그먼트 머리의 git 만 보는
 #   좁은 정규식이고, 나머지 꼴은 git_guard_ext.py 규칙 12 가 막는다. main(agent_id 없음)·gitops 의 판정은 바꾸지 않는다.
+#   글에 git 없이 커밋하는 ontology_auto_commit.py 실행과 ontology-commit.sh --apply 도 막는다(2026-12-28). 변수 · 글롭으로 이름을 숨긴 꼴은 쫓지 않는다.
 # 한계: 이 파일의 정규식은 평문 명령과 셸 -c 페이로드만 본다($()·백틱·변수 간접 실행은 bash-write-check.sh 가 별도로 차단한다).
 #   확장 검사의 한계는 git_guard_ext.py docstring 을 본다. 확장 검사는 git 이 든 명령에 따옴표 밖 << 가 있으면(<<< 제외) 전부 차단한다
 #   (커밋 메시지는 git commit -F <파일>). 이미 core.hooksPath 가 설정된 저장소의 커밋, 이 저장소 밖에서 만든 설정(Write 로 심은 ~/.gitconfig 포함), 미리 정의된 git 별칭 · 셸 별칭 ·
@@ -44,6 +46,13 @@ INPUT=$(cat)
 CMD=$(echo "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
 [ -z "$CMD" ] && exit 0
 SUBAGENT=$(printf '%s' "$INPUT" | jq -r 'if ((.agent_id // "") | tostring) != "" and .agent_type != "gitops" then 1 else empty end' 2>/dev/null)
+AUTO_RE='(python[0-9.]*|uv[[:space:]]+run)([[:space:]]+-[^[:space:]]*)*[[:space:]]+([^[:space:]]*/)?ontology_auto_commit\.py[[:space:]]*($|[;&|)#]|[0-9]*[<>])|ontology-commit\.sh([^;&|]*[[:space:]])?--apply'
+# WHY: LC_ALL=C — with a multibyte locale 10,000 repeated names took 21 s in this grep and the hook limit is 10 s (measured 2026-12-28).
+if [ -n "$SUBAGENT" ] && printf '%s' "$CMD" | tr -d '"\047' | LC_ALL=C grep -qE "$AUTO_RE"; then
+    jq -cn --arg r "[git 차단] 서브 에이전트는 커밋하지 않습니다. 바꾼 파일 목록과 커밋 메시지 안을 main 에 돌려주십시오(커밋은 main 이나 gitops 가 합니다)." \
+        '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+    exit 0
+fi
 # WHY: 2026-11-24 security rounds 3-4 — each segment costs about 0.12 s here (25 `git log;` = 3.06 s, 100 = 12.6 s; at load average 33,
 #   40 = 5.0-5.3 s and 48 = 5.8-6.3 s) and the hook limit in settings.json is 10 s, so a subagent command naming git or propagate-queue
 #   (also when quotes, backslashes or newlines split the word) is denied before parsing above 4,000 characters, 36 separators (`;` `|`

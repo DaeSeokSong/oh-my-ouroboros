@@ -38,7 +38,7 @@ main 세션이 사용자에게 내는 응답에만 적용한다. subagent·teamm
 - 무언가를 바꾸는 요청에 적용한다. 파일 수정 · 커밋 · 실행 · 전송 · 에이전트 소집이 여기에 든다.
 - 팀 만들기(TeamCreate) · 작업 트리 들어가기와 나오기(EnterWorktree · ExitWorktree) · 예약 지우기(CronDelete)도 바꾸는 호출이다.
 - Artifact 의 바꾸는 동작(게시 · 삭제 · 고정 · 고정 해제 등)도 바꾸는 호출이다. Artifact 는 동작을 적지 않으면 게시로 본다. Artifact 조회(list · read · open · quickstart)는 바로 한다.
-- 확정 전 Bash(와 Monitor 의 명령)는 정확 일치 목록과 기록용 명령만 통과한다. 정확 일치는 앞뒤 공백만 뗀 명령 글 전체가 설정 `bash_exact` 의 문장과 글자까지 같은 것이다. 그 밖의 조회는 Read · Grep · Glob 도구로 하거나 확정을 받는다. 잘못 막힌 조회는 잘못된 막힘 흐름으로 사용자에게 물은 뒤 목록에 더한다(2026-11-11 사용자 확정, 명령을 풀어 읽는 판정이 검수 세 번 연속 새 틈을 냈다).
+- 확정 전 Bash(와 Monitor 의 명령)는 정확 일치 목록과 기록용 명령만 통과한다. 정확 일치는 앞뒤 공백만 뗀 명령 글 전체가 설정 `bash_exact` 의 문장과 글자까지 같은 것이다. 이 목록에서 상태를 바꾸는 것은 매니저 세션의 온톨로지 커밋 명령 하나뿐이다(2026-12-28 사용자 확정, `rules-lazy/code-graph.md` §7.1 «상시 허락»). 그 밖의 조회는 Read · Grep · Glob 도구로 하거나 확정을 받는다. 잘못 막힌 조회는 잘못된 막힘 흐름으로 사용자에게 물은 뒤 목록에 더한다(2026-11-11 사용자 확정, 명령을 풀어 읽는 판정이 검수 세 번 연속 새 틈을 냈다).
 - 목록에 없는 새 도구는 바꾸는 호출로 본다.
 - 읽기 · 조회 · 상태 확인은 계획 없이 바로 한다.
 - 계획 보고는 3줄 요약(원칙 3.5) 뒤에 온다. 3줄 요약은 그대로 둔다.
@@ -50,6 +50,7 @@ main 세션이 사용자에게 내는 응답에만 적용한다. subagent·teamm
 - 일반 양식(값 입력 · 승인 · 목록 고르기)의 답은 버튼 이름이 무엇이든 확정이 아니다. 일반 양식은 «확정:» 으로 시작하는 버튼 이름을 받지 않는다(2026-12-08 1차 검수 반송 결정).
 - 계획 확인 양식은 고른 계획이 하나 이상일 때만 확정 버튼이 눌린다. 체크를 뺀 계획은 진행하지 않는다. 훅은 계획 단위로 막지 못하므로 main 이 답의 계획 목록 줄에 남은 계획만 한다.
 - 계획 문서 · 의뢰서 같은 참고 문서는 계획 확인 양식의 안내 글(note)에 적지 않고 `refs` 로 넣는다(화면의 참고 문서 탭에 문서마다 경로와 무엇을 · 어떻게 · 왜 세 줄로 보인다. 2026-12-15 `intent/2026-12-08-decision-popup-tabs-form-screen.md` 개정 3).
+- 계획 확인 양식은 맨 위 칸 `prior`(«앞선 지시»)가 필수다. 이 계획과 관련된 사용자 원문을 찾아 « » 안에 그대로 옮기고, 찾아봐도 없으면 «없음» 으로 시작해 찾아본 곳을 적는다. 계획이 그 지시와 어긋나면 안내 글(note)에서 먼저 밝힌다. 찾는 곳 · 모바일 모드 처리: `rules-lazy/answer-detail.md` § 문제·선택지 보고 형식 «앞선 지시를 찾아 원문으로 옮긴다»(2026-12-25 사용자 결정).
 - 계획 확정 항목의 확정 선택지 이름은 `확정:` 으로 시작한다. 확정이 아닌 선택지에는 이 접두를 쓰지 않는다. «해석이 다름» 같은 선택지도 직접 입력이 없는 답이라서 접두로만 가른다.
 - 답에 직접 입력이 하나라도 섞이면 확정이 아니다. main 은 그 입력을 반영한 계획을 다시 올려 확정받는다.
 - 채팅의 «진행해» 는 확정이 아니다. 그 말을 받으면 확정 항목 하나를 띄운다.
@@ -79,7 +80,7 @@ main 세션이 사용자에게 내는 응답에만 적용한다. subagent·teamm
 
 ### 기록은 막지 않는다
 
-세션 작업 현황 파일 · 임시 폴더(`.scratch/` · `config/scratch-root`) · 메모리 폴더(`~/.claude/projects/<프로젝트>/memory/` 경로 꼴) · 결정 기록 파일(`rules-lazy/memory-write.md` 의 short-term `decisions.md`) · Mem0 기록(`add_memory` · `update_memory`) · 기록용 명령(감시 서명 `scripts/oversight-append.sh` · 피드백 계열 `scripts/feedback_family.py` · 띠의 논문 목록 `scripts/band_papers.py`, 경로로 바로 부르고 인자에 명령을 잇거나 바꿔 넣는 문자가 없을 때) 쓰기는 확정 전에도 된다. 경로 어디든 `.git` 요소가 있으면 기록용이 아니다.
+세션 작업 현황 파일 · 임시 폴더(`.scratch/` · `config/scratch-root`) · 메모리 폴더(`~/.claude/projects/<프로젝트>/memory/` 경로 꼴) · 결정 기록 파일(`rules-lazy/memory-write.md` 의 short-term `decisions.md`) · 외부 링크 검토 대장(`knowledge/harness/external-link-review-ledger.md` 한 파일, `skills/link-review/SKILL.md`) · 피드백 원인 표와 평가 과제 대기 목록(`knowledge/harness/feedback-causes.md` · `_evolve/spec-eval/waiting.tsv` 두 파일, `skills/learn-from-feedback/SKILL.md` § 원인 붙이기) · Mem0 기록(`add_memory` · `update_memory`) · 기록용 명령(감시 서명 `scripts/oversight-append.sh` · 피드백 계열 `scripts/feedback_family.py` · 띠의 논문 목록 `scripts/band_papers.py`, 경로로 바로 부르고 인자에 명령을 잇거나 바꿔 넣는 문자가 없을 때) 쓰기는 확정 전에도 된다. 경로 어디든 `.git` 요소가 있으면 기록용이 아니다.
 
 ### 전환
 

@@ -1,10 +1,11 @@
 """public-publish-push.sh 회귀 테스트 (임시 HOME 의 가짜 하네스 저장소 · 임시 bare 가짜 원격 — 실제 하네스 · 공개 미러 · 네트워크는 건드리지 않는다).
 
 실행: uv run --with pytest python -m pytest scripts/tests/test_public_publish_push.py -q
-REF: intent/2026-10-23-public-mirror-refresh.md 개정 3
+REF: intent/2026-10-23-public-mirror-refresh.md 개정 3 · 개정 4
 """
 import glob
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -171,7 +172,13 @@ def test_long_new_line_list_is_cut_with_remaining_count(px):
     (px.h / "docs/many.md").write_text("".join(f"SCANWORD {i}\n" for i in range(40)))
     px.commit()
     r = px.run(str(px.target), answer="n\n")
-    assert r.returncode == 1 and "… 외 10" in r.stdout and "docs/many.md:30" in r.stdout and "docs/many.md:31" not in r.stdout
+    assert r.returncode == 1 and "… 외" not in r.stdout
+    assert all(f"docs/many.md:{i}\n" in r.stdout for i in range(1, 41))
+    stage = px.tmp / "st-long"
+    stage.mkdir()
+    (stage / "many.md").write_text((px.h / "docs/many.md").read_text())
+    d = run_diff(px, stage, px.tmp / "missing")
+    assert "… 외 10" in d.stdout and "many.md:30" in d.stdout and "many.md:31" not in d.stdout
 
 
 def run_diff(px, stage, mirror):
@@ -586,3 +593,277 @@ def test_annotated_tag_is_not_pushed_even_with_follow_tags_config(px):
     r = px.run(str(px.target))
     assert r.returncode == 0, r.stdout + r.stderr
     assert px.remote_head() and sh("git", "tag", cwd=px.remote, env=px.env).stdout.strip() == ""
+
+
+def snapshot(px):
+    files = {str(p.relative_to(px.target)): p.read_bytes() for p in px.target.rglob("*")
+             if p.is_file() and ".git" not in p.relative_to(px.target).parts}
+    return mirror_head(px), sh("git", "for-each-ref", cwd=px.remote, env=px.env).stdout, files
+
+
+def seed_two_hits_one_new(px):
+    """WHY: 걸린 줄 수(2)와 새 줄 수(1)가 다른 상태라야 두 인자의 순서와 비교 하나씩이 갈린다."""
+    seed_scan_hit(px)
+    assert px.run(str(px.target), answer="y\n").returncode == 0
+    (px.h / "docs/new.md").write_text("SCANWORD 새 줄\n")
+    px.commit()
+
+
+@pytest.mark.parametrize("y", ["y", "Y"])
+def test_y_with_matching_numbers_publishes_without_reading_stdin(px, y):
+    seed_two_hits_one_new(px)
+    head = px.remote_head()
+    r = px.run(str(px.target), y, "2", "1", answer="n\n")
+    assert r.returncode == 0, r.stdout + r.stderr
+    last = r.stdout.splitlines()[-1]
+    assert "발견 2줄 · 새 줄 1 이 입력한 수치와 같아 계속(y 인자)" in last and "사용자 y" not in last and "push 함" in last
+    assert "계속 발행할까요" not in r.stdout and px.remote_head() != head
+    assert (px.target / "docs/new.md").exists()
+
+
+@pytest.mark.parametrize("total,new", [("1", "1"), ("2", "2"), ("1", "2"), ("02", "1"), ("2", "01")])
+def test_y_with_different_numbers_stops_with_1_and_changes_nothing(px, total, new):
+    seed_two_hits_one_new(px)
+    before = snapshot(px)
+    r = px.run(str(px.target), "y", total, new, answer="y\n")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert f"입력한 수치 {total} · {new} 와 지금 수치 2 · 1 가 다릅니다" in r.stderr
+    assert "docs/new.md:1" in r.stdout and "계속 발행할까요" not in r.stdout and "== 3/4" not in r.stdout
+    assert snapshot(px) == before
+
+
+@pytest.mark.parametrize("total,new", [("1", "0"), ("0", "1"), ("00", "0")])
+def test_y_with_nonzero_numbers_when_scan_is_clean_stops_with_1(px, total, new):
+    r = px.run(str(px.target), "y", total, new)
+    assert r.returncode == 1 and "지금 수치 0 · 0 가 다릅니다" in r.stderr
+    assert mirror_untouched(px) and px.remote_head() == ""
+
+
+@pytest.mark.parametrize("folder", [(), ("",)])
+def test_y_without_folder_or_with_empty_folder_uses_default_target(px, folder):
+    default = px.tmp / "home/workspace/oh-my-ouroboros"
+    default.parent.mkdir(parents=True)
+    px.target.rename(default)
+    r = px.run(*folder, "y", "0", "0")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "발견 0줄 · 새 줄 0 이 입력한 수치와 같아 계속(y 인자)" in r.stdout.splitlines()[-1] and px.remote_head()
+
+
+def test_y_with_relative_folder(px):
+    sub = px.tmp / "sub"
+    sub.mkdir()
+    px.target.rename(sub / "m")
+    r = px.run("m", "y", "0", "0", cwd=sub)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (sub / "m/docs/ok.md").exists() and px.remote_head()
+
+
+def test_folder_named_y_is_given_as_dot_slash_y(px):
+    px.target.rename(px.tmp / "y")
+    r = px.run("./y", "y", "0", "0")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (px.tmp / "y/docs/ok.md").exists() and px.remote_head()
+
+
+def test_word_yes_is_read_as_a_folder(px):
+    r = px.run("yes")
+    assert r.returncode == 4 and "push 하지 않고" in r.stderr
+    assert mirror_untouched(px) and px.remote_head() == ""
+
+
+@pytest.mark.parametrize("answer", ["n", "N"])
+@pytest.mark.parametrize("hit", [True, False])
+def test_n_argument_shows_scan_result_then_stops_even_with_no_hits(px, answer, hit):
+    if hit:
+        seed_scan_hit(px)
+    r = px.run(str(px.target), answer, answer="y\n")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "== 2/4" in r.stdout and f"검사 결과: 발견 {int(hit)}줄" in r.stdout and "계속 발행할까요" not in r.stdout
+    assert "멈춥니다: 발행하지 않았습니다. 미러 폴더는 건드리지 않았습니다." in r.stderr
+    assert mirror_untouched(px) and px.remote_head() == ""
+
+
+def test_n_argument_without_folder_uses_default_target(px):
+    default = px.tmp / "home/workspace/oh-my-ouroboros"
+    default.parent.mkdir(parents=True)
+    px.target.rename(default)
+    r = px.run("n")
+    assert r.returncode == 1 and "== 2/4" in r.stdout and px.remote_head() == ""
+
+
+def git_spy(px):
+    """WHY: scripts/public-publish-push.sh 가 어느 git 명령을 언제 · 어떤 GIT_TERMINAL_PROMPT 로 불렀는지 보려고, PATH 앞의 가짜 git 이 적고 진짜 git 을 실행한다."""
+    d = px.tmp / "spybin"
+    d.mkdir()
+    log = px.tmp / "git-calls.log"
+    log.write_text("")
+    (d / "git").write_text('#!/usr/bin/env bash\n'
+                           f'printf "%s|%s\\n" "${{GIT_TERMINAL_PROMPT-unset}}" "$*" >> "{log}"\n'
+                           f'exec "{shutil.which("git")}" "$@"\n')
+    (d / "git").chmod(0o755)
+    return {"PATH": f"{d}{os.pathsep}{os.environ['PATH']}", "GIT_TERMINAL_PROMPT": "sentinel"}, log
+
+
+@pytest.mark.parametrize("args", [
+    ["y"], ["y", "1"], ["y", "1", "1", "x"], ["DIR", "y"], ["DIR", "y", "1"], ["n", "x"], ["DIR", "n", "x"],
+    ["DIR", "x"], ["DIR", "yes"], ["DIR", ""], ["y", "abc", "9"], ["y", "1", "-1"], ["y", "", ""],
+    ["DIR", "y", "1", "1", "x"], ["y", "1x", "0"], ["y", "0", "1x"],
+])
+def test_bad_argument_shape_stops_with_2_before_any_git_command(px, args):
+    spy_env, log = git_spy(px)
+    r = px.run(*[str(px.target) if a == "DIR" else a for a in args], extra_env=spy_env, answer="y\n")
+    assert r.returncode == 2 and "인자 꼴" in r.stderr and r.stdout == "", r.stdout + r.stderr
+    assert log.read_text() == "" and mirror_untouched(px) and px.remote_head() == ""
+
+
+@pytest.mark.parametrize("fault,code", [("gate", 3), ("config", 2), ("summary", 2)])
+def test_y_argument_keeps_existing_stop_codes(px, fault, code):
+    script = SCRIPT
+    if fault == "gate":
+        (px.h / "docs/bad.md").write_text("FORBIDDENWORD\n")
+        px.commit()
+    elif fault == "config":
+        (px.h / "config/public-export-scan.txt").unlink()
+    else:
+        fake = "import sys\nprint('검사 결과: x')\nsys.exit(1)\n"
+        script = scripts_copy(px, "sc-y-summary", **{"public-publish-scan-diff.py": fake})
+    r = px.run(str(px.target), "y", "0", "0", script=script)
+    assert r.returncode == code, r.stdout + r.stderr
+    assert mirror_untouched(px) and px.remote_head() == ""
+
+
+def publish_once_then_change(px):
+    assert px.run(str(px.target)).returncode == 0
+    (px.h / "docs/ok.md").write_text("바뀐 문서\n")
+    px.commit()
+
+
+def test_y_login_failure_stops_with_5_before_the_gate(px):
+    publish_once_then_change(px)
+    gone = px.tmp / "gone/oh-my-ouroboros.git"
+    sh("git", "config", "remote.origin.pushurl", str(gone), cwd=px.target, env=px.env)
+    before = snapshot(px)
+    r = px.run(str(px.target), "y", "0", "0")
+    assert r.returncode == 5, r.stdout + r.stderr
+    assert "로그인이 없거나 push 권한이 없습니다" in r.stderr and "터미널에서 같은 명령" in r.stderr
+    assert "does not appear to be a git repository" in r.stderr
+    assert "== 1/4" not in r.stdout and snapshot(px) == before
+    assert glob.glob(str(px.tmpdir / "pubpush.*")) == []
+
+
+def mirror_hook(px, body):
+    hook = px.target / ".git/hooks/pre-push"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(f"#!/bin/sh\n{body}")
+    hook.chmod(0o755)
+
+
+@pytest.mark.parametrize("line", [
+    "denied https://FAKEUSER:FAKEPW@host.example/x/oh-my-ouroboros.git end",
+    "denied https://FAKEUSER:FA@KE?PW#X@host.example/x/oh-my-ouroboros.git end",
+    "denied https://host.example/x/oh-my-ouroboros.git?token=FAKE@TOK#FRAG",
+    "https://FAKEUSER:FAKEPW@a.example/r and https://FAKEUSER:FAKEPW@b.example/r",
+    "denied https://FAKEUSER:FAKEPW@host.example/r?token=FAKETOK",
+])
+def test_y_login_failure_output_hides_credentials_in_addresses(px, line):
+    publish_once_then_change(px)
+    mirror_hook(px, f"echo '{line}' >&2\nexit 1\n")
+    r = px.run(str(px.target), "y", "0", "0")
+    assert r.returncode == 5 and "https://" in r.stderr and "example/" in r.stderr, r.stdout + r.stderr
+    for secret in ("FAKE", "KE?", "PW", "TOK", "FRAG"):
+        assert secret not in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("args,dry_runs", [([], 0), (["n"], 0), (["y", "0", "0"], 1)])
+def test_login_probe_runs_only_for_y_argument_and_leaves_remote_refs(px, args, dry_runs):
+    publish_once_then_change(px)
+    spy_env, log = git_spy(px)
+    refs, remote_before = snapshot(px)[1], px.remote_head()
+    r = px.run(str(px.target), *args, extra_env=spy_env)
+    assert r.returncode == (1 if args == ["n"] else 0), r.stdout + r.stderr
+    calls = log.read_text().splitlines()
+    probes = [c for c in calls if "push --dry-run" in c]
+    assert len(probes) == dry_runs
+    assert all(c.startswith("0|") and "--no-follow-tags" in c for c in probes)
+    assert all(c.endswith(f" origin {remote_before}:refs/heads/main") for c in probes)
+    assert all(c.startswith("sentinel|") for c in calls if c not in probes)
+    assert "Everything up-to-date" not in r.stdout + r.stderr
+    if args == ["n"]:
+        assert snapshot(px)[1] == refs
+
+
+def test_login_probe_alone_does_not_move_remote_refs(px):
+    publish_once_then_change(px)
+    spy_env, log = git_spy(px)
+    refs = snapshot(px)[1]
+    r = px.run(str(px.target), "y", "5", "5", extra_env=spy_env)
+    assert r.returncode == 1 and "push --dry-run" in log.read_text()
+    assert snapshot(px)[1] == refs
+
+
+def test_login_probe_is_skipped_on_first_publish(px):
+    spy_env, log = git_spy(px)
+    r = px.run(str(px.target), "y", "0", "0", extra_env=spy_env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "ls-remote" in log.read_text() and "--dry-run" not in log.read_text()
+
+
+def test_login_probe_lets_git_prompt_when_stdin_is_a_terminal(px):
+    publish_once_then_change(px)
+    spy_env, log = git_spy(px)
+    master, slave = os.openpty()
+    try:
+        r = subprocess.run(["bash", str(SCRIPT), str(px.target), "y", "0", "0"], check=False, cwd=px.tmp,
+                           env={**px.env, **spy_env}, stdin=slave, capture_output=True, text=True, timeout=60)
+    finally:
+        os.close(master)
+        os.close(slave)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [c.split("|")[0] for c in log.read_text().splitlines() if "push --dry-run" in c] == ["1"]
+
+
+def test_y_rerun_after_recheck_stop_with_old_numbers_now_mismatches(px):
+    (px.h / "config/public-export-scan.txt").write_text("범주||SCANWORD||\n")
+    r = px.run(str(px.target), "y", "0", "0", script=late_export(px, "sc-y-late"))
+    assert r.returncode == 1 and "되돌렸습니다" in r.stderr and px.remote_head() == ""
+    r2 = px.run(str(px.target), "y", "0", "0")
+    assert r2.returncode == 1 and "지금 수치 1 · 1 가 다릅니다" in r2.stderr, r2.stdout + r2.stderr
+    assert px.remote_head() == ""
+
+
+def test_recheck_lists_every_new_line_beyond_thirty(px):
+    (px.h / "config/public-export-scan.txt").write_text("범주||SCANWORD||\n")
+    real = SCRIPT.parent / "public-export.sh"
+    fake = ('#!/usr/bin/env bash\nif [ "$1" = --publish ]; then\n'
+            '  for i in $(seq 40); do echo "SCANWORD late $i"; done > "$HOME/.claude/docs/late.md"\n'
+            '  git -C "$HOME/.claude" add docs/late.md\nfi\n'
+            f'exec bash "{real}" "$@"\n')
+    r = px.run(str(px.target), "y", "0", "0", script=scripts_copy(px, "sc-late40", **{"public-export.sh": fake}))
+    assert r.returncode == 1 and "… 외" not in r.stdout and px.remote_head() == "", r.stdout + r.stderr
+    assert all(f"docs/late.md:{i}\n" in r.stdout for i in range(1, 41))
+
+
+def test_new_line_list_is_cut_only_beyond_1000(px):
+    (px.h / "config/public-export-scan.txt").write_text("범주||SCANWORD||\n")
+    (px.h / "docs/many.md").write_text("".join(f"SCANWORD {i}\n" for i in range(1001)))
+    px.commit()
+    r = px.run(str(px.target), "n")
+    assert r.returncode == 1 and "… 외 1\n" in r.stdout
+    assert "docs/many.md:1000\n" in r.stdout and "docs/many.md:1001\n" not in r.stdout
+
+
+def test_y_push_failure_then_same_arguments_continue_the_push(px):
+    publish_once_then_change(px)
+    remote_before = px.remote_head()
+    hook = px.remote / "hooks/pre-receive"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n")
+    hook.chmod(0o755)
+    r = px.run(str(px.target), "y", "0", "0")
+    assert r.returncode == 5 and "push 가 실패했습니다" in r.stderr, r.stdout + r.stderr
+    local = mirror_head(px)
+    assert local != remote_before and px.remote_head() == remote_before
+    hook.unlink()
+    r2 = px.run(str(px.target), "y", "0", "0")
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    assert "커밋 없음" in r2.stdout and px.remote_head() == local

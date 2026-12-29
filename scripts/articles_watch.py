@@ -1,7 +1,7 @@
-"""공식 글 목록 점검기: claude.com 글 목록의 링크 주소만 뽑아 장부와 비교하고 새 주소를 기록한다.
+"""공식 글 점검기: claude.com 글 RSS 의 링크 주소만 뽑아 장부와 비교하고 새 주소를 기록한다.
 
-무엇을: `check` 는 목록 페이지(영문판 `https://claude.com/resources/articles?page=30`)를 받아 링크 주소만
-  정규식으로 뽑는다. 대상은 두 종류다. 1) 내부 글 `/resources/articles/<slug>` 2) 허용 host
+무엇을: `check` 는 RSS(`https://claude.com/resources/articles/rss.xml`, 최근 글 50개)를 받아 `<link>` 와 href 의
+  주소만 정규식으로 뽑는다. 대상은 두 종류다. 1) 내부 글 `/resources/articles/<slug>` 2) 허용 host
   (claude.dev · www.anthropic.com · anthropic.com)의 https 외부 글 링크(경로 성분 2개 이상).
   장부 `_usage/articles-watch/ledger.tsv`(탭 구분: url · first_seen · status · note)에 없는 주소를 `new` 로 더한다.
   장부가 없거나 비었으면(첫 실행) 찾은 전부를 `baseline` 으로 넣는다. `list` 는 장부를 보이고 `mark` 는 판정을 적는다.
@@ -33,14 +33,14 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_STATE_DIR = ROOT / "_usage" / "articles-watch"
-DEFAULT_URL = "https://claude.com/resources/articles?page=30"
+DEFAULT_URL = "https://claude.com/resources/articles/rss.xml"
 BASE_HOST = "claude.com"
 EXTERNAL_HOSTS = frozenset({"claude.dev", "www.anthropic.com", "anthropic.com"})
 INTERNAL_PREFIX = "https://claude.com/resources/articles/"
 HEADER = "url\tfirst_seen\tstatus\tnote"
 STATUSES = ("baseline", "new", "reviewed", "skipped")
 LEDGER_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
-MIN_INTERNAL = 50  # WHY: 2026-11-24 실측 내부 글 주소 고유 208건의 4분의 1 안팎. 이보다 적으면 페이지 구조 변경으로 본다
+MIN_INTERNAL = 25  # WHY: 2026-12-25 실측 RSS 는 글 50개를 주고 그 절반이다. 이보다 적으면 피드 구조 변경으로 본다
 MAX_LINKS = 2000
 MAX_BYTES = 5 * 1024 * 1024
 TIMEOUT = 20
@@ -50,6 +50,8 @@ MAX_EXTERNAL_URL = 300
 USER_AGENT = "articles-watch/1.0"
 
 HREF_RE = re.compile(r"""href\s*=\s*(?:"([^"]{0,600})"|'([^']{0,600})')""", re.IGNORECASE)
+# NEVER: add \s* around the group: an unclosed <link> before a long run of blanks would backtrack across MAX_BYTES (5 MB)
+LINK_RE = re.compile(r"<link>([^<]{0,600})</link>", re.IGNORECASE)
 INTERNAL_RE = re.compile(r"(?:https://claude\.com)?/resources/articles/([A-Za-z0-9][A-Za-z0-9_-]{0,199})")
 EXTERNAL_PATH_RE = re.compile(r"[A-Za-z0-9._~/%-]{1,300}")  # NEVER: add ; | $ ` ' " < > here (a URL must stay inert even if pasted into a shell)
 ERROR_CHARS_RE = re.compile(r"[^A-Za-z0-9 _=<>()-]")  # NEVER: add ':' '/' '.' here (a URL must never survive in an error text)
@@ -110,7 +112,8 @@ def read_capped(resp) -> bytes:
 
 def fetch_html(url: str) -> str:
     opener = urllib.request.build_opener(ClaudeOnlyRedirect)
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
+    accept = "application/rss+xml, application/xml, text/html"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
     try:
         with opener.open(req, timeout=TIMEOUT) as resp:
             if resp.status != 200:
@@ -160,8 +163,8 @@ def is_ledger_url(url: str) -> bool:
 def extract_links(html: str) -> tuple[list[str], list[str]]:
     internal: dict[str, None] = {}
     external: dict[str, None] = {}
-    for match in HREF_RE.finditer(html):
-        href = match.group(1) if match.group(1) is not None else match.group(2)
+    hrefs = [m.group(1) if m.group(1) is not None else m.group(2) for m in HREF_RE.finditer(html)]
+    for href in hrefs + [m.group(1).strip() for m in LINK_RE.finditer(html)]:
         slug = INTERNAL_RE.fullmatch(href)
         if slug:
             internal[INTERNAL_PREFIX + slug.group(1)] = None

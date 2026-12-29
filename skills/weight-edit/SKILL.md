@@ -154,7 +154,7 @@ python3 -I ~/.claude/tools/weight-edit/compare_ledger.py [누적 파일] [--targ
 - 바꾼 가중치 수와 전체 수(`params_changed`, `params_total`)를 출력한다.
 - 평가 횟수 예산(`planned`)을 넘기지 않고 사용한 횟수(`used`)를 출력한다. 나아질 때만 변경을 남긴다(전부 기각돼 사본이 원본과 같으면 마지막 시도 후보를 사본으로 보존한다).
 - 편집 선택에는 `selection_data` 자료만 쓰고 성능 보고는 `report_data` 자료로만 한다.
-- 실행 명령서(.sh)는 로그를 남기고 비가역 단계 전에 확인을 받는다.
+- 실행 명령서(.sh)는 비가역 단계 전에 확인을 받는다. 기록은 `scripts/user-run.sh` 로 감싸 남긴다(`rules-lazy/code-execution-detail.md` § 직접 실행 명령의 기록).
 
 ## 8. 외부 모델
 

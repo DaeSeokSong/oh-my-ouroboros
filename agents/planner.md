@@ -122,7 +122,7 @@ spawn prompt 에 아래가 없으면 추측해 채우지 않고 `RESULT: NEEDS_C
 - `/workflow` — 3단계 이상 복잡한 워크플로우 설계 시
 - `/discuss` — 설계 타당성 검증이 필요한 경우
 
-> **SKILL_DEPTH guard**: SKILL_DEPTH=1 시 `/discuss` 외 이 목록의 모든 스킬 호출 금지 — `/discuss`는 main 이 subagent 전용 모드로만 실행 (TeamCreate 금지, 팀원 ≤3, prompt 200자 이내, 라운드 ≤1)
+> **SKILL_DEPTH guard**: SKILL_DEPTH=1 시 `/discuss` 외 이 목록의 모든 스킬 호출 금지 — `/discuss`는 main 이 subagent 전용 모드로만 실행 (TeamCreate 금지, 팀원 ≤3, prompt 의 핵심 맥락 200자 이내, 라운드 ≤1)
 
 ## searcher 능동 소집 조건 (MANDATORY)
 

@@ -160,7 +160,6 @@ CORRECTION_CASES = [
     ("앞으로는", "앞으로는 파일을 먼저 읽으세요"),
     ("왜 ~했", "왜 그걸 먼저 했나요"),
     ("잘못", "그 판단은 잘못됐습니다"),
-    ("다시 ~해", "처음부터 다시 해주세요"),
     ("말라고", "그건 쓰지 말라고 했습니다"),
     ("매번", "매번 표를 먼저 보여주세요"),
     ("항상", "항상 존댓말로 보고하세요"),
@@ -172,6 +171,10 @@ RETRY_CASES = [
     "결과를 다시 출력해주세요",
     "현황을 다시 보고해주세요",
     "그 파일을 다시 확인해주세요",
+    "처음부터 다시 해주세요",
+    "다시 한번 제대로 해",
+    "시험 집계 고치기 하게 되면 다시 미러 발행해야하는 거 아냐?",
+    "담당자에게 다시 보낼 내용 정리해서 출력해. 보고 내가 다듬게",
 ]
 
 
@@ -192,11 +195,12 @@ def test_correction_detect():
         check("correction-detect: 비교정 발화 무시", cand_rows(home) == [], str(cand_rows(home)))
         check("correction-detect: 0건이면 무출력", r.stdout.strip() == "", r.stdout)
 
-    with tempfile.TemporaryDirectory() as tmp:
-        home = make_home(tmp)
-        write_prompts(home, RETRY_CASES)
-        run(["bash", str(SCRIPTS / "correction-detect.sh")], home)
-        check("correction-detect: «다시 …해» 재요청형 제외", cand_rows(home) == [], str(cand_rows(home)))
+    for prompt in RETRY_CASES:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = make_home(tmp)
+            write_prompts(home, [prompt])
+            run(["bash", str(SCRIPTS / "correction-detect.sh")], home)
+            check(f"correction-detect: «다시 …해» 만 든 «{prompt[:16]}» 는 잡지 않음", cand_rows(home) == [], str(cand_rows(home)))
 
     n_cases = len(CORRECTION_CASES)
     with tempfile.TemporaryDirectory() as tmp:
@@ -588,23 +592,10 @@ def test_usage_check():
     with tempfile.TemporaryDirectory() as tmp:
         home = make_home(tmp)
         hist = home / ".claude/_audit/history.md"
-        two = "".join(f"- {days_ago(i)} T41: coder/구현 정확성 — RESULT: FAIL\n" for i in (1, 2))
-        hist.write_text("# history\n" + two, encoding="utf-8")
-        out = usage_out(home)
-        check("usage: T41 2회면 REPEAT 비발화", "T41_REPEAT" not in out, out)
-
-        hist.write_text("# history\n" + two
-                        + f"- {days_ago(3)} T41: coder/구현 정확성 — RESULT: FAIL\n"
-                        + f"- {days_ago(1)} T41: qa/범위 준수 — BLOCKED\n", encoding="utf-8")
-        out = usage_out(home)
-        check("usage: T41 3회면 REPEAT 발화", "T41_REPEAT: coder/구현 정확성 ×3" in out, out)
-        check("usage: 3회 미만 축은 목록 제외", "qa/범위 준수" not in out, out)
-
         hist.write_text("# history\n" + "".join(
-            f"- {days_ago(40 + i)} T41: coder/구현 정확성 — RESULT: FAIL\n" for i in range(3)),
-            encoding="utf-8")
+            f"- {days_ago(i)} T41: coder/구현 정확성 — RESULT: FAIL\n" for i in range(1, 7)), encoding="utf-8")
         out = usage_out(home)
-        check("usage: 30일 창 밖 3회는 비발화", "T41_REPEAT" not in out, out)
+        check("usage: 같은 역할/축의 T41 이 6줄이어도 합계로 알리지 않음(2026-12-24)", "T41_REPEAT" not in out and "구현 정확성" not in out, out)
 
     with tempfile.TemporaryDirectory() as tmp:
         home = make_home(tmp)
@@ -701,7 +692,7 @@ def test_fix_5col():
 
 
 def test_p6_correction_detect():
-    for p in ("왜 확인 안 했어", "다시 한번 제대로 해"):
+    for p in ("왜 확인 안 했어",):
         with tempfile.TemporaryDirectory() as tmp:
             home = make_home(tmp)
             write_prompts(home, [p])
@@ -738,7 +729,7 @@ def test_p6_candidates_transitions():
         r = run(["bash", helper, "T40", "오래된 신규"], home)
         rows_now = [x.split("\t") for x in cand_rows(home)]
         same = [x for x in rows_now if x[5] == "오래된 신규"]
-        check("p6 expire: 방금 만료된 요약(생성 9일 전)은 60일 이내라 되살아나지 않음(rc 3·무기록)",
+        check("p6 expire: 방금 만료된 요약(생성 9일 전)은 120일 이내라 되살아나지 않음(rc 3·무기록)",
               r.returncode == 3 and len(same) == 1 and same[0][4] == "expired", f"{r.returncode} {same}")
         r = run(["bash", helper, "set", "T12-x-01", "rejected"], home)
         st = {x.split("\t")[0]: x.split("\t")[4] for x in cand_rows(home)}

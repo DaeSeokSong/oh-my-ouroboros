@@ -62,6 +62,8 @@ def env(tmp_path):
         def rows():
             return [ln.split("\t") for ln in E.tsv.read_text(encoding="utf-8").splitlines()] if E.tsv.exists() else []
 
+    # WHY: the shipped config is enforce since 2026-12-25 (intent/2026-11-24-harness-review-six-items.md 개정 4); each test starts from observe
+    E.set_mode("observe")
     return E
 
 
@@ -582,6 +584,11 @@ def test_enforce_pass_with_command_warns(env):
     env.set_mode("enforce")
     assert NAMES["mv"] in warned(env.run(call("qa", FULL_EN + "`mv a b`\n")))
     assert env.rows()[0][3:] == ["enforce", "-", "no", "ok"]
+
+
+def test_shipped_config_is_enforce():
+    d = json.loads((REAL.parent / "config/agent-prompt-gate.json").read_text(encoding="utf-8"))
+    assert d["mode"] == "enforce" and d["report_7d_done"] is True
 
 
 def test_shipped_config_turns_warning_on(env):

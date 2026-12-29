@@ -10,7 +10,7 @@
 
 - Graphify(safishamsi/graphify, MIT) = tree-sitter AST → NetworkX 그래프 → Leiden 클러스터. **코드 전용 모드는 로컬 파싱(API 토큰 0, 외부 콘텐츠 없음)**. 산출물: `graphify-out/graph.json` + `GRAPH_REPORT.md` + `graph.html`.
 - **사용 게이트 (모두 충족 시만)**:
-  1. **repo 규모** — 코드 파일 **100개 초과** 시 적용 후보 → **적용 여부를 사용자에게 질문** (2026-07-06 기준 완화: 300→100. `graphify-out` 미존재 시 §3 3택 게이트가 질문 채널, 존재 시 = 이미 사용 합의로 간주하고 질문 생략). **100개 이하는 사용 금지** — Grep이 더 경량
+  1. **repo 규모** — 코드 파일 **100개 초과** 시 적용 후보 → **적용 여부를 사용자에게 질문** (2026-07-06 기준 완화: 300→100. `graphify-out` 미존재 시 §3 3택 게이트가 질문 채널, 존재 시 = 이미 사용 합의로 간주하고 질문 생략). **100개 이하에는 새로 도입하지 않는다** — Grep이 더 경량(그래프가 이미 있으면 파일 수와 무관하게 쓴다)
      > **예외 (2026-07-09 사용자 결정)**: `/project-init` 경유 **신규 프로젝트는 게이트 없이 기본 활성화** — 근거: 신규는 코드가 적어 AST-only 인덱싱 비용≈0이고, 처음부터 그래프와 함께 성장하면 100파일 도달 시점에 재도입 비용이 없다. 이 예외는 신규 생성에만 적용 — **기존 프로젝트 도입은 게이트 유지**.
   2. 해당 프로젝트에 `graphify-out/graph.json` **존재** (없으면 §3 설치·인덱싱 게이트)
   3. 작업이 **구조·의존성·호출경로·변경영향** 파악 (단순 단일 파일 읽기엔 불필요)
@@ -56,7 +56,7 @@
 
 ### 미설치 감지 시 사용자 3택 (MANDATORY)
 
-에이전트(scout/coder/qa)가 Graphify 사용을 결정했으나 **미설치**(`command -v graphify` 부재) 감지 시 → **작업 진행 전 중단** → **main 경유로 사용자에게 3택 질문**(subagent는 직접 질의 불가 → BLOCKED/NEEDS_CONTEXT로 main 반환 → main이 AskUserQuestion). 무단 설치·진행 **절대 금지**.
+에이전트(scout/coder/qa)가 Graphify 사용을 결정했으나 **미설치**(`command -v graphify` 부재) 감지 시 → **작업 진행 전 중단** → **main 경유로 사용자에게 3택 질문**(subagent는 직접 질의 불가 → BLOCKED/NEEDS_CONTEXT로 main 반환 → main이 결정 팝업, 모바일 모드면 AskUserQuestion). 무단 설치·진행 **절대 금지**.
 
 | 선택지 | 처리 |
 |--------|------|
@@ -67,7 +67,7 @@
 - 미설치인데 A/B/C 확인 없이 설치·진행 **금지**.
 - **재질문 방지**: 세션 시작(T03)·사용 판단 전 mem0 search로 A(미사용)/B(사용) 선호 확인 → 있으면 질문 스킵.
 
-### 설치·인덱싱 실행 명령서 (프로젝트 cwd에서 — B 선택 시)
+### 설치·인덱싱 실행 명령서 (프로젝트 cwd에서 — B 선택 시, `.sh` 로 묶어 `scripts/user-run.sh` 로 감싸 준다)
 
 ```
 # 1. 설치 (최초 1회) — PyPI 임시명 graphifyy(y 2개), CLI는 graphify
@@ -131,25 +131,33 @@ echo "graphify-out/" >> .gitignore
 
 > **위험**: `graph.json`·`obsidian/*.md`는 LLM 추출 산출물이라 **비결정적**(같은 입력도 서버마다 다른 텍스트가 나올 수 있음) — git이 텍스트 자동병합 불가, 두 서버가 동시에 빌드 후 각자 push하면 **수동 conflict 해결 필요**.
 
-- **빌더 구성 (07-10 결정 유지)**: 주력 1서버(서버 등록부 `graphify.builder` 가 true 인 서버)에만 설치하는 단일 빌더 원칙(§7.1 상단, 비결정적 산출물의 무가치한 중복 생성 회피) — 요일 슬롯 분산은 없다. 아래 가드는 그 단일 빌더가 push-pull 겹침을 만들지 않도록 하는 안전장치다. 커밋·push는 사용자 몫이고, ff-only pull은 무인 파이프라인(systemd, 세션 훅 관할 밖)이 한다.
-- **자동 커밋 폐지 (2026-08-05 사용자 결정 — 멀티서버 충돌 실사고 재발)**: 나이틀리는 빌드 → export → **`git add graphify-out/` 스테이징 + `.commit-msg`(gitignored) 준비 + ntfy 알림**까지만. 커밋은 사용자가 pull로 순서를 잡은 뒤 `git commit -F graphify-out/.commit-msg -- graphify-out/ && git push`. 근거: 커밋 시점을 기계가 정하면 사용자가 pull 순서를 통제할 수 없고, 무인증 서버는 behind 가드도 무력해 낡은 베이스 위 커밋이 충돌을 만든다 — 스테이징뿐이면 커밋 드랍 수술 없이 `git restore`로 폐기 가능(파생물).
+- **빌더 구성 (07-10 결정 유지)**: 주력 1서버(서버 등록부 `graphify.builder` 가 true 인 서버)에만 설치하는 단일 빌더 원칙(§7.1 상단, 비결정적 산출물의 무가치한 중복 생성 회피) — 요일 슬롯 분산은 없다. 아래 가드는 그 단일 빌더가 push-pull 겹침을 만들지 않도록 하는 안전장치다. 커밋은 밤 작업이 스스로 하고(못 한 날은 하네스 매니저 세션, 아래 «상시 허락»), push는 사용자 몫이고, ff-only pull은 무인 파이프라인(systemd, 세션 훅 관할 밖)이 한다.
+- **밤 작업이 스스로 커밋 (2026-12-29 사용자 결정 «확정: 밤 작업이 끝나면서 스스로 커밋», `intent/2026-12-28-ontology-standing-commit.md` 개정 1)**: 나이틀리(`scripts/ontology-refresh.sh`)는 빌드 → export → `git add graphify-out/` 스테이징 + `.commit-msg`(gitignored) 준비 → `scripts/ontology_auto_commit.py`(확인 조건은 아래 «상시 허락» 과 같음) → ntfy 알림 한 번(커밋됨 또는 안 된 까닭) 순서로 끝난다. 커밋하지 못하면 스테이징을 그대로 두고 매니저 세션의 세션 시작 점검이 이어받는다. 까닭은 `ontology-refresh.log` 끝에 있다. 왜: 12-28 의 방식은 매니저 세션이 새로 시작하거나 압축될 때만 돌아, 세션이 밤새 떠 있던 12-29 에 15,667건이 6시간 넘게 커밋되지 않았다. push 하지 않은 채 다음 밤이 되면 아래 «미push 가드» 로 그날 갱신을 건너뛴다.
+- **2026-08-05 «자동 커밋 폐지» 는 위 결정으로 뒤집힘 (멀티서버 충돌 실사고로 정했던 것)**: 만드는 서버가 하나인 동안만 위 방식을 쓴다. 두 서버 이상이 그래프를 만들게 되면 다시 사용자 결정으로 올린다. 그때의 근거: 커밋 시점을 기계가 정하면 사용자가 pull 순서를 통제할 수 없고, 무인증 서버는 behind 가드도 무력해 낡은 베이스 위 커밋이 충돌을 만든다 — 스테이징뿐이면 커밋 드랍 수술 없이 `git restore`로 폐기 가능(파생물).
 - **가드 (`scripts/ontology-pipeline.sh` — 2026-08-03 1)·3) 신설, 3) 은 08-05부터 스테이징 보류로 동작)**:
   1) **behind 빌드 금지 (detect)**: fetch 성공 시 ff-pull 필수 — ff 불가(발산·로컬 충돌)면 **skip**. 종전 "pull 실패=로컬 상태로 빌드"가 낡은 상태 위 커밋을 쌓아 발산을 만들던 발생원이었다. fetch 자체 불가(무인증 서버)만 로컬 빌드 허용.
-  2) **미push 가드 (detect, 기존)**: 이 서버의 미push 온톨로지 커밋(사용자 수동 커밋 후 미push 포함)이 남아 있으면 새 빌드 skip — 서버당 발산 상한 1커밋.
+  2) **미push 가드 (detect, 기존)**: 이 서버의 미push 온톨로지 커밋(밤 작업 · 매니저 세션 · 사용자 누가 커밋했든)이 남아 있으면 새 빌드 skip — 서버당 발산 상한 1커밋.
   3) **스테이징 직전 재확인 (finalize)**: 빌드 수십 분 사이 타서버가 먼저 push했을 수 있음 — fetch 가능 + behind면 보류(산출물은 워킹트리 보존, 다음 주기에 pull 후 재빌드).
 - **발산이 이미 난 경우 복구**: vault는 파생물 — 지켜낼 이유가 없다. 미커밋 산출물은 `git restore --staged --worktree graphify-out/` 후 pull, 이미 커밋했으면 로컬 온톨로지 커밋 drop 후 pull(충돌 중이면 `git merge --abort` 선행) — 다음 주기가 자동 복원.
-- **md-AST 오염 사건 종결 (2026-08-07 원인 규명 — ad45edfc)**: 08-03·08-05·08-07 세 차례 타 서버발 오염 커밋(그래프 ~2배 팽창)의 원인은 graphify 차이가 아니라 **$HOME/.claude가 심링크인 서버(주력 빌더 서버)에서 autoindex 훅의 하네스 격리 가드가 편측 물리화로 무력화**된 것 — git commit마다 AST-only `graphify update`가 하네스에 실행돼 md 파일에 `_origin: ast` 노드 ~1,800개를 주입했다. 3겹 종결: 1) 발생원 수정(autoindex·commit-refresh·scope-gate 양측 물리화 — `knowledge/harness/path-guard-symlink-bypass.md`) 2) 파이프라인 오염 시그니처 가드(ast-on-md ≥1이면 빌드 거부 — 미지 발생원 대비 존치) 3) 커밋 메시지 서버 태그(`[호스트 | graphify 버전 | 노드 수]`)로 발생원 이력 추적. 오염 그래프 판별은 노드 수보다 **ast-on-md 카운트**가 정확하다(정상=0).
-- **갱신 발생 → 권장 메시지**: 1) **커밋 대기 (2026-08-05)**: finalize가 ntfy 즉시 알림 + 세션 시작 usage-check `ONTOLOGY_COMMIT_PENDING`(`.commit-msg` 존재 + HEAD 대비 변경) 이중 채널 2) push 권장: 미push 온톨로지 커밋 감지 3) pull 권장: **원격 실비교 우선**(best-effort fetch, 비대화형 5초 제한), 자격증명 없는 서버는 로컬 휴리스틱(vault 이력 8일 초과)으로 자동 강등. (종전 "ntfy는 실패 전용" 2026-07-10 결정은 커밋 대기 알림에 한해 08-05 결정으로 대체.)
+- **md-AST 오염 사건 종결 (2026-08-07 원인 규명 — ad45edfc)**: 08-03·08-05·08-07 세 차례 타 서버발 오염 커밋(그래프 ~2배 팽창)의 원인은 graphify 차이가 아니라 **$HOME/.claude가 심링크인 서버(주력 빌더 서버)에서 autoindex 훅의 하네스 격리 가드가 편측 물리화로 무력화**된 것 — git commit마다 AST-only `graphify update`가 하네스에 실행돼 md 파일에 `_origin: ast` 노드 ~1,800개를 주입했다. 3겹 종결: 1) 발생원 수정(autoindex·commit-refresh·scope-gate 양측 물리화 — `knowledge/harness/path-guard-symlink-bypass.md`) 2) 파이프라인 오염 시그니처 가드(ast-on-md ≥1이면 빌드 거부 — 미지 발생원 대비 존치) 3) 커밋 메시지 서버 태그(`[호스트 | graphify 버전 | 노드 수]`, 2026-12-28 뒤의 밤 작업부터 본문의 `Built on …` 한 줄)로 발생원 이력 추적. 오염 그래프 판별은 노드 수보다 **ast-on-md 카운트**가 정확하다(정상=0).
+- **갱신 발생 → 권장 메시지**: 1) **커밋 결과 (2026-12-29)**: 밤 작업이 끝에 ntfy 로 한 번 알림 + 커밋되지 않은 날은 세션 시작 usage-check `ONTOLOGY_COMMIT_PENDING`(`.commit-msg` 존재 + HEAD 대비 변경) 2) push 권장: 미push 온톨로지 커밋 감지 3) pull 권장: **원격 실비교 우선**(best-effort fetch, 비대화형 5초 제한), 자격증명 없는 서버는 로컬 휴리스틱(vault 이력 8일 초과)으로 자동 강등. (종전 "ntfy는 실패 전용" 2026-07-10 결정은 커밋 알림에 한해 08-05 결정으로 대체.)
 - **커밋 스크립트 (2026-11-24)**: 사용자가 «온톨로지 변경사항 커밋» 을 지시하면 `bash ~/.claude/scripts/ontology-commit.sh`(미리보기: 건수 · 스테이징 뒤 바뀐 파일 · 메시지 첫 줄 · knowledge/ 변경 · lock)를 먼저 돌리고, 이어 `--apply --reason "<사용자 지시 인용>"` 을 **백그라운드로** 돌린다(파일 9천 개 안팎이라 300초를 넘길 수 있음). 스크립트는 `graphify-out/` 만 커밋하고 감시 서명까지 남기며 `knowledge/` 변경은 목록만 보이므로 내용을 확인한 뒤 따로 커밋한다. 종료 코드 3(lock) · 4(메시지) · 5(커밋 됨 · 서명 실패) · 6(스테이징 뒤 바뀐 파일, 커밋 안 함)은 원인을 보고하고 멈춘다. push 는 사용자 몫이다.
-- **수동 갱신(harness-audit Step 6.5)을 타서버에서 실행할 땐** 사용자가 먼저 pull —드문 이벤트라 이 정도로 충분. 충돌이 나더라도 vault는 파생물: `git checkout --theirs graphify-out/` 후 재빌드로 복구 (소스 .md가 진실).
+- **상시 허락 (2026-12-28 사용자 결정 «확정: 매니저 세션이 묻지 않고 커밋», `intent/2026-12-28-ontology-standing-commit.md`)**: 밤 작업이 커밋하지 못한 날의 길이다. 하네스 매니저 세션(`[Harness] Manager`)은 세션 시작 점검(대화 압축 뒤 포함)에서 `ONTOLOGY_COMMIT_PENDING` 을 보면 사용자에게 묻지 않고 `python3 -I ~/.claude/scripts/ontology_auto_commit.py` 를 글자 그대로 **백그라운드로** 돌린다. 다른 세션은 돌리지 않는다.
+  - 때: 이 저장소에 먼저 할 커밋이 있으면 그것을 `git commit … -- <파일>` 꼴로 경로를 지정해 끝낸 뒤에 돌린다. 경로를 지정하지 않으면 스테이징된 산출물이 그 커밋에 섞인다. `graphify-out/` 의 스테이징은 풀지 않는다. 커밋 한 번이 30분쯤 걸리고 그동안 이 저장소의 다른 커밋은 기다린다(2026-12-28 에 파일 15,818개로 29분). 이미 돌고 있으면 다시 부르지 않는다(알림은 커밋이 끝날 때까지 계속 뜬다).
+  - 확인하는 것: 마지막으로 아는 원격이 앞서 있지 않음 · 노드 수 변화가 30% 이하 · 비밀값을 보는 커밋 훅이 걸려 있음. 원격은 조회하지 않는다. 이 서버의 세션에는 GitHub 로그인 정보가 없어, 다른 컴퓨터가 그 뒤에 올린 것은 사용자가 push 할 때 거부되어 드러난다(그때의 복구는 위 «발산이 이미 난 경우»).
+  - 끝나면 그 턴의 보고에 한 줄 적는다. 출력에 나오는 `knowledge/` 목록은 이 허락에 들지 않는다.
+  - 종료 3 은 다른 커밋(새벽이면 밤 작업의 커밋)이 도는 중이라는 뜻이니 묻지 않고 그 커밋이 끝난 뒤 다시 돌린다. 종료 5 는 커밋은 됐고 감시 서명만 빠진 것이니 서명을 남긴다. 그 밖의 0 이 아닌 종료 코드(`AUTO: STOP` 포함)면 커밋하지 않은 까닭을 알리고 사용자에게 묻는다. 같은 까닭으로 이미 물었으면 다시 묻지 않고 보고에 한 줄만 적는다. 조건을 낮추거나 `ontology-commit.sh` 를 직접 불러 넘어가지 않는다.
+  - 확정 훅은 이 명령 글 하나만 확정 없이 통과시킨다(`config/plan-confirm-gate.json` 의 `bash_exact`). 인자를 붙이거나 다른 명령과 이으면 막힌다.
+  - 까닭: 커밋할 때마다 허락이 있어야 해서 사용자가 «온톨로지 변경사항 커밋해» 를 되풀이해 말했다.
+- **수동 갱신(harness-audit Step 6.5)을 타서버에서 실행할 땐** 사용자가 먼저 pull —드문 이벤트라 이 정도로 충분. 충돌이 나면 위 «발산이 이미 난 경우 복구» 대로 한다(소스 .md가 진실).
 - **완전 자동화는 §8로 구현됨** (2026-07-09 사용자 승인, 2026-07-10 단일 빌더로 재설계).
 
 ## §8 온톨로지 무인 자동 갱신 (systemd 타이머 — 2026-07-09 사용자 승인)
 
 > **권한 설계 근거 (판단 근거 이식)**: `bash-write-check.sh` 훅은 Claude의 Bash **도구 호출**만 가드한다 — systemd가 직접 실행하는 스크립트는 애초에 훅 관할 밖이다(선례: `restore-bg-sessions.sh`). 따라서 오케스트레이션 bash(pull·빌드·스테이징)는 systemd 소유로 두고, Claude는 시맨틱 추출 단계만 헤드리스(`claude -p --permission-mode acceptEdits`)로 참여시키면 **훅 수정 0·settings 상시 예외 0**으로 무인화가 성립한다. 상시 예외 룰보다 좁은 권한: 편집 허용이 그 호출의 플래그에만 존재한다. (설계 과정에서 "훅 패턴을 피해가는 스크립트 래핑" 안이 auto-mode 분류기에 2회 차단됨 — 그 우회 접근을 버리고 실행 주체를 옮긴 것이 본 설계.) **스테이징 cwd 보완 (2026-07-13 실측)**: acceptEdits의 자동 승인은 세션 cwd 범위이고 `~/.claude`는 내장 민감 가드가 별도 승인을 요구하므로, 헤드리스 추출은 cwd를 `~/.cache/claude-ontology/chunks`(스테이징)로 두고 청크를 받은 뒤 systemd bash가 graphify-out으로 이동한다 — settings 완화 0으로 성립.
 
-- **구성**: `scripts/ontology-refresh.sh`(진입점: detect → 헤드리스 추출 → finalize) + `scripts/ontology-pipeline.sh`(bash 단계) + `scripts/ontology-extract-prompt.md`(헤드리스 프롬프트 — Bash 금지·graphify-out/ 밖 쓰기 금지 명시) + `config/systemd/user/claude-ontology-refresh.{service,timer}`(매일 03:17 — 2026-07-13 주간→일간, 변경 없으면 LLM 비용 0·미push면 skip이라 실효 주기는 min(1일, push 주기)).
+- **구성**: `scripts/ontology-refresh.sh`(진입점: detect → 헤드리스 추출 → finalize → 커밋 §7.1) + `scripts/ontology-pipeline.sh`(bash 단계) + `scripts/ontology-extract-prompt.md`(헤드리스 프롬프트 — Bash 금지·graphify-out/ 밖 쓰기 금지 명시) + `config/systemd/user/claude-ontology-refresh.{service,timer}`(매일 03:17 — 2026-07-13 주간→일간, 변경 없으면 LLM 비용 0·미push면 skip이라 실효 주기는 min(1일, push 주기)).
 - **설치·검증**: `config/systemd/user/README.md` §1 — 사용자 직접. 주력 1서버(서버 등록부 `graphify.builder`)에만 설치, 요일 슬롯 없음(§7.1).
-- **미활성 감지 게이트 (T03 연동)**: 세션 시작 시 mem0에 타이머 결정이 없고 `systemctl --user is-enabled claude-ontology-refresh.timer`가 미활성이면 사용자에게 3택 — **활성화 위임**(승인 시 `# APPROVED «사용자 발화 8자 이상»`로 설치 실행) / **활성화 수동**(README §1 명령서 출력) / **비활성화**(이 서버는 pull 소비 전용). 선택은 mem0(`decision` 또는 `feedback`)에 저장해 재질문 방지 — `rules/mem0-auto.md` T03.
+- **미활성 감지 게이트 (T03 연동)**: 빌더 서버(서버 등록부 `graphify.builder` 가 true)에서만 본다. 세션 시작 시 mem0에 타이머 결정이 없고 `systemctl --user is-enabled claude-ontology-refresh.timer`가 미활성이면 사용자에게 3택 — **활성화 위임**(승인 시 `# APPROVED «사용자 발화 8자 이상»`로 설치 실행) / **활성화 수동**(README §1 명령서 출력) / **비활성화**(이 서버는 pull 소비 전용). 선택은 mem0(`decision` 또는 `feedback`)에 저장해 재질문 방지 — `rules/mem0-auto.md` T03.
 - **안전 불변식**: git push 전 구간 부재 / 커밋은 `graphify-out/` 경로만 add / pull 실패·청크 0개·빈 그래프·shrink-guard 거부 시 즉시 중단(부분 빌드 커밋 방지) / 신규 커뮤니티 라벨은 휴리스틱 — 정밀 라벨은 harness-audit Step 6.5 대화형 실행에서 보정.
 - **수동 경로와의 관계**: Step 6.5(30일 감사)는 유지 — 타이머가 일간 신선도를, 감사가 라벨 curation·건강 점검·피드백 반영을 담당.

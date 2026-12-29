@@ -41,6 +41,12 @@ REAL_3 = "영어 단어면 영어 그대로 써, 음차하지 마"
 SELF_3 = "내가 잘못 이해했네"
 REAL_4 = "너 잘못 이해했어"
 REAL_5 = "잘못 알려 줬잖아 다시 해"
+REAL_6 = "다시는 그러지 마"
+BOTH_RETRY = "다시 해. 앞으로는 표부터 보여줘"
+TWO_CORE = "앞으로는 그렇게 하지 마"
+SELF_PLUS_CORE = "내가 잘못 말했네 앞으로는 물어"
+SELF_PLUS_ALWAYS = "내가 잘못 말했네 항상 물어"
+RETRY_ONLY = ("다시", "처음부터 다시 해", "내가 잘못 말했네 다시 해")
 
 
 def check(name, ok, detail=""):
@@ -56,14 +62,15 @@ def make_home(tmp):
     return home
 
 
-def detect(prompts):
+def detect(prompts, path_prefix=None):
+    path = os.environ["PATH"] if path_prefix is None else f"{path_prefix}{os.pathsep}{os.environ['PATH']}"
     with tempfile.TemporaryDirectory() as tmp:
         home = make_home(tmp)
         ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         lines = [json.dumps({"ts": ts, "cwd": "/x", "prompt": p}, ensure_ascii=False) for p in prompts]
         (home / ".claude/_evolve/prompts.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
         r = subprocess.run(["bash", str(SCRIPTS / "correction-detect.sh")], capture_output=True, text=True,
-                           env=dict(os.environ, HOME=str(home)), cwd=str(SCRIPTS.parent), check=False)
+                           env=dict(os.environ, HOME=str(home), PATH=path), cwd=str(SCRIPTS.parent), check=False)
         f = home / ".claude/_evolve/candidates.tsv"
         rows = [ln.split("\t") for ln in f.read_text(encoding="utf-8").splitlines()[1:] if ln] if f.exists() else []
         return rows, r.returncode
@@ -143,9 +150,35 @@ def test_self_mistake_skipped():
 
 
 def test_real_corrections_kept():
-    for p, kw in ((REAL_1, "잘못"), (REAL_2, "잘못"), (REAL_3, "하지 마"), (REAL_4, "잘못"), (REAL_5, "잘못")):
+    for p, kw in ((REAL_1, "잘못"), (REAL_2, "잘못"), (REAL_3, "하지 마"), (REAL_4, "잘못"), (REAL_5, "잘못"),
+                  (REAL_6, "다시는"), (BOTH_RETRY, "앞으로는"), (TWO_CORE, "앞으로는"), (SELF_PLUS_CORE, "잘못")):
         rows, _ = detect([p])
         check(f"진짜 교정 «{p[:14]}» 는 잡음(kw={kw})", len(rows) == 1 and rows[0][6] == f"kw={kw}", str(rows))
+
+
+def test_retry_word_alone_skipped():
+    for p in RETRY_ONLY:
+        rows, rc = detect([p])
+        check(f"핵심 낱말 없는 «{p}» 는 잡지 않음", rows == [] and rc == 0, str(rows))
+    rows, rc = detect(["", "   "])
+    check("빈 글 · 공백 글은 잡지 않고 exit 0", rows == [] and rc == 0, str(rows))
+
+
+def test_bash_fallback_same_answer():
+    # WHY: 가짜 python3 가 실패해 grep 폴백으로 돈다. 요약 절단도 바이트 단위 `cut` 으로 바뀌므로 60바이트 아래 글만 쓴다.
+    batch = [REAL_1, REAL_3, BOTH_RETRY, SELF_PLUS_CORE, SELF_PLUS_ALWAYS, SELF_2, "처음부터 다시 해", "내가 잘못 말했네 다시 해"]
+    want = [("kw=잘못", REAL_1), ("kw=하지 마", REAL_3), ("kw=앞으로는", BOTH_RETRY), ("kw=잘못", SELF_PLUS_CORE),
+            ("kw=잘못", SELF_PLUS_ALWAYS)]
+    with tempfile.TemporaryDirectory() as bindir:
+        stub = Path(bindir) / "python3"
+        stub.write_text('#!/bin/sh\n: > "$(dirname "$0")/called"\nexit 1\n', encoding="utf-8")
+        stub.chmod(0o755)
+        fallback, rc = detect(batch, path_prefix=bindir)
+        check("폴백 시험이 실제로 가짜 python3 를 부름", (Path(bindir) / "called").exists())
+    primary, _ = detect(batch)
+    for label, rows in (("python3 판정", primary), ("bash 폴백", fallback)):
+        got = [(r[6], r[5]) for r in rows]
+        check(f"{label}: 교정 다섯 · 비교정 셋의 답이 같음", got == want and rc == 0, str(got))
 
 
 def test_mixed_batch():
@@ -154,7 +187,8 @@ def test_mixed_batch():
 
 
 for fn in (test_machine_prompts_skipped, test_popup_options_skipped_direct_input_kept, test_form_options_skipped_direct_input_kept, test_cleanup_titles_never_read_as_user_text, test_pasted_content_cut,
-           test_self_mistake_skipped, test_real_corrections_kept, test_mixed_batch):
+           test_self_mistake_skipped, test_real_corrections_kept, test_retry_word_alone_skipped,
+           test_bash_fallback_same_answer, test_mixed_batch):
     fn()
 
 fail = 0

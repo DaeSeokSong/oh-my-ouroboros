@@ -9,9 +9,10 @@
   deferred_until 은 사용자가 고른 미룸, retry_at 은 창을 고르지 않고 닫아 잠깐 쉬는 시각이다(섞지 않는다).
   owner_seen 은 맡은 세션의 창이 아직 떠 있다고 마지막으로 알린 시각(beat)이다. claim · assign 때 owner_at 과 같은 값으로 시작한다.
   파일이 없으면 last_review 는 ~/.claude/_usage/candidates-reviewed-last 의 수정 시각으로 읽고(source marker), init 이 그 값으로 파일을 굳힌다.
-  파일이 생긴 뒤에는 마커를 보지 않는다(사람 판정 하나가 30일 카운트를 되돌리지 않게, 카운트는 done 으로만 되돌린다). 마커의 뜻과 갱신 규칙은 그대로다.
+  파일이 생긴 뒤에는 마커를 보지 않는다(사람 판정 하나가 검토 시점까지의 카운트를 되돌리지 않게, 카운트는 done 으로만 되돌린다). 마커의 뜻과 갱신 규칙은 그대로다.
   깨진 JSON · 모르는 version · 미래 시각 · 음수 · 꼴이 틀린 값 · 링크 파일은 상태 없음으로 읽고, done 으로 덮어쓰기 전에는 고치지 않는다(init 도 덮어쓰지 않는다).
-시각: due_at = max(last_review + 30일, deferred_until) 은 띠 칸이 보이는 시각, ask_at = max(due_at, retry_at) 은 물음이 허용되는 시각이다.
+시각: due_at = max(next_review(last_review), deferred_until) 은 띠 칸이 보이는 시각, ask_at = max(due_at, retry_at) 은 물음이 허용되는 시각이다.
+  next_review 는 last_review 의 날짜보다 뒤에(같은 날은 시각과 무관하게 뺀다) 처음 오는 «그달의 마지막 금요일» 15:00(아래 시간대의 벽시계)이고 status 의 next_due 도 이 값이다. 미룸 시각은 금요일로 옮기지 않는다.
   남은 시간은 시각의 차라 세는 프로세스가 없다.
 맡김의 만료: asking 은 owner_seen + ASKING_TTL, running 은 owner_at + RUNNING_TTL 이 지나면 맡은 세션이 살아 있어도 맡김이 없는 것으로 본다
   (claim 이 넘겨받고, 같은 세션이 다시 맡으면 owner_at 이 새 값이 되어 다시 묻는다).
@@ -27,12 +28,14 @@
   beat <세션>                    맡은 세션의 asking 창이 아직 떠 있다(owner_seen = 지금). 맡은 세션이 아니거나 asking 이 아니면 3
   release <세션>                 맡은 세션이 고르지 않고 창을 닫았거나 «나중에» 라고 답했다. 맡김을 풀고 retry_at = 지금 + RETRY_SECONDS(deferred_until 은 그대로)
   done                           월간 보고가 끝났다. last_review = 지금, 미룸 · retry_at · 맡김을 지운다(상태가 없거나 깨졌어도 새로 쓴다).
-                                 먼저 feedback_family.reset_cycle 로 계열 횟수를 0 부터로 되돌린다(개정 1 개-2). 그 잠금 · 저장이 실패하면
+                                 먼저 feedback_family.reset_cycle 로 계열 횟수를 0 부터로 되돌린다(개정 1 개-2. 원인 계열과 원인 붙이기 신호 계열은
+                                 횟수 · 물은 배수를 그대로 둔다, intent/2026-12-24-feedback-fires-per-cause.md). 그 잠금 · 저장이 실패하면
                                  이 상태도 바꾸지 않고 4 · 5 로 끝나 다시 부르면 둘이 함께 바뀐다. 계열 등록부가 깨졌으면 그것은 고치지 않고 이 상태만 바꾼다.
                                  되돌리기 전에 그 순간의 보고 대상(feedback_family.monthly_targets)을 찍고, 상태 저장까지 성공하면
                                  ~/.claude/_audit/feedback-log/monthly.jsonl 에 한 줄을 덧붙인다(2026-12-16 개정 5, 칸은 그 폴더의 README.md).
                                  최선 시도라 이 줄 쓰기가 실패해도 종료 코드는 그대로이고 stderr 경고 한 줄만 낸다. 실패로 끝난 done 은 줄을 쓰지 않는다
-  family-claim <세션>             피드백 계열의 3의 배수 물음 하나를 맡는다(상태 띠가 프로세스로 부른다). feedback_family.claim 의 JSON · 종료 코드 그대로
+  family-claim <세션>             피드백 계열의 3의 배수 물음 하나를, 물음이 없으면 원인 붙이기 신호 하나를 맡는다(상태 띠가 프로세스로 부른다).
+                                 feedback_family.claim 의 JSON · 종료 코드 그대로(신호는 {"family", "signal"} 둘, 원인 물음에는 cause 가 더 있다)
   family-adopt <계열> <배수> [선택 칸]  «확정:» 답 뒤 채택 답을 적는다(feedback_family.record_adopt). 선택 칸 --by · --note · --consulted 의
                                  꼴은 feedback_family.py 머리(매니저가 스스로 정한 채택은 --by manager, 2026-12-15 개정 3)
   family-link <계열> <해시> [--mult <배수>]  채택 답에 반영 커밋을 잇는다(feedback_family.link_commit, 채택 답보다 앞선 커밋 · 이미 이어진 커밋은 거부).
@@ -46,9 +49,9 @@
 종료 코드: 0 성공 · 1 사용법 · 값 오류 · 2 상태 없음 · 3 거부(시점 전 · 다른 세션이 맡음 · 맡은 세션 아님) · 4 잠금 실패 · 5 저장 실패
 쓰기는 같은 폴더의 잠금 파일(fcntl.flock, 최대 LOCK_WAIT 초) 안에서 상태를 다시 읽고 임시 파일 → os.replace 로 바꿔 넣는다.
 시간대: 서버 등록부 config/hosts/<호스트>.json 의 timezone(IANA 이름)이 있으면 그것, 없거나 틀리면 서버 시간대.
-  status 의 due_local · ask_local · last_local 글자에만 쓴다.
+  검토 시점의 금요일 15:00 계산과 status 의 due_local · ask_local · last_local 글자에 쓴다.
 대기 건수: ~/.claude/_evolve/candidates.tsv 의 미결 3종을 count_pending 이 유형별로 센다(읽기만 한다).
-  계열 건수: status 의 families 는 feedback_family.summary()(판정 대상 · 처리됨 계열 수, 계열 밖 후보 수, 등록부가 없으면 null)다.
+  계열 건수: status 의 families 는 feedback_family.summary()(판정 대상 · 처리됨 계열 수, 계열 밖 후보 수, 원인을 안 붙인 새 실패 수 unattached, 등록부가 없으면 null)다.
 REF: skills/learn-from-feedback/SKILL.md § 월간 보고
 """
 import fcntl
@@ -59,7 +62,7 @@ import stat
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -67,7 +70,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import feedback_family
 from harness_registry import RegistryError, lookup
 
-PERIOD = 30 * 86400
+# WHY: 2026-12-24 사용자 원문 «매달 점검을 마지막 주 금요일로 해. 만약 5주짜리 한 달인데 마지막주에 금요일이 포함 안 되어 있다면 4주째에 하는 거지.»
+# 이는 그달의 마지막 금요일과 같다(intent/2026-12-08-monthly-feedback-review.md 개정 7). 15시는 같은 날의 «앞으로도 금요일 오후 3시로 설정하고» 다.
+REVIEW_WEEKDAY = 4
+REVIEW_HOUR = 15
+# WHY: intent/2026-12-08-monthly-feedback-review.md 의 미룸 단위 «월» 은 30일이다. 검토 시점(그달의 마지막 금요일)과 따로다.
+MONTH_SECONDS = 30 * 86400
 # WHY: 창을 고르지 않고 닫으면 3600초(1시간) 뒤에 다시 묻는다. 바로 다시 띄우면 5초 다시 그리기마다 창이 되살아나고, 하루를 넘기면 «한 달마다 잊지 않고» 가 흐려진다(intent/2026-12-08-monthly-feedback-review.md 2절).
 RETRY_SECONDS = 3600
 # WHY: 2026-12-08 검수 차단 1: 맡은 세션이 살아 있는 채 답하지 않거나(모바일 물음 · 사람 아닌 닫힘) 보고를 끝내지 않으면 영영 다시 묻지 않았다.
@@ -80,7 +88,7 @@ SKEW = 60
 # WHY: 띠는 이 스크립트를 timeout 4초, 팝업은 5초 안에 부른다. 잠금은 읽고 바꿔 넣는 동안만(수 ms) 잡히므로 2초 안에 못 잡으면 기다리지 않고 exit 4 로 돌아간다.
 LOCK_WAIT = 2.0
 MAX_BYTES = 4096
-UNITS = {"minute": 60, "분": 60, "hour": 3600, "시간": 3600, "day": 86400, "일": 86400, "month": PERIOD, "월": PERIOD}
+UNITS = {"minute": 60, "분": 60, "hour": 3600, "시간": 3600, "day": 86400, "일": 86400, "month": MONTH_SECONDS, "월": MONTH_SECONDS}
 AMOUNT = re.compile(r"[1-9][0-9]{0,5}")
 SID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 PENDING = {"pending", "pending-bench", "pending-approval"}
@@ -147,8 +155,18 @@ def load(now):
     return (s, "file", "") if s else (None, "none", "broken")
 
 
+def next_review(last):
+    tz = zone()[0]
+    week = timedelta(days=7)
+    day = datetime.fromtimestamp(last, tz).date() + timedelta(days=1)
+    while day.weekday() != REVIEW_WEEKDAY or (day + week).month == day.month:
+        day += timedelta(days=1)
+    # WHY: 날짜에 15시를 새로 붙여 그날의 UTC 오프셋을 고른다. last 의 오프셋을 쓰면 그 사이에 서머타임이 바뀔 때(America/New_York 2026-03-08) 3600초 틀린다.
+    return int(datetime(day.year, day.month, day.day, REVIEW_HOUR, tzinfo=tz).timestamp())
+
+
 def due_at(s):
-    return max(s["last_review"] + PERIOD, s["deferred_until"] or 0)
+    return max(next_review(s["last_review"]), s["deferred_until"] or 0)
 
 
 def ask_at(s):
@@ -207,7 +225,7 @@ def count_pending(path):
 def report(s, source, now):
     tz, tzname = zone()
     due, ask, exp = due_at(s), ask_at(s), expires_at(s)
-    return {"state": "ok", "source": source, "now": now, **s, "next_due": s["last_review"] + PERIOD,
+    return {"state": "ok", "source": source, "now": now, **s, "next_due": next_review(s["last_review"]),
             "due_at": due, "remaining": due - now, "ask_at": ask, "ask_remaining": ask - now,
             "owner_expires_at": exp, "owner_expired": exp is not None and now >= exp, "retry_seconds": RETRY_SECONDS,
             "due_local": fmt_local(due, tz), "ask_local": fmt_local(ask, tz), "last_local": fmt_local(s["last_review"], tz),

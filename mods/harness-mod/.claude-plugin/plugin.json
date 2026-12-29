@@ -1,6 +1,6 @@
 {
   "name": "harness-mod",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Status band above the prompt with session and server state, a collapsible feedback view and a mobile-mode toggle.",
   "author": { "name": "DaeSeokSong", "url": "https://github.com/DaeSeokSong" },
   "keywords": ["status-band", "ui", "session", "mobile-mode"],

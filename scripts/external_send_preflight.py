@@ -31,7 +31,10 @@ import re
 import sys
 
 PATTERNS = [
-    ('DICOM UID', re.compile(rb'(?<![\d.])\d+(?:\.\d+){5,}'), True),
+    # WHY: 2026-12-25 skills/pydicom/ 의 DICOM 표준 공개 번호(1.2.840.10008 뿌리, 전송 문법 · 저장 종류)가 걸렸다. 환자 · 영상 한 장의 번호가 아니다.
+    #   뿌리 뒤 1~10마디 · 마디당 1~4자리 한도는 그 뿌리를 흉내 낸 긴 번호를 계속 막는다.
+    #   끝 조건이 점 여러 개를 건너보는 까닭: `..` 로 붙은 뒤 번호는 앞 조건 (?<![\d.]) 때문에 따로 잡히지 않는다.
+    ('DICOM UID', re.compile(rb'(?<![\d.])(?!1\.2\.840\.10008(?:\.\d{1,4}){1,10}(?!\.*\d))\d+(?:\.\d+){5,}'), True),
     ('DB 접속 문자열', re.compile(rb'(mysql|postgres|postgresql|mongodb)://'), True),
     ('개인키', re.compile(rb'-----BEGIN [A-Z ]*PRIVATE KEY-----'), True),
     ('AWS 키', re.compile(rb'AKIA[0-9A-Z]{16}'), True),

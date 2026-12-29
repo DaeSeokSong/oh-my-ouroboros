@@ -142,14 +142,14 @@ SIGNAL="$(printf '%s' "${SIGNAL}" | tr '\t\n' '  ' | sed 's/[[:space:]]*$//')"
 RES="$(printf '%s' "${RES}" | tr '\t\n' '  ' | sed 's/[[:space:]]*$//')"
 
 # WHY: 10분 중복 억제 (2026-09-14 재감사 §3-b) — 동기 소집은 PostToolUse 와 SubagentStop 이 **둘 다**
-# 같은 결과를 보므로 history 에 같은 신호가 두 줄 남고, T41_REPEAT 의 3회 문턱이 부풀었다.
+# 같은 결과를 보므로 history 에 같은 신호가 두 줄 남고, 실패 하나가 두 번 세어졌다.
 # history 줄에는 날짜만 있어 «10분 안»을 줄 자체로는 알 수 없어 억제 장부를 _usage/(gitignore) 에 따로 둔다.
 # NEVER: 판정 → history append → 장부 기록을 한 임계구역 밖으로 나누지 않는다. 잠금이 없던 종전 판은
 # 10병렬에서 같은 신호 10개가 history 에 3~4줄을 남겼다(2026-09-14 재감사 D0).
 RECENT="${CLAUDE_DIR}/_usage/t41-recent.tsv"
 LOCK="${CLAUDE_DIR}/_usage/t41.lock"
 # WHY: 키는 판정 부분(RES)만 쓴다(2026-11-12): 소집 설명은 동기 경로(PostToolUse)에는 있고 SubagentStop 경로에는 없을 수 있어,
-#   설명을 키에 넣으면 같은 소집의 두 기록이 서로 다른 키가 되어 억제가 깨진다(T41_REPEAT 3회 문턱이 다시 부푼다).
+#   설명을 키에 넣으면 같은 소집의 두 기록이 서로 다른 키가 되어 억제가 깨진다(실패 하나가 다시 두 번 세어진다).
 KEY="${ROLE}/${DIM}|$(printf '%s' "${RES}" | cut -c1-60)"
 NOW="$(date +%s)"
 LINE=""
@@ -184,7 +184,7 @@ record() {
   fi
   # WHY: id 는 억제 판정을 통과한 뒤에만 만든다 — 두 훅(동기 post · SubagentStop)이 같은 결과를 보면 먼저 쓴 쪽만 id · 대장 행을 받고
   #   뒤쪽은 위 return 3 으로 빠져 대장에 빈 행이 남지 않는다. add 는 같은 임계구역 안에서 부르고 대장 잠금을 겹친다(순서 t41 → ledger).
-  # WHY: id 자리: 구분자 « — » 바로 뒤. 재발 계수(harness-usage-check.sh T41_REPEAT · effect)는 « — » 뒤를 지우고 축만 세므로 영향이 없다.
+  # WHY: id 자리: 구분자 « — » 바로 뒤. 재발 계수(harness-usage-check.sh 의 effect 비고)는 « — » 뒤를 지우고 축만 세므로 영향이 없다.
   # NEVER: id 를 KEY · SUMMARY 에 넣지 않는다. 무작위 id 가 들어가면 같은 신호의 10분 억제와 후보 중복 판정이 깨진다.
   local id=""
   id="$(bash "${LEDGER_SH}" add "${SESSION}" "${REPORTER}" "${ACTOR}" "${ACTOR_TP}" "${ROLE}" "${DIM}" "${PATHK}" "${GAP_S}" "${N_CAND}" "${CAUSE}" "${STOP}" 9>&-)" || id=""

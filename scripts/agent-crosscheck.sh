@@ -7,15 +7,15 @@
 # 계수 규칙: ① 로그 = _audit/agent-spawn.log 의 post 줄 ② transcript = ~/.claude/projects/*/*.jsonl (세션 최상위만,
 #   */subagents/*.jsonl 제외) 안에서 이벤트 timestamp ≥ 로그 첫 기록 시각(D)인 Agent tool_use 의 id 를 중복 제거(jq 필요, 없으면 «분모 미상» exit 2).
 # 판정: 같은 자릿수면 "일치"(±10% 이내면 일치, 그 밖은 분모 불일치), 자릿수가 다르면 "분모 미상".
-# 집행 기록: ~/.claude/_evolve/crosscheck.tsv 에 `일시 \t D \t log \t transcript \t 판정[\t auto]` 1줄 append (§3 게이트는 최신 판정이 "일치"일 때만).
+# 집행 기록: ~/.claude/_evolve/crosscheck.tsv 에 `일시 \t D \t log \t transcript \t 판정[\t auto]` 1줄 append (비율은 최신 판정이 "일치"일 때만 인용한다).
 # 최신 판정 = crosscheck.tsv 의 **마지막 줄**(append-only 라 파일 순서=시간 순서, 12라운드 렌즈3: 판별 방법 미정의 교정).
-#   `latest` 부명령: 그 줄을 출력하고 판정이 "일치"면 exit 0, 아니면(기록 없음 포함) exit 2. 계수·append 는 하지 않는다 — 게이트 진입 직전 재확인용.
+#   `latest` 부명령: 그 줄을 출력하고 판정이 "일치"면 exit 0, 아니면(기록 없음 포함) exit 2. 계수·append 는 하지 않는다 — 비율을 인용하기 직전 재확인용.
 #   한계(정직 표기, 14라운드 Grok 낮음): `latest` 는 마지막 줄의 형식만 믿는다. crosscheck.tsv 는 spawn-tree.sh 의 append-only 표에 있어 spawn 창 안의 변조는 잡히지만
 #   창 밖에서 Edit 도구로 고친 줄은 못 가른다 — 의심 시 인자 없이 재실행해 새 줄을 만들고 그 원문을 인용한다.
 #
 # 2026-10-17 G2 개정 두 가지:
 #   ① `latest` 신선도: 판정 열이 일치이고 마지막 줄 ts 의 나이가 0 이상 604800초(7일) 이하일 때만 exit 0(초 단위, 미래 ts 는 stale). 일치여도 7일을 넘으면 `stale` 을 출력하고 exit 2
-#      (agent-eval 게이트는 stale 을 미통과로 본다 — 한 번의 오래된 «일치» 가 영구 통과 증표가 되던 구멍을 닫는다).
+#      (agent-eval §1.5 는 exit 0 이 아니면 비율을 인용하지 않는다 — 한 번의 오래된 «일치» 가 영구 통과 증표가 되던 구멍을 닫는다).
 #   ② `--auto`: SessionStart(harness-usage-check.sh)가 7일 초과를 보면 `setsid nohup … --auto &` 로 띄운다. 전용 잠금
 #      `_usage/crosscheck.lock` 을 `flock -n` 으로 **실행 내내** 쥔다(이미 도는 중이면 조용히 exit 0 — 세션이 겹쳐도 하나만 돈다).
 #      행은 계수가 끝난 뒤에만 append 하므로(D 파싱 실패·로그 없음은 append 전에 exit 2) 실패한 시도는 성공 마커를 남기지 않는다.

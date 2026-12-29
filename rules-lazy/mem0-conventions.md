@@ -67,11 +67,11 @@ search_memories(query="{검색 키워드}", filters={...})
 
 ## §C 중복 방지 (update_memory 우선)
 
-저장 전 동일 주제 기존 메모리를 검색하여 중복을 방지한다:
+저장 전 동일 주제 기존 메모리를 검색하여 중복을 방지한다. `update_memory` 는 main · planner · researcher 만 부른다. 다른 에이전트는 겹치는 기억의 id 와 고칠 글을 보고에 적어 main 에 넘긴다(`rules-lazy/agent-routing-mcp.md` § 에이전트별 mcpServers 부착 현황):
 
 ```
 # 1. 기존 메모리 검색
-results = search_memories(query="[저장할 내용 키워드]", filters={"metadata": {"category": "[동일]"}}, limit=3)
+results = search_memories(query="[프로젝트] [저장할 내용 키워드]", filters={"metadata": {"category": "[동일]"}}, limit=3)
 
 # 2. 유사 항목 발견 시 → update_memory
 #    미발견 시 → add_memory
@@ -125,10 +125,10 @@ recall 시 `(추정)` 항목은 §1.5 advisory보다 한 단계 더 낮게 취�
 
 ```
 # 1. History — 관련 이력
-search_memories(query="[대상] 이전 결정 수정 이력 패턴", filters={"metadata": {"category": "[해당]"}}, limit=5)
+search_memories(query="[프로젝트] [대상] 이전 결정 수정 이력 패턴", filters={"metadata": {"category": "[해당]"}}, limit=5)
 
 # 2. Current — 현재 맥락
-search_memories(query="[현재 작업] 활성 설정 진행 중", filters={"metadata": {"category": "[해당]"}}, limit=5)
+search_memories(query="[프로젝트] [현재 작업] 활성 설정 진행 중", filters={"metadata": {"category": "[해당]"}}, limit=5)
 
 # 3. Future — 다음 계획 (반드시 포함)
 search_memories(query="[프로젝트] 다음 단계 TODO 계획 예정", filters={"metadata": {"category": "context"}}, limit=3)

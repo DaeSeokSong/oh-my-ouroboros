@@ -230,7 +230,7 @@ cmd_stats() {
     oldest="측정 불가(transcript 없음)"
   fi
   echo "유효 보존일 ${keep}일(${src}) · 실측 최고령 ${oldest}"
-  [[ "${keep}" -ge 30 ]] || echo "보존 설정 검토 필요: 유효 보존일 ${keep}일 < T41_REPEAT 창 30일"
+  [[ "${keep}" -ge 30 ]] || echo "보존 설정 검토 필요: 유효 보존일 ${keep}일 < 비율을 재는 창 30일(agent-eval §1.5)"
 }
 
 sub="${1:-}"; shift || true

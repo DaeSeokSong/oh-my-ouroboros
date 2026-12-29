@@ -148,6 +148,8 @@ tools/sources: <허용 도구>
 task_boundary: <금지 사항>
 ```
 
+coder 를 소집할 때는 `spec_check:` · `basis_docs:` 두 줄을 더한다(빠지면 소집 검사 훅이 막는다, `rules-lazy/agent-routing-mcp.md` § 표지 문자열).
+
 ---
 
 ## 비판 모드 (CRITIQUE_MODE) — 페르소나와 별도 차원

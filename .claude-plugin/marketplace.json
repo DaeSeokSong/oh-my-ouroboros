@@ -7,7 +7,7 @@
       "name": "harness-mod",
       "source": "./mods/harness-mod",
       "description": "Status band above the prompt with session and server state, a collapsible feedback view and a mobile-mode toggle.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": { "name": "DaeSeokSong", "url": "https://github.com/DaeSeokSong" },
       "keywords": ["status-band", "ui", "session", "mobile-mode"],
       "category": "interface"
@@ -16,7 +16,7 @@
       "name": "decision-popup",
       "source": "./mods/decision-popup",
       "description": "Decision popups shown one item at a time with options, pros-and-cons rows that follow the cursor and the chosen answer sent back to the session.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "author": { "name": "DaeSeokSong", "url": "https://github.com/DaeSeokSong" },
       "keywords": ["decision", "popup", "ui", "choices"],
       "category": "interface"

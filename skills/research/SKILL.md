@@ -261,7 +261,7 @@ researcher 종합 리포트 작성
 ### 이해도 확인 (tutor — MANDATORY, 결론 확정 후, 2026-08-25)
 
 **시점**: 리포트 제공 직후가 아니라 **핵심 논문 정독 순차 게이트가 끝나 결론이 확정된 뒤**(정독 대상이 없으면 리포트 직후). "정독 전 잠정" 결론으로 퀴즈를 내면 검증 전 내용이 이해 완료로 기록되고, 이후 정독에서 결론이 뒤집혀도 남기 때문(2026-08-25 교차감사 반영). 정독 결과로 결론이 바뀌면 **바뀐 결론에 걸린 문항만 재시험**한다.
-**절차**: **tutor**(`agents/tutor.md`)를 소집해 리포트 기반 문항(3~5문항, 숫자·단답 포함, 객관식 문항만 선택지 3~5개)으로 사용자의 이해를 확인한다. 루프·종료 조건·NEEDS_SEARCH 상한은 `skills/paper-read/SKILL.md` Step 7과 동일하며 재료만 리포트(+citation-verifier 결과+정독 리뷰)로 바뀐다. 저장: 리서치 폴더(`{MEMORY_ROOT}/research/{주제 슬러그}/` — 리포트와 같은 폴더, 5라운드에서 경로 정의)의 `quiz.md`(문항·라운드 상태) + `quiz-key.md`(정답, main은 채점 직전에만) + `quiz-search.log`(main만 append하는 NEEDS_SEARCH 기록). **쓰기 경계 사후 검증**: 이 리서치 폴더를 재료 폴더로 `agents/tutor.md` § 파일 쓰기 경계의 `spawn-tree.sh snapshot`/`check` 절차를 그대로 적용하고 `RESULT: PASS` 원문을 인용한다(13라운드: 산문 복제 제거, 정본은 스크립트 헤더). 빌트인 deep-research 엔진(1)/Q3)을 썼더라도 이 단계는 생략하지 않는다.
+**절차**: **tutor**(`agents/tutor.md`)를 소집해 리포트 기반 문항(3~5문항, 숫자·단답 포함, 객관식 문항만 선택지 3~5개)으로 사용자의 이해를 확인한다. 루프·NEEDS_SEARCH 상한은 `skills/paper-read/SKILL.md` Step 7과 동일하고, 재료는 리포트(+citation-verifier 결과+정독 리뷰)이며 통과 기준은 논문과 달리 80% 이상이다(`agents/tutor.md` § 통과 기준 «논문이 아닌 재료»). 저장: 리서치 폴더(`{MEMORY_ROOT}/research/{주제 슬러그}/` — 리포트와 같은 폴더, 5라운드에서 경로 정의)의 `quiz.md`(문항·라운드 상태) + `quiz-key.md`(정답, main은 채점 직전에만) + `quiz-search.log`(main만 append하는 NEEDS_SEARCH 기록). **쓰기 경계 사후 검증**: 이 리서치 폴더를 재료 폴더로 `agents/tutor.md` § 파일 쓰기 경계의 `spawn-tree.sh snapshot`/`check` 절차를 그대로 적용하고 `RESULT: PASS` 원문을 인용한다(13라운드: 산문 복제 제거, 정본은 스크립트 헤더). 빌트인 deep-research 엔진(1)/Q3)을 썼더라도 이 단계는 생략하지 않는다.
 
 ### 조사 운영 규칙 (2026-12-02)
 

@@ -12,13 +12,13 @@
 #   하나라도 있으면, 본문에 `Intent: intent/<파일>.md` 줄이 있어야 하고 그 파일이 stage 되었거나 추적 중이어야 한다.
 #   `fix:`·`refactor:` 는 **새 파일**(name-status 의 A)이 rules·rules-lazy·agents·skills·scripts·tools·config 에 있을 때만 대상이다
 #   (2026-09-14: 타입 이름만 바꿔 구조를 신설하던 우회를 닫는다). `docs:`·`chore:`·`test:`·`style:` 은 대상이 아니고
-#   온톨로지 커밋(`chore(ontology)`)도 아니다.
+#   온톨로지 커밋(`chore: Commit the nightly graph refresh <날짜>`)도 아니다.
 #   jq 불필요. git 이 없거나 stage 목록을 못 읽으면 fail-closed(차단).
 #
 # ■ 우회 차단 2건 (2026-09-06 추가)
 #   1) intent 파일의 `- 상태:` 값이 «초안» 으로 시작하면 차단. intent.md 의 값은 «사용자가 교정했다»는 데 있는데,
 #      초안 그대로 커밋하면 파일만 남고 교정 단계가 빈다. 승인·위임·교정됨은 통과, 상태 줄이 아예 없으면 통과(옛 형식 보호).
-#   2) `Intent:` 줄이 있는 커밋에 `graphify-out/` 이 stage 되면 차단. 온톨로지 산출물은 `chore(ontology)` 별도 커밋이다.
+#   2) `Intent:` 줄이 있는 커밋에 `graphify-out/` 이 stage 되면 차단. 온톨로지 산출물은 `chore:` 별도 커밋이다.
 #      실측: 11a644c4c 에 온톨로지 3파일이 섞여 들어가 커밋을 분할해 다시 만들었다.
 #
 # ■ 우회 차단 3건 (2026-09-08 security 재현)
@@ -115,9 +115,9 @@ INTENT_LINE="$(grep -v '^#' "$MSG_FILE" | grep -E '^Intent:[[:space:]]*intent/[^
 # WHY: 핵심 경로 판정보다 먼저 본다. Intent 커밋이면 경로 구성과 무관하게 온톨로지 산출물을 분리한다(실측 11a644c4c).
 if [ -n "$INTENT_LINE" ] && printf '%s\n' "$STAGED" | grep -qE '^graphify-out/'; then
     echo "❌ ci-gate-commit-msg FAILED — Intent 커밋에 온톨로지 산출물이 섞임 (commit blocked)"
-    echo "  stage 에 graphify-out/ 경로가 있다. 온톨로지 산출물은 chore(ontology) 로 따로 커밋한다."
+    echo "  stage 에 graphify-out/ 경로가 있다. 온톨로지 산출물은 chore: 타입의 별도 커밋으로 넣는다."
     echo "  실측 근거: 11a644c4c 에 온톨로지 3파일이 섞여 들어가 커밋을 분할해 다시 만들었다."
-    echo "  git restore --staged graphify-out/ 로 뺀 뒤 이 커밋을 마치고, 온톨로지는 별도 커밋한다."
+    echo "  «git commit … -- <파일>» 로 경로를 지정해 다시 커밋한다(graphify-out/ 의 스테이징은 풀지 않는다). 온톨로지는 별도 커밋한다."
     exit 1
 fi
 

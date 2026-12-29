@@ -4,6 +4,8 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
+
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "needs_input_popup_check.py"
 CONFIRM = "[결정 팝업 확인] 답을 받았습니다"
 NI = "요약입니다.\nneeds input: 어느 판을 기준으로 할지 골라 주십시오"
@@ -116,6 +118,45 @@ def test_all_targets_need_marker(tmp_path):
 def form_use(uid):
     return {"type": "assistant", "message": {"role": "assistant", "content": [
         {"type": "tool_use", "id": uid, "name": "mcp__decision-popup__form", "input": {}}]}}
+
+
+def summary(text, flag=True):
+    # WHY: 2026-12-28 구현 명세에 적힌 실제 압축 요약 줄의 칸 모양(본문은 가짜 글)
+    entry = {"type": "user", "isVisibleInTranscriptOnly": True, "turnOrigin": "system",
+             "message": {"role": "user", "content": "이전 대화 요약: 앞서 " + text + " 를 받았습니다"}}
+    if flag is not None:
+        entry["isCompactSummary"] = flag
+    return entry
+
+
+def answer(text=CONFIRM):
+    return {**user(text), "turnOrigin": "system", "origin": {"kind": "plugin", "name": "decision-popup"}}
+
+
+def test_compact_summary_quoting_confirm_is_not_a_boundary(tmp_path):
+    assert run(tmp_path, [user("hi"), use("a"), result("a"), summary(CONFIRM)]) == ""
+    assert run(tmp_path, [user("hi"), use("a"), result("a"), summary(CONFIRM), summary(CONFIRM)]) == ""
+    assert run(tmp_path, [user("hi"), use("a"), summary(CONFIRM), result("a")]) == ""
+    listed = summary(CONFIRM)
+    listed["message"]["content"] = [{"type": "text", "text": listed["message"]["content"]}]
+    assert run(tmp_path, [user("hi"), use("a"), result("a"), listed]) == ""
+
+
+def test_real_answer_stays_a_boundary_before_compact_summary(tmp_path):
+    assert is_block(run(tmp_path, [user("hi"), use("a"), result("a"), answer(), summary(CONFIRM)]))
+
+
+@pytest.mark.parametrize("flag", [False, None])
+def test_summary_without_true_flag_counts_as_answer(tmp_path, flag):
+    assert is_block(run(tmp_path, [user("hi"), use("a"), result("a"), summary(CONFIRM, flag)]))
+
+
+def test_compact_summary_alone_is_not_a_basis(tmp_path):
+    assert is_block(run(tmp_path, [summary(CONFIRM)]))
+
+
+def test_compact_summary_quoting_form_confirm_is_not_a_boundary(tmp_path):
+    assert run(tmp_path, [user("hi"), form_use("f"), result("f"), summary("[양식 팝업 확인]")]) == ""
 
 
 def test_form_tool_is_a_basis_and_form_confirm_is_a_boundary(tmp_path):

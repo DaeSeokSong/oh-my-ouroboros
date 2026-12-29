@@ -13,7 +13,7 @@ A Claude Code mod that adds a status band above the prompt with session and serv
 
 - Session and work state.
 - Server state.
-- A collapsible feedback view. If `~/.claude/knowledge/harness/feedback-causes.md` exists, it lists the causes that came up two or more times, with one line for the feedback families at the bottom. Rows it cannot read are counted on their own line. Without that file it lists the feedback families, and if the file lacks either of its two section headings or is over 1 MiB it adds a notice to that list.
+- A collapsible feedback view. If `~/.claude/knowledge/harness/feedback-causes.md` exists, it lists the causes that came up two or more times, with one closing line for the failures not yet attached to a cause and the causes closest to their next question. Rows it cannot read are counted on their own line. Without that file it lists the feedback families, and if the file lacks either of its two section headings or is over 1 MiB it adds a notice to that list.
 - A Jira panel.
 - A login-expiry indicator.
 - Papers to read and reference papers per session: a total in the collapsed band, a foldable list with links in the expanded view.

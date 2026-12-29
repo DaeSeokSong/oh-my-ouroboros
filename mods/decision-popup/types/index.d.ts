@@ -16,6 +16,8 @@ export type DecisionExperiment = {
 export type DecisionItem = {
   id: string
   title: string
+  // WHY: 입력에서는 필수지만 mod 가 만드는 정리 질문과 이 칸이 생기기 전에 열린 요청에는 없다(intent/2026-12-08-decision-popup-tabs-form-screen.md 개정 4)
+  prior?: string
   problem?: string
   scenario: string
   terms?: Array<{ term: string; meaning: string }>
@@ -56,6 +58,7 @@ export type FormRef = { path: string; what: string; how: string; why: string }
 export type FormRequest = {
   title: string
   note?: string
+  prior?: string
   plan: boolean
   fields: FormField[]
   buttons: string[]
@@ -67,8 +70,8 @@ export type FormValue = string | null | string[] | number | Record<string, Recor
 // REF: 월간 피드백 검토 물음 창(intent/2026-12-08-monthly-feedback-review.md). 값은 scripts/feedback_review.py status 를 정화한 것이다.
 export type ReviewPending = { correction: number; pattern: number; agent: number; other: number; aggRows: number; aggTotal: number; total: number }
 
-// REF: 계열 건수(개정 1 개-6, scripts/feedback_family.py summary). 등록부가 없으면 null.
-export type ReviewFamilies = { targets: number; processed: number; unassigned: number }
+// REF: 계열 건수(개정 1 개-6, scripts/feedback_family.py summary). 등록부가 없으면 null. unattached 는 원인을 안 붙인 새 실패의 수다.
+export type ReviewFamilies = { targets: number; processed: number; unassigned: number; unattached: number }
 
 export type ReviewStatus = { due: boolean; dueLocal: string; askLocal: string; lastLocal: string; timezone: string; owner: string | null; ownerExpired: boolean; phase: 'asking' | 'running' | null; retrySeconds: number; pending: ReviewPending | null; families: ReviewFamilies | null }
 
@@ -86,6 +89,7 @@ declare module 'claude-code' {
       texts: Record<string, string>
       page: number
       tab: string
+      termsSeen: number[]
       cursor: string
       userSaidHidden: boolean
       unplaced: boolean

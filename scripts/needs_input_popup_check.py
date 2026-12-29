@@ -8,6 +8,7 @@ Otherwise the transcript tail must show a popup basis: after the LAST user entry
 assistant tool_use named mcp__decision-popup__ask or mcp__decision-popup__form (form: 2026-12-08, intent/2026-12-08-decision-popup-tabs-form-screen.md)
 (or AskUserQuestion in mobile mode, 2026-10-29) whose tool_result is not is_error and lacks "입력 오류". A tool_result not yet
 written (race with the Stop hook) counts as success. No confirm message at all -> search the whole tail window.
+A compaction summary entry (isCompactSummary true) is not a confirm message even though it quotes the markers (2026-12-28, intent above).
 Why the open-popup exception: a turn may legitimately end with a popup still waiting for an answer, then write needs input.
 Remaining gap: if the user closes a popup without answering, no confirm message follows, so a later needs input passes
 (only within the tail window below).
@@ -84,7 +85,7 @@ def blocks_of(obj):
 def has_popup_basis(objs):
     start = 0
     for i, obj in enumerate(objs):
-        if obj.get("type") == "user" and any(
+        if obj.get("type") == "user" and not obj.get("isCompactSummary") and any(
             b.get("type") == "text" and any(c in str(b.get("text", "")) for c in CONFIRMS) for b in blocks_of(obj)
         ):
             start = i + 1

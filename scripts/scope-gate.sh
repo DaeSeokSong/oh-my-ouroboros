@@ -37,6 +37,8 @@
 #      유효하지 않은 .git(빈 껍데기 등)은 건너뛴다. 이 서버의 ~/workspace/.git 은 info/ 만 든 껍데기라 뿌리로 치면
 #      workspace 에서 뜬 세션이 모든 프로젝트를 통과시킨다.
 #   (1 의 .git/** 도 항상 차단: 훅 설치는 scripts/setup-harness.sh 가 Bash 로 한다.)
+#   8) 다른 세션이 맡은 프로젝트(2026-12-28, intent/2026-12-28-other-project-write-guard.md): 3)의 매니저 통과와 맨 끝의 통과 직전에 scripts/project_owner.py 로
+#      맡은 세션을 물어, 다른 세션이면 막는다(출력은 1)과 같다). 2)의 공용 기록 자리와 jq 가 없는 때는 묻지 않는다. 모르거나 실패하면 통과한다.
 #
 # 매니저 판정(is_manager): ~/.claude/sessions/*.json 중 sessionId 가 훅 입력 session_id 와 같은 파일을 전부 검사한다.
 #   하나라도 실패하면 매니저 아님. 조건: name 이 정확히 «[Harness] Manager» · /proc/<pid> 존재 ·
@@ -116,6 +118,15 @@ HARNESS_RP=$(realpath -m "$HOME/.claude" 2>/dev/null) || HARNESS_RP="$HARNESS"
 block_forgery() {
   if [ -n "$NOJQ" ]; then echo "$1 (jq 없음: 차단 JSON 대신 exit 2)" >&2; exit 2; fi
   printf '{"decision": "block", "reason": %s}\n' "$(printf '%s' "$1" | jq -R -s .)"
+  exit 0
+}
+
+# WHY: 다른 세션이 맡은 프로젝트의 파일은 막는다(intent/2026-12-28-other-project-write-guard.md). 앞선 판정을 다 지나 통과가 정해진 자리에서만 부른다.
+# 판정 스크립트가 없거나 실패하거나 2초를 넘으면 막지 않는다.
+pass_unless_owned() {
+  local owner
+  owner=$(timeout 2 python3 -I "$(dirname "$(readlink -f "$0")")/project_owner.py" "$SESSION" "$FILE" 2>/dev/null) || owner=""
+  [ -n "$owner" ] && block_forgery "scope-gate: «$owner» 세션이 맡은 프로젝트의 파일($FILE)이라 이 세션에서는 고치지 않습니다. 읽기는 됩니다. 필요한 변경은 그 세션에 메시지로 알리거나 보고에 적어 사용자에게 알리십시오. 맡은 세션이 바뀌었으면 하네스 매니저가 사용자의 말로 config/session-projects.txt 를 고칩니다."
   exit 0
 }
 
@@ -266,7 +277,7 @@ if [ "${#RELS[@]}" -gt 0 ]; then
   CORE_REL=""
   for R in "${RELS[@]}"; do is_fallthrough_rel "$R" || CORE_REL="$R"; done
   if [ -n "$CORE_REL" ]; then
-    is_manager && exit 0
+    is_manager && pass_unless_owned
     echo "scope-gate: 하네스 경로($CORE_REL)는 기본값이 매니저 전용이라 [Harness] Manager 세션만 고친다. 판정: $MGR_WHY. 필요한 변경을 보고에 적어 사용자에게 알리십시오(2026-10-17 G1)." >&2
     exit 2
   fi
@@ -398,11 +409,11 @@ fi
 # WHY: 세션별 scope 파일 우선. 과거의 전역 최신 파일 사용 → 병렬 세션 간 교차 오작동(2026-07-06 Codex 교차검증 F11).
 # REF: rules-lazy/scope-gate.md
 SCOPE_DIR="$HOME/.claude/scope"
-[ ! -d "$SCOPE_DIR" ] && exit 0
+[ ! -d "$SCOPE_DIR" ] && pass_unless_owned
 
 if [ -n "$SESSION" ]; then
   LATEST="$SCOPE_DIR/$SESSION.json"
-  [ ! -f "$LATEST" ] && exit 0
+  [ ! -f "$LATEST" ] && pass_unless_owned
 else
   # WHY: «최신 scope 파일» 로 폴백하면 다른 세션이 등록한 범위를 이 세션이 타고 통과·차단 판정을 받는다(2026-10-17 Grok 반례).
   echo "scope-gate: 훅 입력에 session_id 가 없어 scope 파일을 고를 수 없다(차단). 다른 세션의 등록 범위로 판정하지 않는다." >&2
@@ -413,6 +424,7 @@ IN_SCOPE=$(jq -r --arg f "$FILE" --arg g "$ORIG_FILE" '.scope[] | select(.path =
 if [ -z "$IN_SCOPE" ]; then
   REASON="scope-gate: $FILE is not in the registered scope ($LATEST). 사전 합의된 범위 외 파일 수정·삭제는 사용자 승인이 필요합니다."
   printf '{"decision": "block", "reason": %s}\n' "$(printf '%s' "$REASON" | jq -R -s .)"
+  exit 0
 fi
 
-exit 0
+pass_unless_owned

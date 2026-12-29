@@ -175,13 +175,14 @@ def classify_user(d: dict) -> str:
 
 def strings_in(v):
     # NEVER: 키 이름은 세지 않는다. 값만 본다(팝업 스키마의 «recommended» 같은 키를 추천 혼입으로 세지 않게). 재귀 대신 스택(깊은 중첩 입력)
+    # WHY: «prior» 칸은 사용자가 전에 한 말을 옮긴 원문이라 그 안의 «추천» 을 혼입으로 세지 않는다 (intent/2026-12-08-decision-popup-tabs-form-screen.md 개정 4)
     stack = [v]
     while stack:
         x = stack.pop()
         if isinstance(x, str):
             yield x
         elif isinstance(x, dict):
-            stack.extend(x.values())
+            stack.extend(w for k, w in x.items() if k != "prior")
         elif isinstance(x, list):
             stack.extend(x)
 

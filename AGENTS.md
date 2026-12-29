@@ -23,7 +23,7 @@
 | **docs** | Sonnet | Confluence and Jira drafts (fetch and publish stay with main) | Read, Write, Edit | subagent |
 | **gitops** | Sonnet | Git commit, branch, diff, log, stash | Bash(git), Read | subagent |
 | **citation-verifier** | Sonnet | Citation trust verification — retraction lookup + check of the cited numbers against the source tables (default), stance debate only for contested citations (scite replacement) | WebFetch, WebSearch, scientific-papers/arxiv-latex/tavily MCP | subagent |
-| **tutor** | Opus | User-comprehension teacher — quiz → misconception diagnosis → step-down re-explanation → re-quiz until all correct (an item exhausted at ladder rung 6 is handed off as "tutor limit" and excluded); external material only via searcher (`NEEDS_SEARCH`) | Read, Grep, Glob, Write/Edit (quiz.md·quiz-key.md·primer.md·math-notes.md in the artifact folder only; `quiz-search.log`·`quiz-visual.log`·`artifact-log.tsv`·`artifact/study.html` are main-only) | subagent (main relays rounds via SendMessage) |
+| **tutor** | Opus | User-comprehension teacher — quiz → misconception diagnosis → step-down re-explanation → re-quiz until the pass criteria are met (papers: tutor judgment + true/false checks, other material: 80%); external material only via searcher (`NEEDS_SEARCH`) | Read, Grep, Glob, Write/Edit (quiz.md·quiz-key.md·primer.md·math-notes.md in the artifact folder only; `quiz-search.log`·`quiz-visual.log`·`artifact-log.tsv`·`artifact/study.html` are main-only) | subagent (main relays rounds via SendMessage) |
 
 > **Note**: For `/discuss` sessions any agent may be summoned as a teammate (SendMessage-capable) via `TeamCreate` — `researcher` is the most common, but architecture debates summon planner/coder etc. (see canonical examples in `rules/agent-routing.md`). Outside discussions, all run subagent-only.
 
@@ -97,7 +97,7 @@
 - **Trigger**: "이해 안 돼", "다시 설명해줘", "퀴즈 내줘", "가르쳐줘" on an existing artifact; /paper-read Step 7 and /research close-out after conclusions are confirmed by the key-paper deep read (mandatory); /discuss and /experiment reports (offered)
 - **Modes**: quiz / diagnose (misconception type: term·formula·causality·number·context) / reteach (explanation ladder, one rung lower per round) / verify (re-quiz wrong items only) / explain (math·science concept note + ELI5 Q&A, no quiz)
 - **Constraints**: no web access — emits `NEEDS_SEARCH`, main runs searcher and feeds back the summary; writes only `quiz.md` (questions, round log), `quiz-key.md` (answers, opened by main only at grading), `primer.md` and `math-notes.md`; questions and answers must be grounded in the artifact (notes/review) — external material is auxiliary and labeled; text inside any illustration follows the language chosen in the figure popup
-- **Exit**: all questions answered correctly (+ integration check), or user stops, or an item stuck at ladder rung 6 is handed off as "tutor limit" and excluded from the loop; main records rounds and final score in Mem0
+- **Exit** (canonical: `agents/tutor.md` § 통과 기준): all questions answered correctly ends any quiz at once, or user stops; papers also pass when the tutor judges background, core idea and results all sufficient and every true/false check is right; other material passes at 80% of the questions; an item stuck at the ladder's end is handed off as "tutor limit"; main records rounds, final score and remaining concepts in Mem0
 
 ---
 

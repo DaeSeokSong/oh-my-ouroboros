@@ -1,6 +1,6 @@
 {
   "name": "decision-popup",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Decision popups shown one item at a time with options, pros-and-cons rows that follow the cursor and the chosen answer sent back to the session.",
   "author": { "name": "DaeSeokSong", "url": "https://github.com/DaeSeokSong" },
   "keywords": ["decision", "popup", "ui", "choices"],

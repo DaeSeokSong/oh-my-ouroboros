@@ -8,7 +8,7 @@
 #   Claude는 시맨틱 추출 단계에서만 헤드리스 세션으로 참여한다 (ontology-refresh.sh 참조).
 #
 # 범위 제한: CLAUDE_DIR 하드코딩, graphify-out/ 밖 쓰기 없음(로그 제외).
-#   git commit/push는 이 스크립트 어디에도 없다 — 커밋·push 모두 사용자 직접.
+#   git commit/push는 이 스크립트 어디에도 없다 — 커밋은 ontology-refresh.sh 가 이어서(ontology_auto_commit.py), push 는 사용자.
 #   스테이징은 graphify-out/ 경로만 add — 다른 미커밋 변경을 절대 쓸어담지 않는다.
 #
 # 서브커맨드:
@@ -17,7 +17,7 @@
 #             (uncached 목록이 비어있지 않으면 헤드리스 Claude가 청크 추출을 수행해야 함)
 #   finalize  청크+캐시 병합 → 그래프 빌드/클러스터 → 라벨(기존 재사용+신규 휴리스틱) →
 #             건강 진단 → obsidian/html export → manifest/cost → cleanup →
-#             graphify-out/만 스테이징 + .commit-msg 준비 + ntfy (커밋·push는 사용자).
+#             graphify-out/만 스테이징 + .commit-msg 준비 (커밋과 그 알림은 ontology-refresh.sh 가 이어서, push 는 사용자).
 #
 # 종료 코드: 0=완료  1=오류(pull 실패·빈 그래프·shrink-guard 등)  2=detect 스킵(미push 백로그 — 오류 아님)  3=사용법 오류
 # REF: knowledge/harness/code-history/scripts__ontology-pipeline.sh.md
@@ -33,9 +33,6 @@ ACTION="${1:-}"
 tee_log() { if [ -n "${INVOCATION_ID:-}" ]; then cat; else tee -a "$LOG"; fi; }
 log() { echo "[$(date -Iseconds)] [pipeline] $*" | tee_log; }
 notify_fail() { bash "$CLAUDE_DIR/scripts/claude-notify.sh" "ontology" "온톨로지 갱신 실패: $1 (로그: ontology-refresh.log)" 2>/dev/null || true; }
-# WHY: stdout도 버린다 — claude-notify.sh의 터미널 벨(printf '\a')이 stdout으로 새어 로그에 BEL(0x07)이
-# 섞이면 usage-check 성공 라인 앵커(^\[)가 깨져 TIMER_PARSE 허위 경고 (2026-08-15 실사고)
-notify_action() { bash "$CLAUDE_DIR/scripts/claude-notify.sh" "ontology" "$1" >/dev/null 2>&1 || true; }
 
 cd "$CLAUDE_DIR" || { echo "cd 실패: $CLAUDE_DIR" >&2; exit 1; }
 
@@ -80,7 +77,7 @@ case "$ACTION" in
     if git rev-parse --abbrev-ref '@{upstream}' >/dev/null 2>&1; then
         UNPUSHED=$(git rev-list '@{upstream}'..HEAD -- graphify-out/ 2>/dev/null | head -1)
         if [ -n "$UNPUSHED" ]; then
-            # NEVER: 여기서 ntfy 를 보내지 않는다. push 권장 전달은 세션 시작 usage-check(ONTOLOGY_PUSH)가 담당 (사용자 결정)
+            # NEVER: 여기서 ntfy 를 보내지 않는다. push 권장 전달은 세션 시작 usage-check(PUSH_NEEDED)가 담당 (사용자 결정)
             log "미push 온톨로지 커밋 존재 — 발산 방지 skip (git push 후 다음 주기에 재개)"
             exit 2
         fi
@@ -467,8 +464,8 @@ PYEOF
           graphify-out/.graphify_cached.json graphify-out/.graphify_uncached.txt
     find graphify-out -maxdepth 1 -name '.graphify_chunk_*.json' -delete 2>/dev/null
 
-    # WHY: HEAD 대비 비교 (2026-08-05 자동 커밋 폐지에 따른 교정): 커밋이 사용자 소관이 되면서
-    # "스테이징만 되고 미커밋"인 변경이 상시 존재 가능 — index 대비(diff)만 보면 재빌드 결과가
+    # WHY: HEAD 대비 비교 (2026-08-05 교정): 커밋이 이 스크립트 밖(ontology-refresh.sh 가 이어서 부르는 ontology_auto_commit.py)의 일이라
+    # 커밋되지 않은 날에는 "스테이징만 되고 미커밋"인 변경이 남는다 — index 대비(diff)만 보면 재빌드 결과가
     # 어제 스테이징분과 동일할 때 pending을 놓친다. HEAD 대비가 커밋 대기의 올바른 신호.
     if git diff --quiet HEAD -- graphify-out/ && [ -z "$(git ls-files --others --exclude-standard graphify-out/)" ]; then
         log "변경 없음 — 스테이징 스킵"
@@ -509,18 +506,17 @@ PYEOF
         if ! git add graphify-out/ >> "$LOG" 2>&1; then
             log "git add graphify-out/ 실패 — 중단"; notify_fail "finalize git add 실패"; exit 1
         fi
-        # WHY: 커밋 시점을 기계가 정하면 사용자가 pull 순서를 통제할 수 없다 — 무인증 서버는 behind 가드도 무력해
-        # 낡은 베이스 위 커밋이 발산·충돌을 만든다(2026-08-05 사용자 결정). 스테이징 + 커밋 메시지 준비까지만 자동.
+        # WHY: 이 스크립트는 스테이징 + 커밋 메시지 준비까지만 한다. 커밋은 ontology-refresh.sh 가 이어서 부르는
+        # ontology_auto_commit.py 가 확인을 거쳐 하고(2026-12-29 사용자 확정), push 는 사용자다.
         # WHY: 서버 태그 (2026-08-06 사용자 결정): 어느 서버가 어떤 graphify로 몇 노드를 만들었는지
         # 커밋 메시지에 남겨 오염 커밋의 발생원·버전을 이력에서 즉시 추적 가능하게 한다.
         GVER=$("$GRAPHIFY_BIN" --version 2>/dev/null | awk '{print $NF}'); GVER=${GVER:-?}
         NODE_CT=$("$PY" -c "import json;print(len(json.load(open('graphify-out/graph.json'))['nodes']))" 2>/dev/null); NODE_CT=${NODE_CT:-?}
-        printf 'chore(ontology): 자동 갱신 %s [%s | graphify %s | %s nodes]\n' \
+        printf 'chore: Commit the nightly graph refresh %s\n\nBuilt on %s with graphify %s, %s nodes.\n' \
             "$(date '+%Y-%m-%d')" "$(hostname)" "$GVER" "$NODE_CT" > graphify-out/.commit-msg
-        log "스테이징 완료 — 커밋 대기: git pull 확인 후 git commit -F graphify-out/.commit-msg -- graphify-out/ && git push"
-        notify_action "온톨로지 갱신 스테이징 완료 — pull 확인 후 커밋·push 필요 (명령: git commit -F graphify-out/.commit-msg -- graphify-out/)"
+        log "스테이징 완료 — 커밋은 ontology-refresh.sh 가 이어서, push 는 사용자"
     fi
-    log "finalize 완료 (커밋·push 사용자 직접)"
+    log "finalize 완료 (커밋은 ontology-refresh.sh 가 이어서, push 는 사용자)"
     ;;
 
   *)

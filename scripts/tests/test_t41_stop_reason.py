@@ -624,6 +624,7 @@ def gate(tmp_path):
     shutil.copy(SCRIPTS / "agent-prompt-gate.py", h / "scripts")
     cfg = json.loads((HARNESS / "config/agent-prompt-gate.json").read_text(encoding="utf-8"))
     cfg["type_markers"] = {"coder": {"spec_check": SPEC, "basis_docs": BASIS}}
+    cfg["mode"] = "observe"  # WHY: these tests look at the recorded row; the shipped config is enforce since 2026-12-25
     (h / "config/agent-prompt-gate.json").write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
     ghome = tmp_path / "ghome"
     (ghome / ".claude").mkdir(parents=True)

@@ -11,7 +11,6 @@ allowed-tools:
   - mcp__mem0__search_memories
   - mcp__mem0__update_memory
   - mcp__claude_ai_Atlassian__getJiraIssue
-  - mcp__claude_ai_Atlassian__getTransitionsForJiraIssue
   - mcp__claude_ai_Atlassian__transitionJiraIssue
 ---
 
@@ -113,12 +112,15 @@ Step 4. 전체 완료 후 git log --oneline -N 으로 커밋 목록 보고
 - 사용자가 메시지를 검토·승인한 뒤 **직접** commit을 실행하는 것이 기본 흐름
 - **예외**: 사용자가 명시적으로 "커밋 실행해", "커밋해" 등 직접 실행을 허용하면 AI가 실행 가능
 - **온톨로지 그림 · 노트 커밋 요청은 상시 허락 (2026-11-29 사용자 결정 팝업 «알림을 받으면 확인 뒤 바로 커밋»)**: 다른 세션이 `knowledge/<프로젝트>/figures/` · `knowledge/concepts/` 의 그림 · 노트 · `INDEX.md` 를 쓰거나 고치고(2026-12-01 부터 `knowledge/<프로젝트>/` 바로 아래의 지식 노트와 `INDEX.md` 도 포함) 하네스 매니저에 커밋을 요청하면, 매니저는 내용을 확인한 뒤 사용자에게 다시 묻지 않고 커밋한다. 범위 · 확인 절차 · 멈추는 경우의 정본은 `rules-lazy/peer-session-messages.md` § 온톨로지 그림 · 노트 커밋 요청이다. 이 종류 밖의 커밋에는 적용하지 않는다.
+- **밤마다 만들어지는 온톨로지 산출물(`graphify-out/`)의 커밋은 밤 작업이 스스로 한다 (2026-12-29 사용자 확정)**: 밤 작업이 못 한 날에는 하네스 매니저 세션이 상시 허락(2026-12-28 사용자 확정)으로 커밋한다. 둘 다 `python3 -I ~/.claude/scripts/ontology_auto_commit.py` 로 조건을 확인한다(메시지는 밤 작업이 준비한 것, 감시 서명 포함. Jira 번호는 묻지 않는다). 때 · 조건 · 멈추는 경우의 정본은 `rules-lazy/code-graph.md` §7.1 «상시 허락» 이다. push 는 사용자가 한다.
+- **외부 전달 허용 목록(`skills/harness-sync/scan-allow.txt`)의 해시 고침은 조건이 맞으면 상시 허락 (2026-12-28 사용자 확정)**: 조건(이미 승인한 낱말뿐)과 멈추는 경우의 정본은 `skills/harness-sync/SKILL.md` § 준비 2 다.
+- **외부 링크 검토 대장의 커밋은 상시 허락 (2026-12-23 사용자 확정)**: `knowledge/harness/external-link-review-ledger.md` 한 파일만 경로로 지정한 커밋은 다시 묻지 않는다(`_audit/history.md` 도 함께 싣지 않는다). 꼴과 한계의 정본은 `skills/link-review/SKILL.md` § 커밋이다. 훅은 풀리지 않는다.
 - **팝업·ask 승인도 같은 허용이다 (2026-11-28 사용자 지시, 결정 «A. 규칙만»)**: 결정 팝업(`mcp__decision-popup__ask`) 또는 AskUserQuestion 으로 사용자가 커밋을 승인했으면(예: «커밋 진행», 커밋을 전제로 한 «한 커밋 / 두 커밋» 방식 선택) 따로 «커밋해» 를 받지 않고 바로 커밋한다. 승인된 범위 안에서만 커밋하고(승인한 묶음 · 방식), 범위가 모호하면 되묻는다. **훅은 그대로다**: 훅이 막는 명령(`git apply` 등)의 `# APPROVED «…»` 인용은 여전히 사용자가 채팅에 입력한 문구가 필요하고, push · pull · 배포는 어떤 승인으로도 AI 가 실행하지 않는다.
 - **계열 물음의 모델 확정 답은 커밋 승인을 겸한다 (2026-12-15 의뢰서 `intent/2026-12-08-monthly-feedback-review.md` 개정 3)**: 매니저 세션이 계열 물음에서 띄운 모델 팝업의 «확정: 지금 모델로 진행» 답은 그 수정의 커밋 승인이다(push 는 사용자). 절차: `skills/learn-from-feedback/SKILL.md` § 계열 물음.
 - **git push AI 직접 실행 금지** — push는 사용자가 직접 수행 (명시적 허용 시에도 금지)
-  - pull 도 같다. 2026-11-12 사용자 결정으로 `scripts/git-guardrails.sh` 는 첫 줄 `# APPROVED` 가 있어도 push · pull 계열을 막는다(승인 표시는 그 밖의 git 차단만 푼다). 세션 안의 push 는 자격증명 입력 터미널이 없어 어차피 실패하므로 실행할 명령만 안내한다.
+  - pull 도 같다. 2026-11-12 사용자 결정으로 `scripts/git-guardrails.sh` 는 첫 줄 `# APPROVED` 가 있어도 push · pull 계열을 막는다(승인 표시는 그 밖의 git 차단만 푼다). 세션 안의 push 는 자격증명 입력 터미널이 없어 어차피 실패하므로 실행할 명령만 안내한다. 꼴은 `scripts/user-run.sh` 로 감싼 일반 터미널용 한 줄이고 `!` 를 붙이지 않는다(2026-12-29 사용자 지시, `rules-lazy/code-execution-detail.md` § 직접 실행 명령의 기록).
   - 훅이 못 막는 것: 미리 정의한 git·셸 별칭과 함수, 래퍼 스크립트, 다른 프로그램(xargs 등)을 거쳐 부르는 push · pull. 이것들도 규칙상 금지다.
-- **서브 에이전트의 커밋은 gitops 만 한다**: 다른 서브 에이전트 · teammate 의 commit · commit-tree · cherry-pick · revert · merge · rebase · am · update-ref · fast-import · HEAD 를 옮기는 reset(스테이징 해제는 `git reset -- <경로>`) · `scripts/propagate-queue.sh` 실행은 `scripts/git-guardrails.sh` 가 막고 `# APPROVED` 로도 풀리지 않는다(2026-11-24). 전파 스크립트가 든 명령은 읽기 허용 목록(cat · grep · git · python3 등)일 때만 통과한다. git 이나 전파 스크립트가 든 서브 에이전트 명령은 4,000자 · 구분자 36개 · git 낱말 72개를 넘으면 막히므로 나눠서 실행한다. 이 훅은 실수 방지 관문이고 악의적 서브 에이전트를 막는 경계가 아니다. 받아들이는 한계는 다른 언어를 거친 실행(python3 -c · 파이프로 넘긴 글 · sed 의 e) · 환경 변수가 가리키는 설정 파일로 옵션 주입(RIPGREP_CONFIG_PATH) · 글롭이나 변수로 숨은 이름 · 미리 만든 복사본이나 링크 · git 별칭 · ssh · 객체를 만드는 저수준 git 명령 · main 세션 자신의 긴 입력이다. 바꾼 파일 목록과 커밋 메시지 안을 main 에 돌려준다.
+- **서브 에이전트의 커밋은 gitops 만 한다**: 다른 서브 에이전트 · teammate 의 commit · commit-tree · cherry-pick · revert · merge · rebase · am · update-ref · fast-import · HEAD 를 옮기는 reset(스테이징 해제는 `git reset -- <경로>`) · `scripts/propagate-queue.sh` 실행 · 온톨로지 커밋 명령(`ontology_auto_commit.py` · `ontology-commit.sh --apply`, 2026-12-28)은 `scripts/git-guardrails.sh` 가 막고 `# APPROVED` 로도 풀리지 않는다(2026-11-24). 전파 스크립트가 든 명령은 읽기 허용 목록(cat · grep · git · python3 등)일 때만 통과한다. git 이나 전파 스크립트가 든 서브 에이전트 명령은 4,000자 · 구분자 36개 · git 낱말 72개를 넘으면 막히므로 나눠서 실행한다. 이 훅은 실수 방지 관문이고 악의적 서브 에이전트를 막는 경계가 아니다. 받아들이는 한계는 다른 언어를 거친 실행(python3 -c · 파이프로 넘긴 글 · sed 의 e) · 환경 변수가 가리키는 설정 파일로 옵션 주입(RIPGREP_CONFIG_PATH) · 글롭이나 변수로 숨은 이름 · 미리 만든 복사본이나 링크 · git 별칭 · ssh · 객체를 만드는 저수준 git 명령 · main 세션 자신의 긴 입력이다. 바꾼 파일 목록과 커밋 메시지 안을 main 에 돌려준다.
 - **gitops 에 맡기기 전에 main 이 할 일 (2026-12-23)**: gitops 에는 파일을 쓰는 도구가 없어 맡긴 글의 값이 틀리거나 파일이 빠지면 멈춘다(`intent/2026-12-15-t41-attribute-by-review-target.md` 개정 4).
   - 여러 줄 메시지는 main 이 Write 로 파일에 먼저 쓰고 그 경로를 넘긴다.
   - 제목 50자(Jira 접두를 포함한 첫 줄 전체)와 본문 72자는 눈으로 세지 않고 명령 출력으로 확인한다: `awk '{print NR, length($0)}' <메시지 파일의 절대 경로>` (줄 번호와 글자 수. awk 가 mawk 인 서버는 ASCII 밖 글자를 바이트 수로 세어 더 크게 나온다)
@@ -215,7 +217,7 @@ ABC-630 ABC-631 fix: Fix inferencer device bug
 
 **도구**: `~/.claude/scripts/jira_comment.py`(2026-10-01). `get`(구조 조회) · `preview`(형식 절 + 미리보기 + 스탬프) · `post` · `update`(`--body-file`, 이미지가 든 댓글용 `--patches`, 새 그림을 넣는 `--figures`) · `attach`(이슈 파일 첨부, 8번). 미리보기와 다른 본문·그림·파일은 게시되지 않는다. 즉석 curl·python 으로 직접 호출하지 않는다. 회신(6번, GraphQL)만 아직 스크립트 밖이다.
 
-댓글 작성·수정은 MCP `addCommentToJiraIssue` 가 아니라 REST 스크립트로 한다. 본문(ADF JSON)은 모델이 출력하지 않고 스크립트가 만든다. Confluence 의 `skills/confluence/SKILL.md` §10-1 과 같은 이유다(본문이 모델을 거치면 잘리거나 바뀐다).
+댓글 작성·수정은 MCP `addOrEditJiraIssueComment`(옛 `addCommentToJiraIssue`) 가 아니라 REST 스크립트로 한다. 본문(ADF JSON)은 모델이 출력하지 않고 스크립트가 만든다. Confluence 의 `skills/confluence/SKILL.md` §10-1 과 같은 이유다(본문이 모델을 거치면 잘리거나 바뀐다).
 
 1. **엔드포인트**: 작성 `POST /rest/api/3/issue/{키}/comment`, 수정 `PUT /rest/api/3/issue/{키}/comment/{id}?notifyUsers=false`. 자격증명은 Confluence REST 와 같은 `~/.atlassian_token` 이다(명령줄·대화에 토큰을 쓰지 않는다).
 2. **게시 전 승인**: 본문 미리보기를 사용자에게 보이고 승인받은 뒤 게시한다. 수정은 `notifyUsers=false` 로 알림을 끈다.
@@ -224,7 +226,7 @@ ABC-630 ABC-631 fix: Fix inferencer device bug
 5. **Confluence · Jira 링크 (2026-11-26 사용자 지시로 Jira 이슈까지 넓힘)**: Confluence 페이지와 Jira 이슈 링크는 모두 인라인 카드로 건다. `{"type":"inlineCard","attrs":{"url":"<URL>"}}`
    - URL 문자열과 일반 텍스트 링크 마크는 쓰지 않는다. 카드 앞뒤에 공백 칸을 덧붙이지 않는다.
    - `jira_comment.py` 는 같은 사이트의 `/wiki/` · `/browse/` URL 을 맨 URL 이든 `[글](URL)` 꼴이든 인라인 카드로 바꾼다. 다른 호스트 URL 은 일반 링크로 남는다.
-6. **회신(대댓글) = GraphQL** (2026-09-29 시험 성공): MCP `addCommentToJiraIssue` 에는 부모 인자가 없고 추가 인자도 받지 않는다. 공개 REST v3 명세에도 부모 필드가 없다. 회신은 GraphQL 게이트웨이(`https://<사이트>/gateway/api/graphql`, 같은 `~/.atlassian_token` Basic 인증)로 만든다.
+6. **회신(대댓글) = GraphQL** (2026-09-29 시험 성공): 그때의 MCP `addCommentToJiraIssue` 에는 부모 인자가 없고 추가 인자도 받지 않는다. 공개 REST v3 명세에도 부모 필드가 없다. 회신은 GraphQL 게이트웨이(`https://<사이트>/gateway/api/graphql`, 같은 `~/.atlassian_token` Basic 인증)로 만든다.
    - 호출: `mutation <이름> { jira { addComment(input: {issueId: <이슈 ARI>, threadParentId: "<부모 댓글 숫자 id>", content: {version: 1, jsonValue: <ADF doc>}}) { success errors { message } comment { ... on JiraPlatformComment { commentId threadParentId webUrl } } } } }`
    - 이슈 ARI 는 `ari:cloud:jira:<cloudId>:issue/<이슈 숫자 id>` 이고, cloudId 는 `GET https://<사이트>/_edge/tenant_info` 로 얻는다. 오퍼레이션 이름이 없으면 게이트웨이가 거부한다.
    - 확인: 응답의 `threadParentId` 와 부모의 `childComments` 를 되읽는다(`childComments` 는 루트 댓글에서만 조회된다). REST v3 도 읽을 때는 회신에 `parentId` 필드를 붙여 준다(명세 미기재). REST 로 `parentId` 를 줘서 만들 수 있는지는 시험하지 않았다.
@@ -269,6 +271,6 @@ QA 이슈 재발 의심 시 커밋 대상 파일의 과거 QA 이슈 검색: →
 
 1. 기존 댓글 조회 (`getJiraIssue` + comment_limit 최대) → 작업 이력 파악
 2. 이슈 description 보강 안 작성 — 댓글 핵심 내용 추출. **보강 전/후 본문 미리보기를 사용자에게 보이고 승인받은 뒤에만** 반영한다
-3. Done 전환 → 위 승인 뒤에만. `getTransitionsForJiraIssue`로 transition ID 조회 후 `transitionJiraIssue` 실행
+3. Done 전환 → 위 승인 뒤에만. `discover`로 이슈의 상태 전환 목록을 읽는 작업을 찾아 `executeRead`로 transition ID 조회 후 `transitionJiraIssue` 실행
 
 처리 순서: 댓글 조회 → description 보강안 미리보기 → 사용자 승인 → description 반영 → 상태 Done 전환 → 사용자 보고

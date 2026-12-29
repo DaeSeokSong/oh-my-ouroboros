@@ -1,18 +1,23 @@
-"""feedback_review.py 시험: 상태 없음 · init · 깨진 상태 · 미룸 · 맡김(동시 호출 · 만료 · 생존 표시) · 넘김 · 닫음 · 검토 끝 · 대기 건수 · 월간 기록(monthly.jsonl).
+"""feedback_review.py 시험: 상태 없음 · init · 깨진 상태 · 미룸 · 맡김(동시 호출 · 만료 · 생존 표시) · 넘김 · 닫음 · 검토 끝 · 검토 시점(그달의 마지막 금요일 15시) · 대기 건수 · 월간 기록(monthly.jsonl).
 
 격리: 임시 HOME 에 .claude/{_usage,_evolve} 를 짓고 스크립트를 HOME 을 바꿔 부른다(실제 ~/.claude 는 읽지도 쓰지도 않는다).
+서버 등록부는 HOME 이 아니라 스크립트 위치 아래 config/hosts 에서 읽으므로, 시간대나 금요일 시점의 값을 단언하는 시험은 임시 사본(fake_repo)에 가짜 등록부를 두고 TZ 를 주거나 set_zone 으로 시간대를 고정한다.
 상한 값(3600 · 86400)은 스크립트 상수가 아니라 숫자로 적는다(상수를 바꾸면 시험이 깨지게, 2026-12-08 검수 2회차).
 실행: uv run -q --with pytest python -m pytest scripts/tests/test_feedback_review.py -q -p no:cacheprovider
 """
+import calendar
 import fcntl
 import json
 import os
 import re
+import shutil
+import socket
 import subprocess
 import sys
 import time
-from datetime import UTC
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -34,9 +39,9 @@ def home(tmp_path):
     return tmp_path
 
 
-def run(home, *args):
-    env = {**os.environ, "HOME": str(home)}
-    r = subprocess.run([sys.executable, "-I", SCRIPT, *args], check=False, env=env, capture_output=True, text=True, timeout=30)
+def run(home, *args, script=SCRIPT, tz=None):
+    env = {**os.environ, "HOME": str(home), **({"TZ": tz} if tz else {})}
+    r = subprocess.run([sys.executable, "-I", script, *args], check=False, env=env, capture_output=True, text=True, timeout=30)
     out = json.loads(r.stdout) if r.stdout.strip() else None
     return r.returncode, out
 
@@ -58,7 +63,42 @@ def write_state(home, **kw):
 
 
 def overdue(home, **kw):
-    write_state(home, last_review=int(time.time()) - 31 * DAY, **kw)
+    # WHY: 검토 시점은 마지막 검토에서 가장 멀어야 35일 15시간 + 서머타임 3600초 뒤라 36일 전 검토는 어느 날에 돌아도 시점이 지났다.
+    write_state(home, last_review=int(time.time()) - 36 * DAY, **kw)
+
+
+def next_last_friday(day):
+    while True:
+        day += timedelta(days=1)
+        if day.day == max(week[calendar.FRIDAY] for week in calendar.monthcalendar(day.year, day.month)):
+            return day
+
+
+@pytest.fixture
+def set_zone(monkeypatch):
+    # WHY: 지금보다 60초(SKEW) 넘게 뒤인 last_review 는 상태 파일에서 broken 으로 읽힌다. 미래 사례는 next_review 를 직접 부르고 시간대를 여기서 고정한다.
+    def use(tz, via):
+        monkeypatch.setenv("TZ", tz if via == "server" else "UTC")
+        time.tzset()
+        monkeypatch.setattr(fr, "zone", lambda: (ZoneInfo(tz), tz) if via == "registry" else (None, ""))
+    yield use
+    monkeypatch.undo()
+    time.tzset()
+
+
+def fake_repo(tmp_path_factory, timezone=None):
+    root = tmp_path_factory.mktemp("repo")
+    (root / "scripts").mkdir()
+    for name in ("feedback_review.py", "feedback_family.py", "harness_registry.py"):
+        shutil.copyfile(Path(SCRIPT).parent / name, root / "scripts" / name)
+    hosts = root / "config" / "hosts"
+    hosts.mkdir(parents=True)
+    (hosts / f"{socket.gethostname()}.json").write_text(json.dumps({"timezone": timezone} if timezone else {}), encoding="utf-8")
+    return str(root / "scripts" / "feedback_review.py")
+
+
+def at(text, tz="Asia/Seoul"):
+    return int(datetime.fromisoformat(text).replace(tzinfo=ZoneInfo(tz)).timestamp())
 
 
 def body(home):
@@ -73,13 +113,13 @@ def test_no_state_and_no_marker_is_hidden(home):
     assert not state_path(home).exists()
 
 
-def test_marker_reads_until_init_then_the_file_wins(home):
+def test_marker_reads_until_init_then_the_file_wins(home, tmp_path_factory):
     marker_path(home).touch()
-    t = int(time.time()) - 10 * DAY
+    t = at("2026-12-08 14:21:40")
     os.utime(marker_path(home), (t, t))
-    rc, out = run(home, "status")
+    rc, out = run(home, "status", script=fake_repo(tmp_path_factory), tz="Asia/Seoul")
     assert rc == 0 and out["source"] == "marker" and out["last_review"] == t
-    assert out["due_at"] == t + 30 * DAY and abs(out["remaining"] - 20 * DAY) <= 2
+    assert out["due_at"] == at("2026-12-25 15:00:00") and out["remaining"] == out["due_at"] - out["now"]
     assert not state_path(home).exists()
     rc, out = run(home, "init")
     assert rc == 0 and out["source"] == "file" and out["last_review"] == t
@@ -154,7 +194,7 @@ def test_defer_units_store_the_right_time_and_block_asking(home, amount, unit, s
 
 
 def test_defer_never_moves_the_due_time_earlier(home):
-    write_state(home, last_review=int(time.time()) - DAY)
+    write_state(home, last_review=int(time.time()))
     rc, out = run(home, "defer", "5", "minute")
     assert rc == 0 and out["due_at"] == out["next_due"]
 
@@ -183,7 +223,7 @@ def test_defer_checks_the_holder_while_a_hold_is_live(home):
 
 
 def test_claim_rules(home):
-    write_state(home, last_review=int(time.time()) - DAY)
+    write_state(home, last_review=int(time.time()))
     assert run(home, "claim", A)[0] == 3
     overdue(home)
     rc, out = run(home, "claim", A)
@@ -298,15 +338,94 @@ def test_release_sets_only_retry_at(home):
     assert run(home, "claim", C)[0] == 0
 
 
-def test_done_resets_count_to_now_plus_30_days(home):
+def test_done_resets_count_to_the_next_last_friday(home, tmp_path_factory):
     now = int(time.time())
     write_state(home, last_review=now - 40 * DAY, deferred_until=now + 3600, retry_at=now + 100, owner=A, owner_at=now, phase="running")
     before = int(time.time())
-    rc, out = run(home, "done")
+    rc, out = run(home, "done", script=fake_repo(tmp_path_factory), tz="Asia/Seoul")
     assert rc == 0 and before <= out["last_review"] <= int(time.time())
-    assert out["due_at"] == out["ask_at"] == out["last_review"] + 30 * DAY and abs(out["remaining"] - 30 * DAY) <= 2
+    due = next_last_friday(datetime.fromtimestamp(out["last_review"], ZoneInfo("Asia/Seoul")).date())
+    assert out["due_at"] == at(f"{due} 15:00")
+    assert out["due_at"] == out["ask_at"] == out["next_due"] and out["remaining"] == out["due_at"] - out["now"]
     assert out["deferred_until"] is None and out["retry_at"] is None and out["owner"] is None and out["phase"] is None
     assert oct(state_path(home).stat().st_mode & 0o777) == oct(0o600)
+
+
+@pytest.mark.parametrize("via", ["server", "registry"])
+@pytest.mark.parametrize("tz,last,due", [
+    ("Asia/Seoul", "2026-12-08 14:21:40", "2026-12-25 15:00"),
+    ("Asia/Seoul", "2026-11-26 23:59:59", "2026-11-27 15:00"),
+    ("Asia/Seoul", "2026-11-27 00:00:00", "2026-12-25 15:00"),
+    ("Asia/Seoul", "2026-11-27 14:59:59", "2026-12-25 15:00"),
+    ("Asia/Seoul", "2026-11-27 15:00:00", "2026-12-25 15:00"),
+    ("Asia/Seoul", "2026-11-27 23:59:59", "2026-12-25 15:00"),
+    ("Asia/Seoul", "2026-10-31 12:00:00", "2026-11-27 15:00"),
+    ("Asia/Seoul", "2025-12-31 12:00:00", "2026-01-30 15:00"),
+    ("Asia/Seoul", "2024-02-01 12:00:00", "2024-02-23 15:00"),
+    ("Asia/Seoul", "2026-11-27 12:00:00", "2026-12-25 15:00"),
+    ("America/New_York", "2026-11-26 22:00:00", "2026-11-27 15:00"),
+    ("America/New_York", "2026-02-28 12:00:00", "2026-03-27 15:00"),
+    ("America/New_York", "2026-10-30 12:00:00", "2026-11-27 15:00"),
+    ("Europe/Berlin", "2026-03-27 12:00:00", "2026-04-24 15:00"),
+    ("Europe/Berlin", "2026-09-25 12:00:00", "2026-10-30 15:00"),
+])
+def test_next_review_is_the_last_friday_15h_after_the_last_date(home, tmp_path_factory, via, tz, last, due):
+    script = fake_repo(tmp_path_factory, tz if via == "registry" else None)
+    write_state(home, last_review=at(last, tz))
+    rc, out = run(home, "status", script=script, tz=tz if via == "server" else "UTC")
+    assert rc == 0 and out["timezone"] == (tz if via == "registry" else "")
+    assert out["due_local"] == out["ask_local"] == due
+    assert out["next_due"] == out["due_at"] == at(due, tz) and type(out["next_due"]) is int
+
+
+@pytest.mark.parametrize("via", ["server", "registry"])
+@pytest.mark.parametrize("tz,last,due", [
+    ("Asia/Seoul", "2026-12-25 00:00:00", "2027-01-29 15:00"),
+    ("Asia/Seoul", "2026-12-25 14:59:00", "2027-01-29 15:00"),
+    ("Asia/Seoul", "2026-12-25 15:01:00", "2027-01-29 15:00"),
+    ("Asia/Seoul", "2026-12-25 23:59:00", "2027-01-29 15:00"),
+    ("Asia/Seoul", "2026-12-26 00:01:00", "2027-01-29 15:00"),
+    ("Asia/Seoul", "2027-01-28 12:00:00", "2027-01-29 15:00"),
+    ("Asia/Seoul", "2027-02-01 12:00:00", "2027-02-26 15:00"),
+    ("Asia/Seoul", "2027-12-30 12:00:00", "2027-12-31 15:00"),
+    ("Asia/Seoul", "2027-12-31 12:00:00", "2028-01-28 15:00"),
+    ("Asia/Seoul", "2028-02-01 12:00:00", "2028-02-25 15:00"),
+    # WHY: 아래 두 줄은 같은 순간(2026-12-24 17:00 UTC)이고 시간대마다 날짜가 달라 다음 시점이 갈린다.
+    ("Asia/Seoul", "2026-12-25 02:00:00", "2027-01-29 15:00"),
+    ("America/New_York", "2026-12-24 12:00:00", "2026-12-25 15:00"),
+])
+def test_next_review_for_dates_ahead_of_the_clock(set_zone, via, tz, last, due):
+    set_zone(tz, via)
+    assert fr.next_review(at(last, tz)) == at(due, tz)
+
+
+@pytest.mark.parametrize("via", ["server", "registry"])
+@pytest.mark.parametrize("tz", ["Asia/Seoul", "America/New_York", "Europe/Berlin"])
+def test_next_review_matches_the_calendar_on_every_day(set_zone, via, tz):
+    set_zone(tz, via)
+    day = date(2026, 1, 1)
+    while day.year < 2033:
+        want = at(f"{next_last_friday(day)} 15:00", tz)
+        assert [fr.next_review(at(f"{day} {t}", tz)) for t in ("00:00:00", "15:00:00", "23:59:59")] == [want] * 3, day
+        day += timedelta(days=1)
+
+
+def test_next_review_uses_the_server_zone_when_the_registry_name_is_unknown(home, tmp_path_factory):
+    write_state(home, last_review=at("2026-12-08 14:21:40"))
+    out = run(home, "status", script=fake_repo(tmp_path_factory, "Nowhere/Nothing"), tz="Asia/Seoul")[1]
+    assert out["timezone"] == "" and out["next_due"] == at("2026-12-25 15:00")
+
+
+@pytest.mark.parametrize("last,rule,deferred,due", [
+    ("2026-11-07 15:00", "2026-11-27 15:00", "2026-12-07 09:13", "2026-12-07 09:13"),
+    ("2026-11-07 15:00", "2026-11-27 15:00", "2026-11-27 15:00", "2026-11-27 15:00"),
+    ("2026-11-07 15:00", "2026-11-27 15:00", "2026-11-25 10:00", "2026-11-27 15:00"),
+    ("2026-12-08 14:21", "2026-12-25 15:00", "2026-12-25 16:00", "2026-12-25 16:00"),
+])
+def test_a_later_deferral_is_kept_as_chosen_and_an_earlier_one_waits_for_friday(home, tmp_path_factory, last, rule, deferred, due):
+    write_state(home, last_review=at(last), deferred_until=at(deferred))
+    out = run(home, "status", script=fake_repo(tmp_path_factory), tz="Asia/Seoul")[1]
+    assert out["next_due"] == at(rule) and out["due_at"] == out["ask_at"] == at(due) and out["due_local"] == due
 
 
 def test_status_fields(home):
@@ -408,7 +527,7 @@ def monthly_log(home):
 
 
 def ledger(home, rows):
-    lines = ["id\tsource\t생성일\tbench_id\tstatus\t요약\tnote"] + [f"{cid}\tT41\t2026-12-01\t-\t{st}\t{text}\t{note}" for cid, st, text, note in rows]
+    lines = ["id\tsource\t생성일\tbench_id\tstatus\t요약\tnote"] + [f"{cid}\tAGG\t2026-12-01\t-\t{st}\t{text}\t{note}" for cid, st, text, note in rows]
     (home / ".claude" / "_evolve" / "candidates.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -417,7 +536,7 @@ def iso(t):
 
 
 def test_rev5_done_appends_the_monthly_targets_taken_before_the_reset(home):
-    last = int(time.time()) - 31 * DAY
+    last = int(time.time()) - 35 * DAY
     write_state(home, last_review=last)
     ledger(home, [])
     assert family(home, "notice")[0] == 0

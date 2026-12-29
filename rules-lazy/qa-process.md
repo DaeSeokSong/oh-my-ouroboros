@@ -198,7 +198,7 @@ Ralph 진입 전 반드시 외부 검증 신호가 가용해야 함:
 
 | 규칙 | 내용 |
 |------|------|
-| 경량성 | 소집 prompt 200자 이내 |
+| 경량성 | 소집 prompt 의 핵심 맥락 200자 이내(필수 이름표는 빼고 센다) |
 | 명명 규칙 | `coder-1`, `searcher-2` 등 역할+번호 형식 |
 | 중복 한도 | coder ≤ 3, searcher ≤ 2, scout ≤ 2, 총 ≤ 5명 (qa lead 제외) |
 | path β/δ 팀 상태 | 동일 루프 내 TeamCreate 1회 + 재활용 강제 |
@@ -296,7 +296,7 @@ security 검토 뒤에 코드가 바뀌면 security 결론은 수정 전 스냅�
 
 #### QA 실패 저장
 QA 검증에서 FAIL 항목 발견 시 자동 저장 → `mem0-auto.md` T04 참조. 역할 단위 대리 지표이며 rubric 단위 귀속은 T04 `pattern` 식별자를 T41 signal에 적을 때만 성립한다.
-- **에이전트 약점 캡처 (T41)**: qa FAIL은 coder 구현 약점 신호 → main이 T41 저장(agent=coder). 동일 약점 3회+ 시 `coder.md` 개선 제안 (`agent-eval.md`). rubric 효과의 재발 귀속은 검증자 FAIL 이 귀속되는 `coder/구현 정확성` T41 반복 집계(T41_REPEAT)(세션 시작 경보)로 본다.
+- **에이전트 약점 캡처 (T41)**: qa FAIL은 coder 구현 약점 신호 → main이 T41 저장(agent=coder). 개선은 역할의 합계가 아니라 같은 원인이 3건 모일 때 한다(`agent-eval.md` §3). rubric 효과의 재발은 그 rubric 이 막으려던 원인의 건수(`knowledge/harness/feedback-causes.md`)로 본다.
 
 #### QA 사전 검색
 QA 이슈 재발 의심 시 수정 대상 모듈의 과거 QA 이슈 검색 → `mem0-templates.md` T05 참조

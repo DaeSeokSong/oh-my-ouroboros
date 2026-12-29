@@ -2,7 +2,7 @@
 
 Called by git-guardrails.sh just before its final `exit 0`.
 Reads the hook JSON on stdin, prints one deny JSON line only when it blocks, and always exits 0. The shell wrapper turns
-a non-zero exit or a crash into a deny, so this file never has to fail open.
+a non-zero exit or a crash into a deny, so this file never has to fail open (rule 13 alone does so on purpose).
 
 Why a Python file: the shell hook judges git commands with regexes over a quote-stripped string. That cannot say
 "this path has uncommitted changes" or "this -c key is harmless". Both need real tokens and a real `git diff`.
@@ -170,8 +170,18 @@ comment guess never hides a later command; the price is a few false positives):
      payload. Not done: a git word that is only an argument of a DATA_HEADS command (`echo git commit`) is not denied, and
      main/gitops verdicts are untouched. Best effort: scripts in another language, shell aliases/functions defined
      elsewhere, files run later and a git name that never appears as a word stay unseen.
+ 13. Commits in another session's project (intent/2026-12-28-other-project-write-guard.md): after every rule above has passed,
+     the folder of each `git commit` at a command position is given to scripts/project_owner.py, and the command is denied
+     (lifted by `# APPROVED`) when another session owns it. The folder is X when the command starts with `cd X` followed by
+     `&&`, `;` or a newline, else the hook cwd, then each `git -C` applies. It is unknown when another cd/chdir/pushd/popd/
+     eval/source/`.` or a single `&` appears (only an absolute `-C` still tells it) or when a path is no existing folder as
+     written. Comments are skipped. Not read: shell payloads (`bash -c '...'`), all from a word with a `$` or backtick on (the
+     quotes behind it may pair unlike bash) and all after a carriage return, `<(` `>(` or a `(` behind a word. This rule alone
+     fails open: an unknown folder, a missing, failing or slow (2 s) project_owner.py, any exception and the 6 s limit of this
+     file reached inside this rule all pass, because blocking a session's own commit is worse than missing a foreign one.
+     Accepted: a leading `cd X;` that fails in bash (quoted `~/X`, no permission to enter) counts as entered, X was the aim.
 
-Fail-closed on purpose: the 4-step agent-type hook fails open, but git commands here destroy data, so anything that
+Fail-closed on purpose (rule 13 excepted): the 4-step agent-type hook fails open, but git commands here destroy data, so anything that
 cannot be decided is denied: a quote parse failure, an unexpected exception, a git that is not at a command position
 (`xargs git restore`), `cd`/`chdir`/`pushd` anywhere (the base folder is unknown), `$` or backticks or `{}` in a path, a failing
 or slow (3 s) check call.
@@ -1353,6 +1363,78 @@ def analyze(cmd, depth, ctx):
                 check_git(seg, i, ctx)
 
 
+FOLDER_MOVERS = {"cd", "chdir", "pushd", "popd", "eval", "source"}
+GIT_FLAGS = {"--no-pager", "-p", "-P", "--paginate", "--no-optional-locks", "--no-replace-objects"} | PATHSPEC_OPTS
+COMMIT_READS = {"--dry-run", "--short", "--porcelain", "--long", "-h", "--help"}
+
+
+def literal_folder(path, cur):
+    """REF: rule 13 — the folder that `cd <path>` and `git -C <path>` both reach from cur, None when that is not certain."""
+    path = os.path.expanduser(path) if path.startswith("~/") else path
+    if not os.path.isabs(path) and (cur is None or "CDPATH" in os.environ):
+        return None
+    joined = os.path.join(cur or "/", path)
+    folder = os.path.normpath(joined)
+    # WHY: `cd` drops `..` by text and `git -C` by the real parent, the two differ after a symlink (bash(1) cd -L, git(1) -C)
+    return folder if os.path.isdir(folder) and os.path.realpath(folder) == os.path.realpath(joined) else None
+
+
+def commit_folder(seg, cur):
+    k = next((n + 1 for n, x in enumerate(seg) if cmd_base(x) == "git" and at_cmd(seg, n)), len(seg))
+    while k < len(seg) and seg[k].startswith("-"):
+        if seg[k] in ("-C", "-c") and k + 1 < len(seg):
+            cur = literal_folder(seg[k + 1], cur) if seg[k] == "-C" else cur
+            k += 2
+        elif seg[k] in GIT_FLAGS:
+            k += 1
+        else:
+            return None
+    return cur if seg[k:k + 1] == ["commit"] and not COMMIT_READS & set(without_messages(seg[k + 1:])) else None
+
+
+# WHY: quoted parts are read in the same pass, a `#` line inside quotes is no comment (2026-12-28 review: dropping it shifted the quotes and hid a `cd`)
+# WHY: a `#` behind an escaped character (`a\ #b`) or behind U+3000, U+00A0 or a form feed is text in bash (run and compared 2026-12-28)
+COMMENT = re.compile(r"""('[^']*'|"(?:\\.|[^"\\])*"|\\.#*)|(?:^|(?<=[ \t\n;&|()<>]))#[^\n]*""", re.DOTALL)
+
+
+def commit_folders(cmd, cwd):
+    """REF: rule 13 — folders where a `git commit` of cmd surely runs."""
+    # WHY: tokenize() drops a carriage return as a blank, bash keeps it in the word, so `cd X\r` fails there (checked 2026-12-28)
+    toks, base = tokenize(COMMENT.sub(r"\1", cmd.partition("\r")[0]).lstrip()), cwd
+    for n, t in enumerate(toks):
+        # WHY: tokenize() reads the quotes of `"$(echo "it's")"` and `$'\''` unlike bash(1), so quoting is not certain from a `$` or backtick on;
+        #   behind `<(` or a word and `(` there may be no command: `a=(git commit)` (rule 13, heredocs end at rule 8)
+        if "$" in t or "`" in t or (is_op(t) and (re.search(r"[<>]\(", t) or (t[0] == "(" and n and not is_op(toks[n - 1])))):
+            toks = toks[:n]
+            break
+    if toks[:1] == ["cd"] and len(toks) > 2 and is_op(toks[2]) and toks[2].startswith(("&&", ";", "\n")):
+        base, toks = literal_folder(toks[1], cwd), toks[3:]
+    segs = [seg for seg, _ in segments(toks)]
+    # WHY: `cd X && a & git commit` runs the cd in the background only (bash(1) Lists), so a single `&` counts as a mover too
+    if any(FOLDER_MOVERS & set(s) or "." in s[head_index(s):][:1] for s in segs) or any(is_op(t) and re.search(r"(?<![&<>|])&(?![&>])", t) for t in toks):
+        base = None
+    return [f for f in (commit_folder(s, base) for s in segs) if f]
+
+
+def commit_owner(cmd, cwd, session_id):
+    """REF: rule 13 — name of the other session whose project a commit in cmd would land in, "" when none or not known."""
+    try:
+        if "commit" not in cmd:
+            return ""
+        # WHY: every older rule has passed cmd by now, so running out of time from here on means pass, not exit 124 (intent 2026-12-28, 기준 3)
+        for sig in (signal.SIGALRM, signal.SIGXCPU):
+            signal.signal(sig, lambda *_: os._exit(0))
+        folders = commit_folders(cmd, cwd)
+        if not folders:
+            return ""
+        judge = os.path.join(os.path.dirname(os.path.realpath(__file__)), "project_owner.py")
+        r = subprocess.run(["timeout", "2", "python3", "-I", judge, session_id, *dict.fromkeys(folders)],
+                           stdin=subprocess.DEVNULL, capture_output=True, check=False)
+        return r.stdout.decode().strip() if r.returncode == 0 else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def limit_self():
     """WHY: 2026-11-24 main measurement — three orphaned analyzers (ppid 1) ran 15+ min at 99% CPU after their hook parents were killed at the 10 s limit."""
     signal.signal(signal.SIGALRM, lambda *_: os._exit(TIMEOUT_RC))
@@ -1379,6 +1461,10 @@ def main():
     SUBAGENT = not (aid is None or aid is False or aid == "") and data.get("agent_type") != "gitops"
     try:
         analyze(cmd, 0, {"cwd": cwd, "has_cd": False, "env_bad": None, "git": False, "glob_ops": False})
+        owner = commit_owner(cmd, cwd, data.get("session_id"))
+        if owner:
+            deny(f"git commit («{owner}» 세션이 맡은 프로젝트. 읽기는 됨. 필요한 커밋은 그 세션에 메시지로 알리거나 보고에 적어 사용자에게 알림."
+                 " 맡은 세션이 바뀌었으면 하네스 매니저가 사용자의 말로 config/session-projects.txt 를 고침)", ok=True)
         return 0
     except Deny as e:
         reason = str(e)

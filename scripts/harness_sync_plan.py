@@ -5,7 +5,7 @@
 계약:
   - 경로를 바꾸는 환경변수 길은 없다. 시험은 --repo · --home 인자로 임시 폴더를 가리킨다.
   - 하네스 세션은 ~/.codex · ~/.gemini · ~/workspace/.codex 에 쓰지 않는다. 그 폴더는 lstat · 허용한 파일 읽기 · git 읽기 전용 호출만 한다.
-  - 회신 · 대상 저장소의 .git/config 는 신뢰하지 않는 데이터다. 회신 값으로 git 인자 · 열 파일 경로를 만들지 않는다.
+  - 회신 · 대상 저장소의 .git/config 는 신뢰하지 않는 데이터다. 회신 값은 parse_reply 의 형식 검사를 통과한 repo_commit · log_path 만 git 인자로 쓰고, 열 파일 경로는 만들지 않는다.
   - 상태 파일은 <repo>/config/harness-sync-state.json 이고 record · set-remote · confirm-private 만 원자적으로 쓴다. 커밋하지 않는다.
   - 종료 코드: 0 정상 · 1 주의 또는 거부(프롬프트 없음 · 검증 FAIL · 기록 거부) · 2 사용 · 설정 · 입력 오류.
 사용: python3 scripts/harness_sync_plan.py {plan|verify|record|status|set-remote|confirm-private} [--repo R] [--home H] ...
@@ -45,7 +45,8 @@ NEVER_OPEN_GLOBS = ("history*", "*.sqlite*")
 NEVER_OPEN_DIRS = ("sessions", "brain")
 RUNTIME_SAMPLES = ("auth.json", "history.jsonl", "sessions/x.jsonl", "logs_1.sqlite", "x.sqlite-wal", "memories/x", "log/x")
 RUNTIME_DIRS = ("sessions", "memories", "log", "brain")
-RUNTIME_GLOBS = (".credentials*", "auth.json", "oauth_creds.json", "config.toml", "history*", "*.sqlite*")
+RUNTIME_GLOBS = (".credentials*", "auth.json", "oauth_creds.json", "config.toml", "history*", "*.sqlite*",
+                 ".env*", "google_accounts.json", "mcp-oauth-tokens*")
 CONFIRM_LINE = "확인: Codex · Gemini 개인 계정의 학습(모델 개선) 설정을 확인했습니까? 확인하기 전에는 아래 프롬프트를 전달하지 마십시오."
 MAX_GEMINI_BYTES = 24000
 MAX_SUMMARY_BYTES = 20000
@@ -474,19 +475,44 @@ def load_module(name: str, path: Path):
     return mod
 
 
-def preflight_findings(items: list[tuple[Path, str]]) -> list[str]:
+def preflight_findings(items: list[tuple[Path, str]], approved: frozenset[str] = frozenset()) -> list[str]:
     mod = load_module("external_send_preflight", SELF_DIR / "external_send_preflight.py")
     out = []
     for p, rel in items:
         if is_forbidden_open(rel):
             out.append(f"금지 이름(열지 않음) · {nm(rel)}")
             continue
-        data, why = mod.scan(str(p))
+        # WHY: 2026-12-25 scan-allow.txt 로 승인한 내용은 대상 쪽 폴더 구조가 달라도 내용 검사를 통과한다(이름 검사는 한다). 승인분에는 이진(.json.gz)도 있어 scan 보다 먼저 본다.
+        passed = False
+        if approved:
+            # WHY: 2026-12-25 safe_read 는 상위 폴더 이름이 brain · sessions 이면 Stop 을 낸다. 확인 전체를 멈추지 않고 보통 검사로 간다.
+            with contextlib.suppress(OSError, Stop):
+                passed = sha256(safe_read(p, 100_000_000)) in approved
+        data, why = (b"", None) if passed else mod.scan(str(p))
         if why:
             out.append(f"미검사({why}) · {nm(rel)}")
             continue
         out += [f"{name} · {nm(rel)}" for name, pat, is_block in mod.PATTERNS if is_block and (pat.search(data) or pat.search(os.fsencode(rel)))]
     return out
+
+
+def tracked_findings(repo: Path, tracked: list[str], approved: frozenset[str]) -> list[str]:
+    # WHY: 2026-12-25 추적 항목이 링크이거나 상위 폴더가 링크면 저장소 밖 파일을 열 수 있어 열지 않고 막는다.
+    #   하위 저장소(폴더) · 디스크에 없는 항목 · FIFO 도 열지 않고 막는다(FIFO 는 열면 멈춘다).
+    #   로그인 · 세션 · 기록 파일 이름(runtime_shape)은 추적돼 있어도 열지 않는다(skills/harness-sync/SKILL.md 경계). 이 판정이 먼저다.
+    root = os.path.realpath(repo)
+    files, bad = [], []
+    for r in tracked:
+        p = repo / r
+        if runtime_shape(r):
+            bad.append(f"금지 이름(열지 않음) · {nm(r)}")
+        elif os.path.realpath(p) != os.path.join(root, r):
+            bad.append(f"링크 · {nm(r)}")
+        elif not p.is_file():
+            bad.append(f"미검사(일반 파일 아님) · {nm(r)}")
+        else:
+            files.append((p, r))
+    return preflight_findings(files, approved) + bad
 
 
 def walk_files(root: Path) -> tuple[list[tuple[Path, str]], list[str]]:
@@ -873,6 +899,7 @@ def verify_codex(repo: Path, home: Path, st: dict, reply: dict, items: list[dict
     probs = config_problems(crepo)
     item(items, "B4", not probs, "저장소 설정이 허용 목록 안" if not probs else "저장소 설정이 허용 목록 밖입니다(그 저장소에서 이 키 · 출처를 지우십시오): " + ", ".join(probs[:10]))
     out: dict = {"repo_commit": None}
+    listed: list[str] | None = None
     if probs:
         for iid in ("C1", "C2", "C3", "C7"):
             item(items, iid, False, "B4 때문에 git 을 돌리지 않음")
@@ -882,6 +909,7 @@ def verify_codex(repo: Path, home: Path, st: dict, reply: dict, items: list[dict
         item(items, "C1", not bad, "런타임 표본이 모두 무시됨" if not bad else f"무시되지 않는 표본 {len(bad)}개: " + ", ".join(nm(x) for x in bad))
         rc, ls = git(crepo, "ls-files", "-z")
         tracked = git_names(ls)
+        listed = tracked if rc == 0 else None
         allow = tst["codex_tracked_allow"]
         if rc != 0:
             item(items, "C2", False, "git ls-files 실패")
@@ -929,16 +957,23 @@ def verify_codex(repo: Path, home: Path, st: dict, reply: dict, items: list[dict
     has_agents = agents.is_file() and not os.path.islink(agents)
     item(items, "C6", has_agents and not shaped,
          f"AGENTS.md {'있음(' + str(agents.stat().st_size) + '바이트)' if has_agents else '없음'} · 스킬 {len(names)}개 · 원천과 다른 이름 {len(set(names) ^ set(src))}개" + (f" · 거부 꼴 {[nm(x) for x in shaped]}" if shaped else ""))
-    targets = [(agents, "AGENTS.md")] if has_agents else []
-    links: list[str] = []
-    for sub in ("skills", "rules"):
-        d = crepo / sub
-        if d.is_dir() and not os.path.islink(d):
-            fs, ls_ = walk_files(d)
-            targets += [(p, f"{sub}/{r}") for p, r in fs]
-            links += [f"{sub}/{x}" for x in ls_]
-    pf = preflight_findings(targets) + [f"링크 · {nm(x)}" for x in links]
-    item(items, "C8", not pf, "AGENTS.md · skills · rules 에 비밀값 꼴 없음" if not pf else f"차단 {len(pf)}건: " + "; ".join(pf[:8]))
+    approved = frozenset(load_scan_allow(repo).values())
+    # WHY: 2026-12-25 push 되는 것은 추적 파일이다. 추적되지 않는 내장 스킬(skills/.system/)은 빼고, hooks/ · harness/ 처럼 어느 폴더든 추적분은 본다.
+    if listed is not None:
+        pf = tracked_findings(crepo, listed, approved)
+        clean = "추적 파일에 비밀값 꼴 없음"
+    else:
+        targets = [(agents, "AGENTS.md")] if has_agents else []
+        links: list[str] = []
+        for sub in ("skills", "rules"):
+            d = crepo / sub
+            if d.is_dir() and not os.path.islink(d):
+                fs, ls_ = walk_files(d)
+                targets += [(p, f"{sub}/{r}") for p, r in fs]
+                links += [f"{sub}/{x}" for x in ls_]
+        pf = preflight_findings(targets, approved) + [f"링크 · {nm(x)}" for x in links]
+        clean = "AGENTS.md · skills · rules 에 비밀값 꼴 없음"
+    item(items, "C8", not pf, clean if not pf else f"차단 {len(pf)}건: " + "; ".join(pf[:8]))
     return out
 
 
@@ -1003,25 +1038,52 @@ def verify_gemini(repo: Path, home: Path, st: dict, plan: dict, reply: dict, ite
         item(items, "G3", not shaped, f"스킬 {len(names)}개 · 원천과 다른 이름 {len(names ^ src)}개" + (f" · 거부 꼴 {[nm(x) for x in shaped]}" if shaped else ""))
     except (OSError, ValueError, Stop):
         item(items, "G3", False, "skills.json 을 읽지 못함")
+    # WHY: 2026-12-25 Gemini 저장소는 플러그인 폴더가 아니라 ~/.gemini 뿌리에 있었다. 플러그인을 품지 않은 저장소는 push 해도 플러그인이 실리지 않아 후보가 아니다.
+    #   .git 링크(대상 없는 것 포함)도 «있음» 으로 보고 config_problems 가 막는다.
+    dot = home / ".gemini"
+    store = next((d for d in ([plug, dot] if plug.is_relative_to(dot) else [plug]) if os.path.lexists(d / ".git")), None)
+    probs = config_problems(store) if store else []
+    tracked: list[str] | None = None
+    if store and not probs:
+        rc, ls = git(store, "ls-files", "-z")
+        tracked = git_names(ls) if rc == 0 else None
     fs, lk = walk_files(plug)
     denied = [r for _, r in fs if is_denied(r)]
-    pf = preflight_findings([(p, r) for p, r in fs if not is_denied(r)]) if not denied else []
-    item(items, "G4", not (denied or lk or pf), "플러그인 폴더에 거부 꼴 · 비밀값 꼴 없음" if not (denied or lk or pf) else
+    approved = frozenset(load_scan_allow(repo).values())
+    # WHY: 2026-12-25 push 되는 것은 저장소의 추적 파일 전부다(플러그인 밖의 GEMINI.md · config/skills.json 포함). 목록을 못 얻으면 플러그인 폴더를 본다.
+    if denied:
+        pf = []
+    elif tracked is not None:
+        pf = tracked_findings(store, tracked, approved)
+    else:
+        pf = preflight_findings([(p, r) for p, r in fs if not is_denied(r)], approved)
+    item(items, "G4", not (denied or lk or pf), "거부 꼴 · 링크 · 비밀값 꼴 없음" if not (denied or lk or pf) else
          f"거부 꼴 {len(denied)}개 · 링크 {len(lk)}개 · 차단 {len(pf)}건: " + "; ".join(([nm(x) for x in denied] + pf)[:6]))
     notify = next((c for c in (plug / "hooks/agy-notify.sh", home / ".gemini/hooks/agy-notify.sh") if c.is_file() and not os.path.islink(c)), None)
     shape_ok = notify is not None and 'bash "$NOTIFY_SH" "$PROJECT"' in safe_read(notify, 500_000).decode("utf-8", "replace")
     changed = plan["targets"]["gemini"].get("notify_changed", False)
     item(items, "G5", shape_ok and (not changed or reply["status"] == "done"),
          "알림 훅 호출 꼴이 맞음" + (" · 계약 변경 알림 완료" if changed else "") if shape_ok and (not changed or reply["status"] == "done") else "알림 훅 호출 꼴이 없거나 계약 변경 알림이 끝나지 않음")
-    if (plug / ".git").exists() or os.path.islink(plug / ".git"):
-        probs = config_problems(plug)
-        if probs:
-            item(items, "G6", False, "저장소 설정이 허용 목록 밖입니다(그 저장소에서 지우십시오): " + ", ".join(probs[:10]))
-        else:
-            rc, so = git(plug, "status", "--porcelain")
-            item(items, "G6", rc == 0 and not so.strip(), "저장소가 깨끗함" if rc == 0 and not so.strip() else "저장소가 깨끗하지 않음")
+    if store is None:
+        item(items, "G6", None, "저장소 없음")
+    elif probs:
+        item(items, "G6", False, "저장소 설정이 허용 목록 밖입니다(그 저장소에서 지우십시오): " + ", ".join(probs[:10]))
     else:
-        item(items, "G6", None, "저장소 없음(열린 질문 11)")
+        rc, so = git(store, "status", "--porcelain")
+        why = [] if rc == 0 and not so.strip() else ["저장소가 깨끗하지 않음"]
+        if tracked is None:
+            why.append("git ls-files 실패")
+        else:
+            if shaped := [p for p in tracked if runtime_shape(p)]:
+                why.append(f"런타임 꼴 추적 {len(shaped)}개: " + ", ".join(nm(x) for x in shaped[:10]))
+            # WHY: 2026-12-25 뿌리 저장소가 플러그인 폴더를 무시하면 깨끗해 보여도 push 에 실리지 않는다.
+            prefix = plug.relative_to(store).as_posix() + "/"
+            if not any(store == plug or p.startswith(prefix) for p in tracked):
+                why.append("플러그인 폴더 아래 추적 파일이 없음")
+        rcm = reply["repo_commit"]
+        if rcm == "-" or resolve_commit(store, rcm) is None:
+            why.append("회신 repo_commit 이 그 저장소에 없음")
+        item(items, "G6", not why, "; ".join(why) or "저장소가 깨끗하고 회신 커밋이 있음")
     return out
 
 

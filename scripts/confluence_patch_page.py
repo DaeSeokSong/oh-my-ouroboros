@@ -32,7 +32,8 @@
 ■ 제목 변경 · 이동
   · `--patches` 가 없는 호출은 본문 검사 세 가지(문체 전후 비교 · 검토 관문 · 골격 스탬프)를 건너뛴다.
     올리는 본문은 서버에서 받은 문자열 그대로다. HOME 검사 · 반영 전 백업 · 게시 승인은 그대로 건다. 치환과 함께면 검사도 전부 건다.
-  · 이동은 같은 공간 안에서만 한다.
+  · 이동은 같은 공간 안에서만 한다. 부모(새 페이지의 부모 포함)는 페이지나 폴더다. 페이지로 먼저 묻고 없으면 폴더로 묻는다.
+    폴더는 status 가 current 여야 한다.
   · 반영 뒤 재조회해 제목 · 부모를 확인한다.
 
 ■ 새 페이지 만들기
@@ -113,6 +114,24 @@ def get_page_info(page_id, with_body=False):
     d = r.json()
     return {"title": d["title"], "spaceId": str(d["spaceId"]) if d.get("spaceId") else None, "parentId": str(d["parentId"]) if d.get("parentId") else None,
             "version": d["version"]["number"], "body": d["body"]["storage"]["value"] if with_body else None}
+
+
+def get_folder_info(folder_id):
+    r = requests.get(f"{SITE}/wiki/api/v2/folders/{folder_id}", auth=auth(), timeout=60)
+    if r.status_code >= 300:
+        return None
+    d = r.json()
+    return {"title": d["title"], "spaceId": str(d["spaceId"]) if d.get("spaceId") else None, "status": d.get("status")}
+
+
+def get_parent_info(parent_id):
+    # WHY: 폴더 ID 를 /pages/{id} 로 물으면 404 다(2026-12-25 실측, intent/2026-12-15-confluence-gate-new-mcp-tool-names.md 개정 1).
+    return get_page_info(parent_id) or get_folder_info(parent_id)
+
+
+def stop_if_folder_not_current(parent_id, info):
+    if info.get("status", "current") != "current":
+        sys.exit(f"\n★부모 폴더 {parent_id} 의 상태가 current 가 아니다(status {info['status'] or '없음'}) — 중단.")
 
 
 def put_page(page_id, title, version, body, message, minor=False, parent_id=None):
@@ -217,11 +236,12 @@ def create_main(a):
 
     parent_label = "없음(공간 홈 아래)"
     if parent is not None:
-        info = get_page_info(parent)
+        info = get_parent_info(parent)
         if info is None:
-            sys.exit(f"\n★부모 페이지 {parent} 조회 실패(없는 페이지 · 권한 없음) — 중단.")
+            sys.exit(f"\n★부모 {parent} 조회 실패(없는 페이지 · 폴더이거나 권한 없음) — 중단.")
+        stop_if_folder_not_current(parent, info)
         if not info["spaceId"]:
-            sys.exit(f"\n★부모 페이지 {parent} 의 공간을 확인할 수 없어 만들지 않는다 — 중단.")
+            sys.exit(f"\n★부모 {parent} 의 공간을 확인할 수 없어 만들지 않는다 — 중단.")
         if info["spaceId"] != space:
             sys.exit(f"\n★부모 {parent} 는 다른 공간(spaceId {info['spaceId']} ≠ {space})이다 — 중단.")
         parent_label = f"{parent}({info['title']})"
@@ -296,7 +316,7 @@ def main():
     ap.add_argument("--allow-style-violation", action="store_true",
                     help="한국어 문체 게이트를 통과시키지 않고 강행 (기본 차단)")
     ap.add_argument("--title", help="새 제목 (--patches 없이도 쓴다)")
-    ap.add_argument("--parent", help="옮길 새 부모 페이지 ID(숫자, 같은 공간 안에서만). --create 면 새 페이지의 부모")
+    ap.add_argument("--parent", help="옮길 새 부모 페이지나 폴더의 ID(숫자, 같은 공간 안에서만). --create 면 새 페이지의 부모")
     ap.add_argument("--create", action="store_true", help="파일 본문으로 새 페이지를 만든다(--space · --title · --body-file)")
     ap.add_argument("--space", help="--create: 숫자 공간 ID(spaceId)")
     ap.add_argument("--body-file", help="--create: 올릴 저장 형식(storage) 파일")
@@ -352,13 +372,14 @@ def main():
         new_title = req_title if req_title is not None else title
         if req_parent is not None:
             want_parent = req_parent
-        cur_info = get_page_info(cur_parent) if cur_parent else None
+        cur_info = get_parent_info(cur_parent) if cur_parent else None
         cur_label = f"{cur_parent}({cur_info['title'] if cur_info else '제목 조회 실패'})" if cur_parent else "없음"
         new_label = cur_label
         if want_parent != cur_parent:
-            target = get_page_info(want_parent)
+            target = get_parent_info(want_parent)
             if target is None:
-                sys.exit(f"\n★새 부모 페이지 {want_parent} 조회 실패(없는 페이지 · 권한 없음) — 중단.")
+                sys.exit(f"\n★새 부모 {want_parent} 조회 실패(없는 페이지 · 폴더이거나 권한 없음) — 중단.")
+            stop_if_folder_not_current(want_parent, target)
             # WHY: REST v2 PUT 의 parentId 는 같은 공간 안에서만 부모를 바꾼다(다른 공간 이동은 API 가 지원하지 않음).
             # spaceId 를 못 얻으면 «없음 == 없음» 으로 같은 공간이 되므로 옮기지 않는다(2026-11-22 검수).
             if not target["spaceId"] or not meta["spaceId"]:
